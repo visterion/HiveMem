@@ -29,6 +29,9 @@ jobs:
 
       - name: Install tesseract (required by OCR tests)
         run: |
+          # Runner images ship a packages.microsoft.com apt source that currently answers 403
+          # and fails apt-get update; this job needs nothing from it.
+          { grep -rlZ packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | sudo xargs -0r rm -f; } || true
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng
