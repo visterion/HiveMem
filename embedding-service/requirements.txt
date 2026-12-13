@@ -4,3 +4,8 @@ onnxruntime==1.27.0
 tokenizers==0.23.1
 numpy==2.5.1
 huggingface_hub==1.23.0
+# Transitive deps pinned explicitly to patched versions (security fixes):
+# anyio (PYSEC-2026-4024/4025), certifi (PYSEC-2026-4320), idna (PYSEC-2026-215).
+anyio==4.16.0
+certifi==2026.11.20
+idna==3.22
