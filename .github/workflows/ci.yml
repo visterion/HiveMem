@@ -40,6 +40,9 @@ jobs:
           CODENAME=$(lsb_release -cs)
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list
+          # Runner images ship a packages.microsoft.com apt source that currently answers 403
+          # and fails apt-get update; this job needs nothing from it.
+          { grep -rlZ packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | sudo xargs -0r rm -f; } || true
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends postgresql-client-17
           pg_dump --version
@@ -110,7 +113,11 @@ jobs:
         run: npm run test:unit
 
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        run: |
+          # Runner images ship a packages.microsoft.com apt source that currently answers 403
+          # and fails apt-get update; this job needs nothing from it.
+          { grep -rlZ packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | sudo xargs -0r rm -f; } || true
+          npx playwright install --with-deps chromium
 
       - name: E2E tests (Playwright)
         run: npm run test:e2e
