@@ -17,7 +17,7 @@ All 50 MCP tools with descriptions (53 with `hivemem.contradiction.enabled=true`
 System architecture diagram, PostgreSQL data model (ER), security and capability matrix, environment variable reference, and compliance details.
 
 ### [Authentication](auth.md)
-The four roles (admin / writer / reader / agent), the approval workflow for agent writes, the `hivemem-token` CLI, and security implementation details.
+The five roles (admin / writer / reader / agent / hook), the approval workflow for agent writes, the `hivemem-token` CLI, and security implementation details.
 
 ### [Command-Line Client](cli.md)
 `hivemem`, a single binary for Linux and Windows: every MCP tool as a subcommand generated from the server's own schemas, credentials in the operating system's secret store, OAuth + PKCE or a static token, and a stdio MCP bridge (`hivemem mcp-serve`) so no other client needs a token of its own. Not to be confused with the `hivemem-token` admin script covered under Authentication.

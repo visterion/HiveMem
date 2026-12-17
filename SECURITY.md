@@ -22,7 +22,7 @@ If you discover a security vulnerability, please report it via [GitHub Issues](h
 ## Security Architecture
 
 HiveMem is built with multiple layers of protection:
-- **Role-Based Access Control (RBAC):** 4 roles (admin, writer, reader, agent) restrict tool visibility and execution.
+- **Role-Based Access Control (RBAC):** 5 roles (admin, writer, reader, agent, hook) restrict tool visibility and execution; a `hook` token reaches only the `/hooks` endpoints.
 - **Token Security:** API tokens are SHA-256 hashed. Plaintext tokens are shown only once and never stored.
 - **SQL Integrity:** All database interactions use jOOQ with parameterized queries to prevent SQL injection.
 - **Path Protection:** File import tools are restricted to `/data/imports` and `/tmp` to prevent path traversal attacks.

@@ -7,7 +7,8 @@ public enum AuthRole {
     ADMIN,
     WRITER,
     READER,
-    AGENT;
+    AGENT,
+    HOOK;
 
     public static AuthRole fromWireValue(String value) {
         Objects.requireNonNull(value, "value");

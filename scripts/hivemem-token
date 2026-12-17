@@ -3,7 +3,7 @@
 # Talks to PostgreSQL directly via psql. Mirrors the Java DbTokenService semantics:
 #   * plaintext is a 32-byte URL-safe random string
 #   * token_hash is its SHA-256 hex
-#   * role is one of admin|writer|reader|agent
+#   * role is one of admin|writer|reader|agent|hook
 #   * expires_at is interval-based (e.g. 90d)
 set -euo pipefail
 
@@ -22,7 +22,7 @@ PSQL=(psql -U "$DB_USER" -h "$DB_HOST" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -t -A
 usage() {
     cat >&2 <<'EOF'
 Usage:
-  hivemem-token create <name> --role <admin|writer|reader|agent> [--expires <Nd>]
+  hivemem-token create <name> --role <admin|writer|reader|agent|hook> [--expires <Nd>]
                               [--read-realms a,b] [--write-realms a]
   hivemem-token list
   hivemem-token revoke <name>
@@ -34,7 +34,7 @@ EOF
 
 valid_role() {
     case "$1" in
-        admin|writer|reader|agent) return 0 ;;
+        admin|writer|reader|agent|hook) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -84,7 +84,7 @@ cmd_create() {
     done
     [ -n "$name" ] || usage
     [ -n "$role" ] || usage
-    valid_role "$role" || { echo "Error: role must be admin|writer|reader|agent" >&2; exit 1; }
+    valid_role "$role" || { echo "Error: role must be admin|writer|reader|agent|hook" >&2; exit 1; }
 
     # 32-byte URL-safe plaintext (base64url, no padding) -- same shape as the Java service.
     local plaintext

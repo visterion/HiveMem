@@ -9,7 +9,7 @@ HiveMem exposes **50 MCP tools** by default, across search, knowledge graph, pro
 - **Append-only versioning** — never lose history, revise with parent_id chains, point-in-time queries
 - **Progressive summarization** — content, summary, key_points, insight per cell
 - **Temporal knowledge graph** — facts with valid_from/valid_until, contradiction detection, multi-hop traversal
-- **Role-based token auth** — multiple tokens, 4 roles (admin/writer/reader/agent), per-role tool visibility
+- **Role-based token auth** — multiple tokens, 5 roles (admin/writer/reader/agent/hook), per-role tool visibility
 - **Agent fleet** with approval workflow — agents write pending suggestions, only admins approve
 - **Blueprints** — curated narrative overviews per realm, append-only versioned
 - **References & reading list** — track sources, link to cells, filter by type/status

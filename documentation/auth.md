@@ -117,7 +117,7 @@ existing bearer-side restriction that confines realm-scoped tokens to `/mcp`.
 
 ## Roles
 
-Each token has one of four roles. The role controls which tools the client sees in `tools/list` and which it can call.
+Each token has one of five roles. The role controls which tools the client sees in `tools/list` and which it can call.
 
 | Role | Visible tools | Write behavior | Can approve? |
 |---|---|---|---|
@@ -125,6 +125,7 @@ Each token has one of four roles. The role controls which tools the client sees 
 | `writer` | 43 (no admin tools) | `status: committed` | No |
 | `reader` | 23 (read only) | Can't write | No |
 | `agent` | 43 (same as writer) | `status: pending` | No |
+| `hook` | None. Hook endpoints under `/hooks` only; no MCP tools. | Can't write | No |
 
 The `agent` role is the key constraint: agents can add knowledge, but every write goes into a pending queue. Only an admin can approve or reject it. This prevents any agent from writing and self-approving in the same session.
 
@@ -135,13 +136,13 @@ The `agent` role is the key constraint: agents can add knowledge, but every writ
 The `hivemem-token` CLI is included in the Docker image:
 
 ```bash
-docker exec hivemem hivemem-token create <name> --role admin|writer|reader|agent [--expires 90d]
+docker exec hivemem hivemem-token create <name> --role admin|writer|reader|agent|hook [--expires 90d]
 ```
 
 Available commands:
 
 ```bash
-hivemem-token create <name> --role admin|writer|reader|agent [--expires 90d] \
+hivemem-token create <name> --role admin|writer|reader|agent|hook [--expires 90d] \
                              [--read-realms a,b] [--write-realms a]
 hivemem-token list
 hivemem-token revoke <name>
