@@ -1,0 +1,269 @@
+package com.hivemem.instinct;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.hivemem.auth.AuthPrincipal;
+import com.hivemem.auth.AuthRole;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+class InstinctObserveIntegrationTest extends InstinctTestSupport {
+
+    private static final String TRIGGER = "When writing a commit message";
+    private static final String ACTION = "Use the Conventional Commits format.";
+
+    @Autowired InstinctService service;
+    @Autowired InstinctProperties properties;
+
+    private final AuthPrincipal principal = new AuthPrincipal("hook-test", AuthRole.ADMIN);
+
+    private static ObserveRequest support(String relation, UUID id, OffsetDateTime at, String session,
+                                          String trigger, String action, String quote) {
+        return new ObserveRequest("support", id, relation, null, false, at, session, "box-1", "proj-a",
+                "Project A", "project", trigger, action, "", quote, null, null);
+    }
+
+    private ObserveResult observeNew(String session, OffsetDateTime at) {
+        return service.observe(principal, support("new", null, at, session, TRIGGER, ACTION, "q"));
+    }
+
+    private int count(String sql, Object... args) {
+        return instinctTestDsl.fetchOne(sql, args).get(0, Integer.class);
+    }
+
+    @Test
+    void sameRuleOnTwoSessionDaysIsOneInstinctWithTwoRows() {
+        ObserveResult first = observeNew("s1", OffsetDateTime.now().minusDays(1));
+        assertThat(first.accepted()).isTrue();
+        assertThat(first.created()).isTrue();
+        assertThat(first.supportRows()).isEqualTo(1);
+        assertThat(first.strength()).isEqualTo(60);
+
+        ObserveResult second = service.observe(principal,
+                support("same", first.instinctId(), OffsetDateTime.now(), "s2", null, null, "again"));
+
+        assertThat(second.accepted()).isTrue();
+        assertThat(second.created()).isFalse();
+        assertThat(second.instinctId()).isEqualTo(first.instinctId());
+        assertThat(second.supportRows()).isEqualTo(2);
+        assertThat(second.strength()).isEqualTo(80);
+        assertThat(second.on()).isTrue();
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(1);
+    }
+
+    @Test
+    void twiceInOneSessionDayIsOneRowWithTheLaterTimeAndQuote() {
+        OffsetDateTime day = OffsetDateTime.now(ZoneOffset.UTC).minusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        ObserveResult first = service.observe(principal,
+                support("new", null, day, "s1", TRIGGER, ACTION, "first words"));
+        ObserveResult second = service.observe(principal,
+                support("same", first.instinctId(), day.plusHours(1), "s1", null, null, "later words"));
+
+        assertThat(second.supportRows()).isEqualTo(1);
+        var row = instinctTestDsl.fetchOne(
+                "SELECT observed_at, quote FROM instinct_evidence WHERE instinct_id = ?", first.instinctId());
+        assertThat(row.get("quote", String.class)).isEqualTo("later words");
+        assertThat(row.get("observed_at", OffsetDateTime.class).toInstant())
+                .isEqualTo(day.plusHours(1).toInstant());
+    }
+
+    @Test
+    void identicalNormalisedTextMergesWithoutARelation() {
+        ObserveResult first = observeNew("s1", OffsetDateTime.now().minusDays(1));
+        ObserveResult second = service.observe(principal, support("new", null, OffsetDateTime.now(), "s2",
+                "  WHEN writing   a commit\tmessage ", "use the conventional commits  format.", "x"));
+
+        assertThat(second.created()).isFalse();
+        assertThat(second.instinctId()).isEqualTo(first.instinctId());
+        assertThat(second.supportRows()).isEqualTo(2);
+    }
+
+    @Test
+    void similarButNotIdenticalTextDoesNotMerge() {
+        // FixedEmbeddingClient gives both triggers the same vector (keyword), yet they stay apart.
+        ObserveResult a = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                "When writing a keyword commit message", ACTION, "q"));
+        ObserveResult b = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                "When writing a keyword commit title", ACTION, "q"));
+
+        assertThat(a.instinctId()).isNotEqualTo(b.instinctId());
+        assertThat(b.created()).isTrue();
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(2);
+    }
+
+    @Test
+    void secondProjectMakesItGlobal() {
+        ObserveResult first = observeNew("s1", OffsetDateTime.now().minusDays(1));
+        assertThat(first.scopeKind()).isEqualTo("project");
+
+        ObserveResult second = service.observe(principal, new ObserveRequest("support", first.instinctId(),
+                "same", null, false, OffsetDateTime.now(), "s2", "box-2", "proj-b", "Project B", "project",
+                null, null, "", "q", null, null));
+
+        assertThat(second.scopeKind()).isEqualTo("global");
+        assertThat(service.state(first.instinctId()).instinct().scopeKind()).isEqualTo("global");
+    }
+
+    @Test
+    void projectScopeWithoutAProjectKeyIsStoredAsGlobal() {
+        ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                OffsetDateTime.now(), "s1", null, null, null, "project", TRIGGER, ACTION, "", "q", null, null));
+        assertThat(r.scopeKind()).isEqualTo("global");
+    }
+
+    @Test
+    void eleventhNewRuleOfADayIsRefusedButSupportIsNot() {
+        int cap = properties.getMaxNewPerDay();
+        ObserveResult firstRule = null;
+        for (int i = 0; i < cap; i++) {
+            ObserveResult r = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                    "When case " + i + " happens", ACTION, "q"));
+            assertThat(r.accepted()).isTrue();
+            if (i == 0) {
+                firstRule = r;
+            }
+        }
+        ObserveResult refused = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                "When case " + cap + " happens", ACTION, "q"));
+        assertThat(refused.accepted()).isFalse();
+        assertThat(refused.reason()).isEqualTo("daily_cap");
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(cap);
+
+        ObserveResult supportOnExisting = service.observe(principal,
+                support("same", firstRule.instinctId(), OffsetDateTime.now().minusDays(1), "s2", null, null, "q"));
+        assertThat(supportOnExisting.accepted()).isTrue();
+        ObserveResult mergedByText = service.observe(principal, support("new", null, OffsetDateTime.now(), "s3",
+                "When case 1 happens", ACTION, "q"));
+        assertThat(mergedByText.accepted()).isTrue();
+        assertThat(mergedByText.created()).isFalse();
+    }
+
+    @Test
+    void secretInQuoteIsRefusedAndNothingStored() {
+        ObserveResult r = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1", TRIGGER,
+                ACTION, "my key is api_key=0a1b2c3d4e5f6a7b ok"));
+
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("secret_detected");
+        assertThat(count("SELECT count(*) FROM instincts")).isZero();
+        assertThat(count("SELECT count(*) FROM instinct_evidence")).isZero();
+    }
+
+    @Test
+    void ruleAboutBearerHeadersIsStoredIntact() {
+        String action = "Do not add bearer headers to same-origin calls.";
+        ObserveResult r = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                "When calling the API from the browser", action, "no bearer headers please"));
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(service.state(r.instinctId()).instinct().actionText()).isEqualTo(action);
+    }
+
+    @Test
+    void overlongFieldsAreRefused() {
+        OffsetDateTime now = OffsetDateTime.now();
+        List<ObserveRequest> requests = List.of(
+                support("new", null, now, "s1", "t".repeat(301), ACTION, "q"),
+                support("new", null, now, "s1", TRIGGER, "a".repeat(401), "q"),
+                new ObserveRequest("support", null, "new", null, false, now, "s1", null, null, null, "global",
+                        TRIGGER, ACTION, "w".repeat(401), "q", null, null),
+                support("new", null, now, "s1", TRIGGER, ACTION, "q".repeat(201)));
+        for (ObserveRequest req : requests) {
+            ObserveResult r = service.observe(principal, req);
+            assertThat(r.accepted()).isFalse();
+            assertThat(r.reason()).isEqualTo("invalid");
+        }
+        assertThat(count("SELECT count(*) FROM instincts")).isZero();
+    }
+
+    @Test
+    void doubtKindIsNotHandledYet() {
+        ObserveResult r = service.observe(principal, new ObserveRequest("doubt", null, null, null, false,
+                OffsetDateTime.now(), "s1", null, null, null, "global", TRIGGER, ACTION, "", "q", null, null));
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("invalid");
+    }
+
+    @Test
+    void sameWithAnUnknownIdIsInvalid() {
+        ObserveResult r = service.observe(principal,
+                support("same", UUID.randomUUID(), OffsetDateTime.now(), "s1", null, null, "q"));
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("invalid");
+    }
+
+    @Test
+    void twoConcurrentObservesOfANewRuleCreateOneInstinct() throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<ObserveResult>> futures = new ArrayList<>();
+            for (String session : List.of("s1", "s2")) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return observeNew(session, OffsetDateTime.now());
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            ObserveResult a = futures.get(0).get(30, TimeUnit.SECONDS);
+            ObserveResult b = futures.get(1).get(30, TimeUnit.SECONDS);
+
+            assertThat(a.accepted()).isTrue();
+            assertThat(b.accepted()).isTrue();
+            assertThat(a.instinctId()).isEqualTo(b.instinctId());
+            assertThat(a.created() ^ b.created()).isTrue();
+            assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(1);
+            assertThat(count("SELECT count(*) FROM instinct_evidence")).isEqualTo(2);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void statementsAt2359And0001OfTheClientOffsetAreTwoDays() {
+        OffsetDateTime late = OffsetDateTime.now(ZoneOffset.ofHours(1)).minusDays(4)
+                .withHour(23).withMinute(59).withSecond(0).withNano(0);
+        OffsetDateTime early = late.plusMinutes(2);
+        ObserveResult first = service.observe(principal, support("new", null, late, "s1", TRIGGER, ACTION, "a"));
+        ObserveResult second = service.observe(principal,
+                support("same", first.instinctId(), early, "s1", null, null, "b"));
+
+        assertThat(second.supportRows()).isEqualTo(2);
+        assertThat(count("SELECT count(DISTINCT observed_on) FROM instinct_evidence WHERE instinct_id = ?",
+                first.instinctId())).isEqualTo(2);
+    }
+
+    @Test
+    void clientClockAYearOffIsClamped() {
+        OffsetDateTime before = OffsetDateTime.now();
+        ObserveResult future = service.observe(principal, support("new", null, before.plusYears(1), "s1",
+                TRIGGER, ACTION, "a"));
+        ObserveResult past = service.observe(principal, support("new", null, before.minusYears(1), "s1",
+                "When another rule applies", ACTION, "a"));
+        OffsetDateTime after = OffsetDateTime.now();
+
+        OffsetDateTime storedFuture = instinctTestDsl.fetchOne(
+                "SELECT observed_at FROM instinct_evidence WHERE instinct_id = ?", future.instinctId())
+                .get(0, OffsetDateTime.class);
+        OffsetDateTime storedPast = instinctTestDsl.fetchOne(
+                "SELECT observed_at FROM instinct_evidence WHERE instinct_id = ?", past.instinctId())
+                .get(0, OffsetDateTime.class);
+        assertThat(storedFuture).isBeforeOrEqualTo(after.plusMinutes(5));
+        assertThat(storedFuture).isAfter(before.plusMinutes(4));
+        assertThat(storedPast).isAfterOrEqualTo(before.minusDays(14).minusSeconds(1));
+        assertThat(storedPast).isBeforeOrEqualTo(after.minusDays(14));
+    }
+}
