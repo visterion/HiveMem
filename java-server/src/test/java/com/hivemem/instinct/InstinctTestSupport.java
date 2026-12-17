@@ -29,8 +29,11 @@ abstract class InstinctTestSupport {
 
     @Autowired DSLContext instinctTestDsl;
 
+    @Autowired RecordingEmbeddingClient recordingEmbeddingClient;
+
     @BeforeEach
     void cleanInstinctTables() {
+        recordingEmbeddingClient.calls.set(0);
         instinctTestDsl.execute("DELETE FROM instinct_evidence");
         instinctTestDsl.execute("DELETE FROM instincts");
         instinctTestDsl.execute("DELETE FROM instinct_clients");
@@ -40,8 +43,28 @@ abstract class InstinctTestSupport {
     static class TestConfig {
         @Bean
         @Primary
-        EmbeddingClient testEmbeddingClient() {
-            return new FixedEmbeddingClient();
+        RecordingEmbeddingClient testEmbeddingClient() {
+            return new RecordingEmbeddingClient();
+        }
+    }
+
+    /** Counts document encodings and fails for a trigger containing "explode". */
+    static final class RecordingEmbeddingClient implements EmbeddingClient {
+        private final FixedEmbeddingClient delegate = new FixedEmbeddingClient();
+        final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public java.util.List<Float> encodeDocument(String text) {
+            calls.incrementAndGet();
+            if (text != null && text.contains("explode")) {
+                throw new IllegalStateException("embedding service unavailable");
+            }
+            return delegate.encodeDocument(text);
+        }
+
+        @Override
+        public com.hivemem.embedding.EmbeddingInfo getInfo() {
+            return delegate.getInfo();
         }
     }
 

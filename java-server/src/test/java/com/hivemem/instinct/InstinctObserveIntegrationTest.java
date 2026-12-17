@@ -1,6 +1,7 @@
 package com.hivemem.instinct;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.hivemem.auth.AuthPrincipal;
 import com.hivemem.auth.AuthRole;
@@ -184,6 +185,23 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
             assertThat(r.reason()).isEqualTo("invalid");
         }
         assertThat(count("SELECT count(*) FROM instincts")).isZero();
+    }
+
+    @Test
+    void embeddingFailureStoresNothingAndPropagates() {
+        assertThatThrownBy(() -> service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                "When things explode", ACTION, "q")))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(count("SELECT count(*) FROM instincts")).isZero();
+        assertThat(count("SELECT count(*) FROM instinct_evidence")).isZero();
+    }
+
+    @Test
+    void sameRelationNeverCallsTheEmbeddingClient() {
+        ObserveResult first = observeNew("s1", OffsetDateTime.now().minusDays(1));
+        int before = recordingEmbeddingClient.calls.get();
+        service.observe(principal, support("same", first.instinctId(), OffsetDateTime.now(), "s2", null, null, "q"));
+        assertThat(recordingEmbeddingClient.calls.get()).isEqualTo(before);
     }
 
     @Test

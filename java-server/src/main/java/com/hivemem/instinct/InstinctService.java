@@ -75,6 +75,10 @@ public class InstinctService {
         String projectKey = "project".equals(scopeKind) ? req.projectKey() : null;
         String quote = req.quote() == null ? "" : req.quote();
 
+        // Embed before taking the instance-wide lock: the call is a network call. A failure
+        // propagates and nothing is stored. A request that merges by text does not use the vector.
+        Float[] vector = same ? null : embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new);
+
         return repository.inTransaction(() -> {
             repository.advisoryLock();
 
@@ -96,8 +100,7 @@ public class InstinctService {
                     log.info("instinct observe refused: daily_cap");
                     return ObserveResult.refused("daily_cap");
                 }
-                // The vector is the trigger alone, never trigger plus action.
-                Float[] vector = embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new);
+                // The vector is the embedding of the trigger alone, never trigger plus action.
                 id = repository.insert(scopeKind, projectKey, blankToNull(req.projectLabel()), req.trigger(),
                         req.action(), req.why() == null ? "" : req.why(), source, blankToNull(req.sourceRef()),
                         vector, principal.name());
