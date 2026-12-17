@@ -9,6 +9,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A {@code hook} token reaches paths under {@code /hooks} and nothing else, and sees no MCP
@@ -54,7 +55,7 @@ class HookRoleTest {
 
     @Test
     void hookTokenIsRefusedOnOtherPaths() throws Exception {
-        for (String path : new String[] {"/sync/ops", "/api/gui/stream", "/admin/tokens", "/hooksfoo"}) {
+        for (String path : new String[] {"/sync/ops", "/admin/tokens", "/hooksfoo"}) {
             MockFilterChain chain = new MockFilterChain();
             MockHttpServletResponse res = call(path, chain);
 
@@ -69,8 +70,20 @@ class HookRoleTest {
     }
 
     @Test
-    void oauthNeverYieldsHook() {
-        assertThat(AuthFilter.effectiveOauthRole(AuthRole.HOOK, "read")).isEqualTo(AuthRole.READER);
-        assertThat(AuthFilter.effectiveOauthRole(AuthRole.HOOK, "write")).isEqualTo(AuthRole.READER);
+    void oauthBackingHookRoleThrows() {
+        assertThatThrownBy(() -> AuthFilter.effectiveOauthRole(AuthRole.HOOK, "read"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> AuthFilter.effectiveOauthRole(AuthRole.HOOK, "write"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void sessionHoldingAHookTokenResolvesNoPrincipal() {
+        SessionResolver resolver = new SessionResolver(new FixedTokenService(token ->
+                "hook-token".equals(token) ? Optional.of(HOOK) : Optional.empty()));
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.getSession(true).setAttribute(LoginController.SESSION_TOKEN_KEY, "hook-token");
+
+        assertThat(resolver.resolve(req)).isEmpty();
     }
 }

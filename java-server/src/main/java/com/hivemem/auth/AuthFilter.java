@@ -262,6 +262,9 @@ public class AuthFilter extends OncePerRequestFilter {
         Optional<AuthPrincipal> backing = tokenService.get().findById(t.userTokenId());
         if (backing.isEmpty()) return Optional.empty();
 
+        // A hook token never backs an OAuth principal: refuse before any role is derived.
+        if (backing.get().role() == AuthRole.HOOK) return Optional.empty();
+
         AuthRole effective = effectiveOauthRole(backing.get().role(), t.scope());
         return Optional.of(new AuthPrincipal(
                 backing.get().name(), effective, backing.get().tokenId(),
@@ -291,8 +294,9 @@ public class AuthFilter extends OncePerRequestFilter {
     static AuthRole effectiveOauthRole(AuthRole backingRole, String scope) {
         AuthRole scopeRole = scopeToRole(scope); // READER or WRITER
         return switch (backingRole) {
-            // OAuth must never produce a HOOK principal.
-            case READER, HOOK -> AuthRole.READER;
+            case READER -> AuthRole.READER;
+            // Exhaustiveness only: lookupOauthPrincipal returns before reaching here.
+            case HOOK -> throw new IllegalStateException("a hook token cannot back an OAuth token");
             case AGENT -> scopeRole == AuthRole.WRITER ? AuthRole.AGENT : AuthRole.READER;
             case ADMIN, WRITER -> scopeRole;
         };

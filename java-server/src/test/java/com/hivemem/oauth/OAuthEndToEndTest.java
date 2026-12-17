@@ -461,6 +461,66 @@ class OAuthEndToEndTest {
                 "granted scope must be constrained to the reader role");
     }
 
+    private UUID insertHookToken() {
+        return dsl.fetchOne("""
+                INSERT INTO api_tokens (token_hash, name, role)
+                VALUES (?, ?, 'hook')
+                RETURNING id
+                """, "test-hash-" + UUID.randomUUID(), "oauth-e2e-hook-" + UUID.randomUUID())
+                .get("id", UUID.class);
+    }
+
+    @Test
+    void hookTokenCannotConsentOrObtainACode() throws Exception {
+        String clientId = registerClient("Hook Consent Test");
+        UUID hookTokenId = insertHookToken();
+
+        // GET: treated as "no principal resolved" (redirect to /login), no consent page.
+        mvc.perform(get("/oauth/authorize")
+                        .param("response_type", "code").param("client_id", clientId)
+                        .param("redirect_uri", REDIRECT_URI).param("scope", "read write")
+                        .param("code_challenge", CHALLENGE).param("code_challenge_method", "S256")
+                        .session(new MockHttpSession())
+                        .requestAttr(AuthorizationController.TEST_USER_TOKEN_ATTR, hookTokenId))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith("/login")));
+
+        // POST: refused like an unauthenticated caller, even with a valid CSRF token.
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(AuthorizationController.CSRF_SESSION_ATTR, "csrf-value");
+        MvcResult res = mvc.perform(post("/oauth/authorize")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("response_type", "code").param("client_id", clientId)
+                        .param("redirect_uri", REDIRECT_URI).param("scope", "read write")
+                        .param("code_challenge", CHALLENGE).param("code_challenge_method", "S256")
+                        .param("csrf", "csrf-value").param("action", "approve")
+                        .session(session)
+                        .requestAttr(AuthorizationController.TEST_USER_TOKEN_ATTR, hookTokenId))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        String location = res.getResponse().getHeader("Location");
+        assertTrue(location.contains("error=access_denied"), location);
+        assertFalse(location.contains("code="), location);
+        Integer codeCount = dsl.fetchOne("SELECT count(*) AS c FROM oauth_authorization_codes")
+                .get("c", Integer.class);
+        assertEquals(0, codeCount.intValue());
+    }
+
+    @Test
+    void oauthTokenBackedByAHookTokenIsRefusedOnMcp() throws Exception {
+        String clientId = registerClient("Hook Backed Test");
+        UUID hookTokenId = insertHookToken();
+        String accessToken = "hook-backed-access-" + UUID.randomUUID();
+        dsl.execute("""
+                INSERT INTO oauth_tokens (kind, token_hash, client_id, user_token_id, scope, expires_at)
+                VALUES ('access', ?, ?, ?, 'read write', now() + interval '1 hour')
+                """, com.hivemem.oauth.TokenHasher.sha256(accessToken), clientId, hookTokenId);
+
+        mvc.perform(post("/mcp").header("Authorization", "Bearer " + accessToken)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
     /**
      * Drives the two-step consent flow: GET /oauth/authorize (renders the consent page
      * and seeds the session CSRF token), then POST /oauth/authorize with

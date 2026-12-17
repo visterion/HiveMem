@@ -141,12 +141,17 @@ public class AttachmentController {
                        : ResponseEntity.notFound().build();
     }
 
-    private AuthPrincipal requireAuth(HttpServletRequest request, AuthRole minRole) {
+    static AuthPrincipal requireAuth(HttpServletRequest request, AuthRole minRole) {
         AuthPrincipal principal = (AuthPrincipal) request.getAttribute(AuthFilter.PRINCIPAL_ATTRIBUTE);
         if (principal == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        if (minRole == AuthRole.ADMIN && principal.role() != AuthRole.ADMIN)
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        if (minRole == AuthRole.WRITER && principal.role() == AuthRole.READER)
+        // Allow-list: a role is admitted only by being named (HOOK is never named).
+        Set<AuthRole> allowed = switch (minRole) {
+            case ADMIN -> EnumSet.of(AuthRole.ADMIN);
+            case WRITER -> EnumSet.of(AuthRole.ADMIN, AuthRole.WRITER, AuthRole.AGENT);
+            case READER -> EnumSet.of(AuthRole.ADMIN, AuthRole.WRITER, AuthRole.AGENT, AuthRole.READER);
+            default -> EnumSet.noneOf(AuthRole.class);
+        };
+        if (!allowed.contains(principal.role()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return principal;
     }

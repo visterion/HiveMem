@@ -129,6 +129,8 @@ Each token has one of five roles. The role controls which tools the client sees 
 
 The `agent` role is the key constraint: agents can add knowledge, but every write goes into a pending queue. Only an admin can approve or reject it. This prevents any agent from writing and self-approving in the same session.
 
+A `hook` token is a bearer credential for the `/hooks` paths only. It is refused (403) on every other bearer path, cannot sign in at `/login` (treated like an invalid token), yields no principal from a session, and cannot authorize or back an OAuth client.
+
 `created_by` is set automatically from the token name. Clients can't override it.
 
 ## Token Management
@@ -248,11 +250,15 @@ widen it:
   scope narrows it to `reader`;
 - `admin` is additionally **capped at `writer`** — a connector session can read and write
   knowledge but can never create tokens, manage agents, or reach admin-only endpoints. This
-  limits blast radius if a connector session is compromised.
+  limits blast radius if a connector session is compromised;
+- a `hook` token can never back an OAuth token: the lookup returns no principal (the client gets
+  a 401, like an unknown token).
 
-The same constraint is applied at authorize time: `/oauth/authorize` strips `write` from the
-granted scope when the logged-in user's token is `reader` (the token response's `scope` field
-reflects what was actually granted).
+The same constraint is applied at authorize time: `/oauth/authorize` keeps the requested scope
+only for `admin`, `writer` and `agent` tokens and strips `write` for a `reader` (the token
+response's `scope` field reflects what was actually granted). A `hook` token cannot authorize
+an OAuth client at all: the consent page and the code-issuing step treat it as "no principal
+resolved".
 
 OAuth bearer lookups are served from a 60s Caffeine cache keyed by token hash (like api_tokens),
 so revoking an OAuth token takes effect within at most 60 seconds.

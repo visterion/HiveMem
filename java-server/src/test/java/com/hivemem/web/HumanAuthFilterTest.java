@@ -146,6 +146,21 @@ class HumanAuthFilterTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void hookTokenSessionYieldsNoPrincipalOnApi() throws Exception {
+        String plaintext = tokenService.createToken(
+                "human-auth-filter-test-hook", AuthRole.HOOK, null, null, null);
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(LoginController.SESSION_TOKEN_KEY, plaintext);
+
+        for (String path : new String[] {"/api/gui/stream", "/api/attachments"}) {
+            mockMvc.perform(get(path).session(session))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/attachments").session(session))
+                .andExpect(status().isUnauthorized());
+    }
+
     // Helpers: build a session the way LoginController does — mint a real token via the
     // real TokenService and store it under LoginController.SESSION_TOKEN_KEY.
     private MockHttpSession loggedInSession() {
