@@ -364,7 +364,10 @@ class InstinctNoticesIntegrationTest extends InstinctTestSupport {
 
     private UUID rule(String trigger, String action, String quote, String source, String sourceRef) {
         ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null,
-                "import".equals(source), OffsetDateTime.now(), "s-rule", "box-1", "proj-a", "Project A", "project",
+                "import".equals(source), OffsetDateTime.now(),
+                // An import has its own key, as the client builds it; it never shares a session id.
+                "import".equals(source) ? "import:box-1:-work-demo/" + sourceRef : "s-rule",
+                "box-1", "proj-a", "Project A", "project",
                 trigger, action, "", quote, source, sourceRef));
         assertThat(r.accepted()).isTrue();
         return r.instinctId();

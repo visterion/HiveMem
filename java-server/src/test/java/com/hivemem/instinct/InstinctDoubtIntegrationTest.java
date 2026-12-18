@@ -472,6 +472,66 @@ class InstinctDoubtIntegrationTest extends InstinctTestSupport {
         assertThat(instinct(o).get("retired_reason", String.class)).isNull();
     }
 
+    private ObserveResult importOf(UUID id, String relation, OffsetDateTime at, String trigger, String action) {
+        return service.observe(principal, new ObserveRequest("support", id, relation, null, true, at,
+                "import:box-1:-work-demo/rule.md", "box-1", "proj-a", "Project A", "project", trigger, action, "",
+                "as written down", "import", "rule.md"));
+    }
+
+    @Test
+    void anImportOnARuleSwitchedOffByDoubtsLeavesItOff() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(5), "s1");
+        doubtOnThreeDays(o, 4);
+        OffsetDateTime off = offSince(o);
+        assertThat(off).isNotNull();
+
+        ObserveResult r = importOf(o, "same", daysAgo(1), null, null);
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(r.on()).isFalse();
+        assertThat(rows(o, "support")).isEqualTo(2);
+        assertThat(offSince(o)).isEqualTo(off);
+    }
+
+    @Test
+    void anImportOnASupersededRuleLeavesItSupersededAndDoubtsNoReplacement() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+        UUID n = replacement(o, "opposite", o, daysAgo(2), "s2").instinctId();
+
+        ObserveResult r = importOf(o, "same", daysAgo(1), null, null);
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(supersededBy(o)).isEqualTo(n);
+        assertThat(rows(n, "doubt")).isZero();
+        assertThat(service.state(o).on()).isFalse();
+    }
+
+    @Test
+    void anImportOnADormantRuleLeavesItRetired() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(5), "s1");
+        doubtOnThreeDays(o, 4);
+        instinctTestDsl.execute("UPDATE instincts SET off_since = now() - interval '181 days' WHERE id = ?", o);
+        sweep.tick();
+        assertThat(instinct(o).get("retired_reason", String.class)).isEqualTo("dormant");
+
+        ObserveResult r = importOf(o, "same", daysAgo(1), null, null);
+
+        assertThat(r.on()).isFalse();
+        assertThat(instinct(o).get("retired_reason", String.class)).isEqualTo("dormant");
+        assertThat(instinct(o).get("retired_at", OffsetDateTime.class)).isNotNull();
+    }
+
+    @Test
+    void anImportJudgedOppositeWritesNoDoubtOnTheOtherRule() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+
+        ObserveResult r = importOf(o, "opposite", daysAgo(1), NEW_TRIGGER, NEW_ACTION);
+
+        assertThat(r.created()).isTrue();
+        assertThat(rows(o, "doubt")).isZero();
+        assertThat(service.state(o).on()).isTrue();
+    }
+
     @Test
     void doubtOnAnUnknownIdIsRefused() {
         ObserveResult r = doubt(UUID.randomUUID(), daysAgo(1), "s1");

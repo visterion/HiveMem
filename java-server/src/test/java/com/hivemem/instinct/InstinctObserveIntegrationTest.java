@@ -200,6 +200,89 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
         assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(properties.getMaxNewPerDay());
     }
 
+    private static final String IMPORT_KEY = "import:box-1:-work-demo/rule.md";
+
+    private ObserveResult importOf(String relation, UUID id, OffsetDateTime at, String trigger, String quote) {
+        return service.observe(principal, new ObserveRequest("support", id, relation, null, false, at, IMPORT_KEY,
+                "box-1", "proj-a", "Project A", "project", trigger, ACTION, "", quote, "import", "rule.md"));
+    }
+
+    private int supportRows(UUID id) {
+        return count("SELECT count(*) FROM instinct_evidence WHERE instinct_id = ? AND kind = 'support'", id);
+    }
+
+    @Test
+    void theSameImportOnTwoDaysKeepsOneSupportRow() {
+        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(3), TRIGGER, "first wording");
+        assertThat(first.created()).isTrue();
+
+        ObserveResult again = importOf("new", null, OffsetDateTime.now().minusDays(1), TRIGGER, "second wording");
+
+        assertThat(again.accepted()).isTrue();
+        assertThat(again.created()).isFalse();
+        assertThat(again.instinctId()).isEqualTo(first.instinctId());
+        assertThat(again.supportRows()).isEqualTo(1);
+        assertThat(again.strength()).isEqualTo(first.strength());
+        assertThat(supportRows(first.instinctId())).isEqualTo(1);
+        var row = instinctTestDsl.fetchOne(
+                "SELECT observed_on, observed_at, quote FROM instinct_evidence WHERE instinct_id = ?", first.instinctId());
+        assertThat(row.get("observed_on", java.time.LocalDate.class))
+                .isEqualTo(OffsetDateTime.now().minusDays(3).toLocalDate());
+        assertThat(row.get("observed_at", OffsetDateTime.class).toLocalDate())
+                .isEqualTo(OffsetDateTime.now().minusDays(1).toLocalDate());
+        assertThat(row.get("quote", String.class)).isEqualTo("second wording");
+    }
+
+    @Test
+    void anImportResentAfterTheClampMovedKeepsOneRow() {
+        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(40), TRIGGER, "q");
+        // Later days: the clamp of an old file's time gives another observed_on each day.
+        instinctTestDsl.execute("UPDATE instinct_evidence SET observed_on = observed_on - 5, "
+                + "observed_at = observed_at - interval '5 days' WHERE instinct_id = ?", first.instinctId());
+
+        ObserveResult again = importOf("new", null, OffsetDateTime.now().minusDays(40), TRIGGER, "q");
+
+        assertThat(again.instinctId()).isEqualTo(first.instinctId());
+        assertThat(supportRows(first.instinctId())).isEqualTo(1);
+    }
+
+    @Test
+    void anImportResentAndJudgedNewWithOtherWordingCreatesNoSecondInstinct() {
+        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(2), TRIGGER, "q");
+
+        ObserveResult again = importOf("new", null, OffsetDateTime.now().minusDays(1),
+                "When writing any commit message at all", "q");
+
+        assertThat(again.accepted()).isTrue();
+        assertThat(again.created()).isFalse();
+        assertThat(again.instinctId()).isEqualTo(first.instinctId());
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(1);
+    }
+
+    @Test
+    void anImportResentAsSameOfAnotherInstinctStillLandsOnTheFirst() {
+        ObserveResult other = service.observe(principal, support("new", null, OffsetDateTime.now().minusDays(2), "s1",
+                "When choosing a branch name", ACTION, "q"));
+        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(2), TRIGGER, "q");
+
+        ObserveResult again = importOf("same", other.instinctId(), OffsetDateTime.now().minusDays(1), null, "q");
+
+        assertThat(again.instinctId()).isEqualTo(first.instinctId());
+        assertThat(again.created()).isFalse();
+        assertThat(supportRows(other.instinctId())).isEqualTo(1);
+        assertThat(supportRows(first.instinctId())).isEqualTo(1);
+    }
+
+    @Test
+    void aStatementThatIsNoImportWithAReusedSessionOnAnotherDayAddsARow() {
+        ObserveResult first = observeNew("s1", OffsetDateTime.now().minusDays(2));
+
+        ObserveResult again = observeNew("s1", OffsetDateTime.now().minusDays(1));
+
+        assertThat(again.instinctId()).isEqualTo(first.instinctId());
+        assertThat(supportRows(first.instinctId())).isEqualTo(2);
+    }
+
     @Test
     void secretInQuoteIsRefusedAndNothingStored() {
         ObserveResult r = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1", TRIGGER,

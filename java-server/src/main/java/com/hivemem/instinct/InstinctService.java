@@ -359,6 +359,18 @@ public class InstinctService {
      */
     private ObserveResult observeSupport(Observation obs, Float[] vector) {
         ObserveRequest req = obs.req();
+        boolean imported = "import".equals(obs.source());
+        // An import source maps to at most one instinct and one support row, for ever: a re-run, or a
+        // re-send whose old file time was clamped to another day, lands on the row it made before.
+        if (imported) {
+            Optional<UUID> before = repository.findSupportBySession(req.sessionId());
+            if (before.isPresent()) {
+                repository.refreshSupport(before.get(), req.sessionId(), obs.observedAt(), quoteOf(req));
+                InstinctState state = state(before.get(), obs.now());
+                log.info("instinct import repeated id={} supportRows={}", before.get(), state.supportRows());
+                return accepted(state, false);
+            }
+        }
         // Every instinct the request names must exist before anything is written.
         if (req.doubtedId() != null && repository.findById(req.doubtedId()).isEmpty()) {
             return ObserveResult.refused("invalid");
@@ -395,15 +407,24 @@ public class InstinctService {
                 obs.observedAt(), blankToNull(req.machine()), blankToNull(req.projectKey()), quoteOf(req), null,
                 obs.createdBy());
 
+        if (imported) {
+            // An import is a historical note, not a restatement: it adds its row (or creates the
+            // instinct) and changes nothing else, neither scope nor off, supersession or retirement.
+            markOffIfBelowThreshold(id, obs.now());
+            InstinctState state = state(id, obs.now());
+            log.info("instinct imported id={} created={} supportRows={} strength={}", id, created,
+                    state.supportRows(), state.strength());
+            return accepted(state, created);
+        }
+
         Instinct current = repository.findById(id).orElseThrow();
         if ("project".equals(current.scopeKind()) && req.projectKey() != null
                 && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
             repository.makeGlobal(id);
         }
-        // A statement switches its rule on again; only the marker path lifts a retirement by hand. An
-        // import never does: a rule the user retired must not come back from a file written earlier.
+        // A statement switches its rule on again; only the marker path lifts a retirement by hand.
         UUID liftedReplacement = current.supersededBy();
-        if (req.marker() && !"import".equals(obs.source())) {
+        if (req.marker()) {
             repository.restore(id);
         } else {
             repository.clearOff(id);

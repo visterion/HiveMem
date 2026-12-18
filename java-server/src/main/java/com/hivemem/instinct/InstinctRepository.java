@@ -114,6 +114,29 @@ public class InstinctRepository {
                 opposedBy, createdBy);
     }
 
+    /** The instinct that already holds a support row of this session, if any (the oldest such row). */
+    public Optional<UUID> findSupportBySession(String sessionId) {
+        return dsl.fetchOptional("""
+                SELECT instinct_id FROM instinct_evidence
+                WHERE kind = 'support' AND session_id = ?
+                ORDER BY observed_at LIMIT 1
+                """, sessionId).map(r -> r.get("instinct_id", UUID.class));
+    }
+
+    /**
+     * Refreshes the support rows of a session on an instinct by the newest-wins rule of
+     * {@link #upsertEvidence}: observed_at only moves forward, the quote follows the newer time.
+     * observed_on is never changed and no row is added.
+     */
+    public void refreshSupport(UUID instinctId, String sessionId, OffsetDateTime observedAt, String quote) {
+        dsl.execute("""
+                UPDATE instinct_evidence
+                SET quote = CASE WHEN ?::timestamptz >= observed_at THEN ? ELSE quote END,
+                    observed_at = GREATEST(observed_at, ?::timestamptz)
+                WHERE instinct_id = ? AND kind = 'support' AND session_id = ?
+                """, observedAt, quote, observedAt, instinctId, sessionId);
+    }
+
     /**
      * Support rows, newest support time, and the doubts that count: those newer than the newest
      * support row and, while the instinct has not been switched off, not older than the lapse.
