@@ -199,6 +199,19 @@ class SecurityIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.result.tools", hasSize(50)));
         }
+
+        @Test
+        void instinctToolsAreAbsentWithTheFeatureOff() throws Exception {
+            insertToken("admin-user", "admin-token", "admin");
+
+            mockMvc.perform(post("/mcp")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(TOOLS_LIST_REQUEST))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.result.tools[?(@.name == 'instincts')]", hasSize(0)))
+                    .andExpect(jsonPath("$.result.tools[?(@.name == 'instinct_update')]", hasSize(0)));
+        }
     }
 
     // ================================================================

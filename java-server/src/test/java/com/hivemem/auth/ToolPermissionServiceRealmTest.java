@@ -52,6 +52,17 @@ class ToolPermissionServiceRealmTest {
         assertThat(svc.realmDenial(scoped(), "revise_cell", args("{}"))).isPresent();
     }
 
+    @Test void instinctToolsDeniedForEveryKindOfScopedToken() throws Exception {
+        List<String> realms = List.of("dracul-research");
+        for (AuthPrincipal p : List.of(scoped(),
+                new AuthPrincipal("r", AuthRole.ADMIN, null, realms, null),
+                new AuthPrincipal("w", AuthRole.ADMIN, null, null, realms))) {
+            assertThat(svc.realmDenial(p, "instincts", args("{}"))).isPresent();
+            assertThat(svc.realmDenial(p, "instinct_update", args("{}"))).isPresent();
+        }
+        assertThat(svc.realmDenial(unscoped(), "instincts", args("{}"))).isEmpty();
+    }
+
     // ---- READ ----
     @Test void searchAllowedButFiltered() throws Exception {
         assertThat(svc.realmDenial(scoped(), "search", args("{\"query\":\"x\"}"))).isEmpty();

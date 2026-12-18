@@ -195,7 +195,7 @@ for details on every 🟡 / 🔴 row.
 | [Getting Started](documentation/getting-started.md) | Prerequisites, embedding service, token creation, connect to Claude |
 | [The Structure](documentation/structure.md) | Realms, signals, topics, cells, tunnels — the knowledge hierarchy |
 | [Architecture](documentation/architecture.md) | System diagram, data model, security matrix |
-| [Tools](documentation/tools.md) | All 50 MCP tools (53 with `hivemem.contradiction.enabled=true`), the parallel REST attachment API, search signals, progressive summarization |
+| [Tools](documentation/tools.md) | All 50 MCP tools (52 with `hivemem.instincts.enabled=true`, 53 with `hivemem.contradiction.enabled=true`, 55 with both), the parallel REST attachment API, search signals, progressive summarization |
 | [Authentication](documentation/auth.md) | Roles, token management, security details |
 | [OAuth + Custom Connector](documentation/oauth.md) | Add HiveMem as a Claude.ai / ChatGPT / Grok Custom Connector |
 | [Backup + Portability](documentation/backup.md) | Export and restore entire instances, disaster recovery, cloning |

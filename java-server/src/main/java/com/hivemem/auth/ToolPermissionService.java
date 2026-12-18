@@ -49,7 +49,8 @@ public class ToolPermissionService {
             "entity_overview",
             "blueprints_missing",
             "data_quality_report",
-            "contradictions"
+            "contradictions",
+            "instincts"
     );
 
     private static final Set<String> WRITE_TOOLS = tools(
@@ -84,7 +85,8 @@ public class ToolPermissionService {
             "resolve_contradiction",
             "predicate_cardinality",
             "consumption_queue",
-            "consumption_retry"
+            "consumption_retry",
+            "instinct_update"
     );
 
     private static final Set<String> WRITER_TOOLS = union(READ_TOOLS, WRITE_TOOLS);
@@ -141,7 +143,13 @@ public class ToolPermissionService {
     private static final Set<String> READ_DENY_WHEN_SCOPED = tools(
             "traverse", "history", "entity_overview", "data_quality_report", "pending_approvals",
             "reading_list", "list_documents", "list_media", "list_agents", "diary_read",
-            "list_attachments", "get_attachment_info", "blueprints_missing");
+            "list_attachments", "get_attachment_info", "blueprints_missing", "instincts");
+
+    /**
+     * Tools that no realm-scoped token may call, whichever dimension is scoped: instincts carry no
+     * realm, so nothing can be filtered for such a token.
+     */
+    private static final Set<String> DENIED_WHEN_REALM_SCOPED = tools("instincts", "instinct_update");
 
     /**
      * Reads whose realm filter is expressed via a {@code where.realm_in} selector, into which
@@ -177,6 +185,9 @@ public class ToolPermissionService {
     public Optional<String> realmDenial(AuthPrincipal principal, String toolName, JsonNode arguments) {
         if (principal == null || !principal.isRealmScoped()) {
             return Optional.empty();
+        }
+        if (DENIED_WHEN_REALM_SCOPED.contains(toolName)) {
+            return Optional.of("tool '" + toolName + "' not permitted for realm-scoped token");
         }
 
         if (WRITE_TOOLS.contains(toolName)) {

@@ -203,6 +203,84 @@ public class InstinctRepository {
         dsl.execute("UPDATE instincts SET retired_at = now(), retired_reason = ? WHERE id = ?", reason, id);
     }
 
+    /**
+     * Retires an instinct by hand: sets the reason {@code manual}, keeping the time of an earlier
+     * retirement. An instinct already retired by hand is left as it is.
+     */
+    public void retireByHand(UUID id) {
+        dsl.execute("""
+                UPDATE instincts SET retired_at = COALESCE(retired_at, now()), retired_reason = 'manual'
+                WHERE id = ? AND (retired_at IS NULL OR retired_reason IS DISTINCT FROM 'manual')
+                """, id);
+    }
+
+    /**
+     * Every instinct that is global or, with a {@code projectKey}, carries that key; all of them
+     * without one. Unordered: the caller ranks them by computed strength.
+     */
+    public List<Instinct> findInScope(String projectKey) {
+        if (projectKey == null || projectKey.isBlank()) {
+            return dsl.fetch("SELECT " + INSTINCT_COLUMNS + " FROM instincts").map(InstinctRepository::map);
+        }
+        return dsl.fetch("SELECT " + INSTINCT_COLUMNS + " FROM instincts WHERE scope_kind = 'global' "
+                + "OR (scope_kind = 'project' AND project_key = ?)", projectKey).map(InstinctRepository::map);
+    }
+
+    /** One row of the evidence of an instinct, as shown to a reader. */
+    public record EvidenceRow(String kind, LocalDate observedOn, String quote) {
+    }
+
+    /** The {@code limit} newest evidence rows of an instinct, newest first. */
+    public List<EvidenceRow> newestEvidence(UUID instinctId, int limit) {
+        return dsl.fetch("""
+                SELECT kind, observed_on, quote FROM instinct_evidence WHERE instinct_id = ?
+                ORDER BY observed_at DESC, created_at DESC, id LIMIT ?
+                """, instinctId, limit).map(r -> new EvidenceRow(r.get("kind", String.class),
+                r.get("observed_on", LocalDate.class), r.get("quote", String.class)));
+    }
+
+    /** The number of doubt rows of an instinct, counted or not. */
+    public int countDoubtRows(UUID instinctId) {
+        return dsl.fetchOne("SELECT count(*) AS n FROM instinct_evidence WHERE instinct_id = ? AND kind = 'doubt'",
+                instinctId).get("n", Integer.class);
+    }
+
+    /**
+     * Rewrites the given texts of an instinct; a null text is left as it is. A non-null
+     * {@code embedding} replaces the stored vector; {@code scopeKind} moves the instinct between
+     * project and global scope.
+     */
+    public void updateText(UUID id, String trigger, String action, String why, String scopeKind,
+                           Float[] embedding) {
+        List<String> sets = new ArrayList<>();
+        List<Object> params = new ArrayList<>();
+        if (trigger != null) {
+            sets.add("trigger_text = ?");
+            params.add(trigger);
+        }
+        if (action != null) {
+            sets.add("action_text = ?");
+            params.add(action);
+        }
+        if (why != null) {
+            sets.add("why = ?");
+            params.add(why);
+        }
+        if (scopeKind != null) {
+            sets.add("scope_kind = ?");
+            params.add(scopeKind);
+        }
+        if (embedding != null) {
+            sets.add("embedding = ?::vector");
+            params.add(embedding);
+        }
+        if (sets.isEmpty()) {
+            return;
+        }
+        params.add(id);
+        dsl.execute("UPDATE instincts SET " + String.join(", ", sets) + " WHERE id = ?", params.toArray());
+    }
+
     /** Instincts not retired, not superseded and without {@code off_since}: those the sweep may mark off. */
     public List<UUID> findSwitchOffCandidates() {
         return dsl.fetch("""

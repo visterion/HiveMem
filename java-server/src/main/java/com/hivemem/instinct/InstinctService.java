@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -87,7 +88,7 @@ public class InstinctService {
         return text != null && text.contains(token);
     }
 
-    /** Without the token check; for tests of the storage logic in this package only. */
+    /** Without the token check; for {@link #restore} and for tests of the storage logic in this package. */
     ObserveResult observe(AuthPrincipal principal, ObserveRequest req) {
         // Set.of(...).contains(null) throws, and a body without "kind" deserialises to null.
         if (req == null || req.kind() == null || !KINDS.contains(req.kind())) {
@@ -124,6 +125,145 @@ public class InstinctService {
 
     public InstinctState state(UUID id) {
         return state(id, OffsetDateTime.now());
+    }
+
+    // ---- the MCP tools: look at the rules and adjust one ----
+
+    private static final int EVIDENCE_SHOWN = 5;
+    private static final int MAX_LIST = 200;
+    private static final int DEFAULT_LIST = 50;
+    private static final Set<String> STATUSES = Set.of("on", "off", "retired", "all");
+
+    /** An instinct's standing together with the time of its newest support row. */
+    private record Standing(InstinctState state, OffsetDateTime newestSupportAt) {
+    }
+
+    /**
+     * The instincts in scope of {@code projectKey} (all without one) whose standing matches
+     * {@code status}, strongest first and then newest support first, at most {@code limit} (default 50,
+     * clamped to 200).
+     *
+     * @throws IllegalArgumentException for an unknown status
+     */
+    public List<InstinctView> list(String status, String projectKey, Integer limit) {
+        String wanted = status == null ? "on" : status;
+        if (!STATUSES.contains(wanted)) {
+            throw new IllegalArgumentException("Invalid status. Must be one of: on, off, retired, all");
+        }
+        int max = limit == null ? DEFAULT_LIST : Math.min(Math.max(limit, 1), MAX_LIST);
+        OffsetDateTime now = OffsetDateTime.now();
+        Comparator<Standing> order = Comparator.comparingInt((Standing s) -> s.state().strength()).reversed()
+                .thenComparing(Comparator.comparing(Standing::newestSupportAt,
+                        Comparator.nullsLast(Comparator.<OffsetDateTime>naturalOrder().reversed())))
+                .thenComparing(s -> s.state().instinct().id());
+        return repository.findInScope(projectKey).stream()
+                .map(i -> standing(i, now))
+                .filter(s -> matches(s.state(), wanted))
+                .sorted(order)
+                .limit(max)
+                .map(s -> view(s.state()))
+                .toList();
+    }
+
+    private static boolean matches(InstinctState s, String status) {
+        return switch (status) {
+            case "on" -> s.on();
+            case "off" -> s.instinct().retiredAt() == null && !s.on();
+            case "retired" -> s.instinct().retiredAt() != null;
+            default -> true;
+        };
+    }
+
+    /**
+     * Retires an instinct by hand; one that is already retired by hand stays as it is.
+     *
+     * @throws NoSuchElementException for an unknown id
+     */
+    public InstinctView retire(UUID id) {
+        state(id);
+        repository.inTransaction(() -> {
+            repository.advisoryLock();
+            repository.retireByHand(id);
+            return null;
+        });
+        log.info("instinct retired by hand id={}", id);
+        return view(state(id));
+    }
+
+    /**
+     * The user restating a rule: a support row of the caller's tool session through the path of a
+     * restatement with the marker, which lifts a manual or dormant retirement and a switch-off and
+     * lets earlier doubts stop counting.
+     *
+     * @throws NoSuchElementException for an unknown id
+     */
+    public InstinctView restore(AuthPrincipal principal, UUID id) {
+        state(id);
+        ObserveResult result = observe(principal, new ObserveRequest("support", id, "same", null, true,
+                OffsetDateTime.now(), "tool:" + principal.name(), null, null, null, null, null, null, null,
+                "", null, null));
+        if (!result.accepted()) {
+            throw new IllegalStateException("restore refused: " + result.reason());
+        }
+        return view(state(id));
+    }
+
+    /**
+     * Rewrites the trigger, action, why or scope of an instinct. The stored vector is recomputed when
+     * the trigger changes, before the transaction. Text is checked like an observation: length caps
+     * and secret patterns.
+     *
+     * @throws IllegalArgumentException when nothing is given, a text is blank or too long, holds a
+     *                                  secret, or the scope cannot be applied
+     * @throws NoSuchElementException   for an unknown id
+     */
+    public InstinctView edit(UUID id, String trigger, String action, String why, String scopeKind) {
+        if (trigger == null && action == null && why == null && scopeKind == null) {
+            throw new IllegalArgumentException("Nothing to change: give trigger, action, why or scope_kind");
+        }
+        if (scopeKind != null && !SCOPES.contains(scopeKind)) {
+            throw new IllegalArgumentException("Invalid scope_kind. Must be one of: project, global");
+        }
+        if ((trigger != null && trigger.isBlank()) || (action != null && action.isBlank())) {
+            throw new IllegalArgumentException("trigger and action must not be blank");
+        }
+        if (len(trigger) > MAX_TRIGGER || len(action) > MAX_ACTION || len(why) > MAX_WHY) {
+            throw new IllegalArgumentException("Text too long: trigger at most " + MAX_TRIGGER
+                    + ", action at most " + MAX_ACTION + ", why at most " + MAX_WHY + " characters");
+        }
+        if (SecretPatterns.containsSecret(trigger) || SecretPatterns.containsSecret(action)
+                || SecretPatterns.containsSecret(why)) {
+            log.info("instinct edit refused: secret_detected id={}", id);
+            throw new IllegalArgumentException("secret_detected");
+        }
+        Instinct stored = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("instinct " + id));
+        // Embed before taking the instance-wide lock: the call is a network call.
+        boolean retrigger = trigger != null && !trigger.equals(stored.triggerText());
+        Float[] vector = retrigger ? embeddingClient.encodeDocument(trigger).toArray(Float[]::new) : null;
+
+        repository.inTransaction(() -> {
+            repository.advisoryLock();
+            Instinct current = repository.findById(id)
+                    .orElseThrow(() -> new NoSuchElementException("instinct " + id));
+            if ("project".equals(scopeKind) && blank(current.projectKey())) {
+                throw new IllegalArgumentException("scope_kind project needs an instinct with a project key");
+            }
+            repository.updateText(id, trigger, action, why, scopeKind, vector);
+            return null;
+        });
+        log.info("instinct edited id={} trigger={} action={} why={} scope={} reembedded={}", id, len(trigger),
+                len(action), len(why), scopeKind, retrigger);
+        return view(state(id));
+    }
+
+    private InstinctView view(InstinctState s) {
+        Instinct i = s.instinct();
+        List<InstinctView.Evidence> evidence = repository.newestEvidence(i.id(), EVIDENCE_SHOWN).stream()
+                .map(e -> new InstinctView.Evidence(e.kind(), e.observedOn(), e.quote())).toList();
+        return new InstinctView(i.id(), i.scopeKind(), i.projectLabel(), i.triggerText(), i.actionText(), i.why(),
+                s.strength(), s.supportRows(), repository.countDoubtRows(i.id()), s.on(), i.source(),
+                i.retiredReason(), i.supersededBy(), evidence);
     }
 
     /** A doubt without a replacement rule: one doubt row on the doubted instinct. */
@@ -273,7 +413,11 @@ public class InstinctService {
     private InstinctState state(UUID id, OffsetDateTime now) {
         Instinct instinct = repository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("instinct " + id));
-        InstinctRepository.Counts c = repository.counts(id, now, properties.getDoubtLapseDays());
+        return standing(instinct, now).state();
+    }
+
+    private Standing standing(Instinct instinct, OffsetDateTime now) {
+        InstinctRepository.Counts c = repository.counts(instinct.id(), now, properties.getDoubtLapseDays());
         OffsetDateTime reference = c.newestSupportAt();
         if (instinct.lastInjectedAt() != null
                 && (reference == null || instinct.lastInjectedAt().isAfter(reference))) {
@@ -283,7 +427,8 @@ public class InstinctService {
         int strength = InstinctStrength.compute(c.supportRows(), c.countedDoubts(), weeks, properties);
         boolean on = InstinctStrength.isOn(strength, properties) && instinct.offSince() == null
                 && instinct.supersededBy() == null && instinct.retiredAt() == null;
-        return new InstinctState(instinct, c.supportRows(), c.countedDoubts(), strength, on);
+        return new Standing(new InstinctState(instinct, c.supportRows(), c.countedDoubts(), strength, on),
+                c.newestSupportAt());
     }
 
     private static ObserveResult accepted(InstinctState state, boolean created) {

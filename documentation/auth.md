@@ -127,6 +127,8 @@ Each token has one of five roles. The role controls which tools the client sees 
 | `agent` | 43 (same as writer) | `status: pending` | No |
 | `hook` | None. Hook endpoints under `/hooks` only; no MCP tools. | Can't write | No |
 
+With `hivemem.instincts.enabled=true`, `instincts` joins the read tools (so `reader` sees 24, `writer` and `agent` 44) and `instinct_update` the admin tools (`admin` sees 52); neither is callable with a realm-scoped token.
+
 The `agent` role is the key constraint: agents can add knowledge, but every write goes into a pending queue. Only an admin can approve or reject it. This prevents any agent from writing and self-approving in the same session.
 
 A `hook` token is a bearer credential for the `/hooks` paths only. It is refused (403) on every other bearer path, cannot sign in at `/login` (treated like an invalid token), yields no principal from a session, and cannot authorize or back an OAuth client.
@@ -191,7 +193,8 @@ Within `/mcp`, enforcement differs by tool surface (v1):
 - **Global, not realm-filtered**: the knowledge-graph triple surfaces — `search_kg` and
   `time_machine` — operate across all realms regardless of token scope.
 - **Blocked (403) for scoped tokens in v1**: graph-traversal reads (`traverse`, `history`,
-  `entity_overview`) and any report that mixes multiple realms. These are deferred to a
+  `entity_overview`), the instinct tools (`instincts`, `instinct_update`; instincts carry no
+  realm) and any report that mixes multiple realms. These are deferred to a
   later version rather than partially filtered, to avoid leaking cross-realm structure.
 
 Create a realm-scoped token with the CLI:
