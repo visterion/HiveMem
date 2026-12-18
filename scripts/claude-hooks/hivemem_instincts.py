@@ -529,7 +529,10 @@ class Rejected:
             data["failures"].append(now)
         long = status == 401 and len(data["failures"]) >= REJECTED_LONG_AFTER
         own = data["tokens"].get(self._token_key()) or {}
-        narrow = status == 403 and path.startswith(self.INSTINCTS) and own.get("scope") != "all"
+        # The instinct endpoints' 403 leaves /hooks/context alone, unless that answered 403 as well. An
+        # earlier 401 or 429 says nothing any more: a 403 means that the server took the token.
+        narrow = (status == 403 and path.startswith(self.INSTINCTS)
+                  and not (own.get("status") == 403 and own.get("scope") == "all"))
         # Entries of tokens long out of use are not kept.
         data["tokens"] = {key: other for key, other in data["tokens"].items() if now - other["until"] < 86400}
         data["tokens"][self._token_key()] = {

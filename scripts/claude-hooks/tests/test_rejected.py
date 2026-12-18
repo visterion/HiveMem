@@ -217,6 +217,20 @@ class ReaderTokenTest(RejectedCase):
         self.assertEqual(self.paths(), [CONTEXT_PATH, DIGEST_PATH])
 
 
+    def test_an_earlier_refusal_of_another_kind_does_not_widen_the_403(self):
+        for status in (429, 401):
+            for pause_passed in (True, False):
+                with self.subTest(status=status, pause_passed=pause_passed):
+                    self.state_dir = os.path.join(self._tmp.name, "%d-%s" % (status, pause_passed))
+                    self.instance.routes[CONTEXT_PATH] = (status, {})
+                    self.assertIsNone(self.context())
+                    if pause_passed:
+                        self.let_the_pause_pass()
+                    self.instance.routes[CONTEXT_PATH] = (200, CELLS)
+                    self.assertEqual(self.session_start(), {"systemMessage": rejected(403)})
+                    self.assertEqual(self.context(), CELLS)
+
+
 class UntriedTokenTest(RejectedCase):
     """A token that was never sent waits behind four 401s of others: one more would be the server's fifth."""
 
