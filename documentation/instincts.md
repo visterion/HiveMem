@@ -74,14 +74,20 @@ Then up to three small model calls run through `claude -p` (default model `haiku
    Claude proposed. The marker path skips this step.
 2. **Formulation.** It sees **only the typed text** and writes the rule: a trigger ("When …"), an
    action, the reason you gave (*why*), a scope (project or global) and a verbatim quote of your
-   words. The rule's wording is never taken from Claude's message or from pasted text.
+   words. The rule's wording is never taken from Claude's message or from pasted text. It is stored
+   as the model wrote it, also when the model added "in this project" on its own.
 3. **Judge.** The client asks the server for the stored rules nearest to the new trigger
    (`/hooks/instincts/nearby`). If there are any, the judge gives one of four answers: the new rule
    is the **same** as one of them, the **opposite** of one (it takes that rule's place), an
    **exception** to one (it carves out a narrower case, and the stored rule still makes sense for the
    rest), or **new**. The client treats an exception exactly like a new rule and sends it as `new`;
    the separate answer only keeps the judge from calling it the opposite. With no candidates nothing
-   is judged.
+   is judged. A phrase such as "in this project" that only the model added makes a reversal look like
+   an exception. So when your text names no place, the judge gets the new rule's trigger and action
+   without such a phrase, unless the sentence would break. The lookup and the stored rule keep it. A
+   *place* is a word for a project (project, repo, codebase, workspace, "here", "hier" and their
+   inflections), the name of the current project, or a phrase such as "in this app", "on this server"
+   or "in diesem Modul".
 
 The client checks every answer before it sends anything: the quote must occur in what you typed
 (not in a pasted block) and have at least 2 words and 8 characters, the texts must fit their
@@ -128,12 +134,15 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   rule again brings it back.
 - **Reversal.** When you reject a session rule as a whole and say what to do instead, and the judge
   calls the new rule the opposite of the same stored rule, the old rule is **replaced**
-  (superseded) by the new one at once. When the two do not name the same rule, the doubted rule gets
-  a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
-  two linked opposites only the one stated more recently is injected (an import is no statement: a
-  rule known only from imports gives way to its stated opposite). If the judge calls a reversal
-  new or an exception, the old rule is not replaced: it gets one doubt and stays beside the new
-  rule until further doubts switch it off or you retire it.
+  (superseded) by the new one at once. When the old rule is global and you named no place, the new
+  one is stored as global too, whatever scope the model chose, so that no project is left with
+  neither. When you named one ([as the judge step counts it](#from-a-typed-prompt-to-a-stored-rule)),
+  the model's scope stands. When the two do not name the same rule, the doubted rule gets a doubt,
+  and a rule the judge calls the opposite gets a doubt that links it to the new rule; of two linked
+  opposites only the one stated more recently is injected (an import is no statement: a rule known
+  only from imports gives way to its stated opposite). If the judge calls a reversal new or an
+  exception, the old rule is not replaced: it gets one doubt and stays beside the new rule until
+  further doubts switch it off or you retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
   before deleting anything"), the judge is to call the new rule an exception. The general rule then
   **stays**, and the exception is stored as a rule of its own. The general rule gets one doubt only
@@ -376,11 +385,11 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   (`projects.json`) and the breakers (the one for a refused token holds a hash of it, not the token).
 - `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/` (`HIVEMEM_INSTINCT_OUTBOX_DIR` overrides
   it): `outbox.jsonl` with the observations that could not be sent yet, each with the rule, your
-  quote, the session id, the time, the machine name and the project key and label. An entry expires
-  after 14 days and is removed from the file by the next hook that runs after that (with
-  `HIVEMEM_URL` and the token set), whichever it is and whether or not the server answers; without
-  any hook run the file stays as it is. Also there: `imported.json` with the path, size and time of
-  each imported memory file.
+  quote, the session id, the time, the machine name, the project key and label and whether your text
+  named a place. An entry expires after 14 days and is removed from the file by the
+  next hook that runs after that (with `HIVEMEM_URL` and the token set), whichever it is and whether
+  or not the server answers; without any hook run the file stays as it is. Also there: `imported.json`
+  with the path, size and time of each imported memory file.
 
 **Secrets.** The client scrubs credential-shaped values (keys, tokens and passwords in assignments
 such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private
@@ -546,6 +555,7 @@ nothing was classified for three days although prompts were eligible.
 | `HiveMem: hook token rejected (401) — context and instincts are off on this machine` at session start | The token is wrong, expired or revoked. See [A refused token](#a-refused-token). |
 | The same line with `(403)` | The server knows the token, but its role may not use the instinct endpoints (a `reader` token, for example). Instincts are off; the cell context of `/hooks/context` goes on, unless the server refuses that too (a realm-scoped token). |
 | `HiveMem: the server is refusing this address for now (429) — context and instincts pause; …` at session start | Too many requests with a wrong token came from this address (for 15 minutes after the last of them). Look for a session, a machine or another client behind the same address that still uses an old token. |
+| `HiveMem: this hook token was not sent — other tokens were rejected (401) from this machine, …` at session start | Nothing is known against this token. It waits because of earlier wrong ones; the line says for how long at most. See [A refused token](#a-refused-token). |
 | No rules, no notices, `status` shows nothing failing | The instinct endpoints answer 404 or 405: the feature is off on the server. The client stays quiet, and recognition pauses for 5 minutes at a time. |
 | `last_error: child_missing` | No `claude` on the `PATH` of the hook process. |
 | `last_error: child_timeout` | A model call took longer than 60 s. |
@@ -563,9 +573,10 @@ nothing was classified for three days although prompts were eligible.
 **The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403, 408,
 429, or a failed judge call) waits in
 `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`: at most 50 entries (the oldest
-is dropped) and 14 days (removed by the next hook after that). Other 4xx answers and refusals drop
-it. Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
-entries per run) and by `flush`.
+is dropped) and 14 days (removed by the next hook after that). An entry that seems to come from the
+future, because the clock was set back, is kept when it is less than a day ahead. Other 4xx answers
+and refusals drop the observation. Everything dropped is counted. The outbox is sent at the end of
+each turn (`stop`, at most 5 entries per run) and by `flush`.
 
 ### A refused token
 
@@ -577,11 +588,14 @@ counts on as long as less than 15 minutes pass between them, so the client asks 
   one session start may try, so that a corrected server is noticed. A success ends the pause.
 - After the third 401 in such a row the pause lasts 16 minutes, for a session start too; the server
   has then forgotten the count. So one machine with one wrong token does not get its address banned.
-- A session start prints the line of the last refusal even when it sent nothing.
+- A session start prints the line of the token's last refusal even when it sent nothing.
 - Recognised rules stay in the outbox meanwhile (see above).
 - A 403 from an instinct endpoint stops only those; `/hooks/context` goes on.
 - A token the machine has not seen refused is sent at once: after you corrected it, new sessions work
-  without waiting, unless the server has already banned the address.
+  without waiting. There are two exceptions: the server has already banned the address, or four 401s
+  in such a row came from this machine, from several wrong tokens. A fifth would get the address
+  banned, so even a correct token then waits until the server has forgotten the count (at most 16
+  minutes after the last 401); a session start says so in a line of its own.
 
 **When you replace a token, close the old sessions first.** A running session keeps the token it was
 started with and goes on being refused with it, beside the new ones. Create the new token, put it into
@@ -598,6 +612,11 @@ up on the server, and no client can see the others' attempts. To drop the pause 
 - "Yes, always do it like that" after Claude's proposal is not learned. State the rule yourself, or
   use the marker.
 - A short paste that Claude Code passes on without marking it as pasted counts as typed text.
+- A replacement meant for one project needs words that say so ("in this project", "here", "in this
+  app", the project's name). Without them the judge does not see that the model limited it, and it can
+  replace a global rule everywhere.
+- A stored rule can say "in this project" although you did not and although it is global. Reword it
+  with `instinct_update`.
 - A quote needs at least 2 words and 8 characters, so a very short rule is dropped unless you use
   the marker (`new rule …`), whose quote falls back to the start of your prompt.
 - Languages written without spaces between words fit the word-count rules badly.
@@ -610,9 +629,9 @@ up on the server, and no client can see the others' attempts. To drop the pause 
   module you changed" against "run the full test suite"). It then often answers exception, so the old
   rule is not replaced: both rules stay on, the old one with one doubt. This is the safer side to
   err on, because a general rule is not lost. When Claude keeps following the old rule, retire it
-  with `/instincts`. On the evaluation script's sets, the doubts with a replacement usually miss
-  their threshold, mostly because a reversal is taken for an exception; the opposites now and then
-  miss theirs.
+  with `/instincts`. On the evaluation script's sets, the doubts with a replacement and the opposites
+  usually pass their thresholds, at times only just; what is missed is mostly a reversal taken for an
+  exception.
 - Instincts are not synced between HiveMem instances; `instinct_update` writes no `ops_log` row.
 - How well the model calls work for you is not stated here as a figure: measure it with the
   evaluation script below.

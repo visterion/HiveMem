@@ -31,6 +31,7 @@ BREAKER_SECONDS = 300
 REJECTED_LONG_SECONDS = 960
 REJECTED_LONG_AFTER = 3
 REJECTED_MAX_FAILURES = 4
+UNTRIED = "untried"  # why a token waits that was never sent: REJECTED_MAX_FAILURES 401s of others
 MAX_RESPONSE_BYTES = 1 << 20
 MAX_SESSION_RULES = 12
 TAIL_CHARS = 1200
@@ -406,7 +407,9 @@ class Rejected:
     the server still counts. A refused token pauses for BREAKER_SECONDS, longer once the server's
     count gets close to a ban; a session start may ask once within a pause. After a pause one hook
     takes the next attempt and the others go on waiting. A token without an entry of its own, such as
-    a corrected one, is sent at once. A 403 from an instinct endpoint only means that the token may
+    a corrected one, is sent at once, except after REJECTED_MAX_FAILURES 401s in a row: if it were wrong
+    too, it would be the one that gets the address banned, so it waits until the count is gone, and a
+    session start says so (UNTRIED). A 403 from an instinct endpoint only means that the token may
     not use those: /hooks/context goes on.
     """
 
@@ -486,12 +489,19 @@ class Rejected:
         return verdict != "no"
 
     def refusal(self, path):
-        """The status of the refusal that keeps path waiting, or None. Changes nothing."""
+        """The status of the refusal that keeps path waiting, UNTRIED when only the count of 401s of
+        other tokens does, or None. Changes nothing."""
         data = self._load()
         if self._verdict(data, path, False) != "no":
             return None
         own = data["tokens"].get(self._token_key())
-        return own.get("status") if own else 401
+        return own.get("status") if own else UNTRIED
+
+    def minutes_left(self):
+        """Minutes, rounded up, until the server has forgotten the 401s it counts."""
+        failures = (self._load() or {"failures": []})["failures"]
+        left = failures[-1] + REJECTED_LONG_SECONDS - self.clock() if failures else 0
+        return max(1, int(-(-left // 60)))
 
     def settle(self, path, status):
         """Records what the server answered: a refusal starts a pause, any other answer ends it. No
@@ -519,7 +529,10 @@ class Rejected:
             data["failures"].append(now)
         long = status == 401 and len(data["failures"]) >= REJECTED_LONG_AFTER
         own = data["tokens"].get(self._token_key()) or {}
-        narrow = status == 403 and path.startswith(self.INSTINCTS) and own.get("scope") != "all"
+        # The instinct endpoints' 403 leaves /hooks/context alone, unless that answered 403 as well. An
+        # earlier 401 or 429 says nothing any more: a 403 means that the server took the token.
+        narrow = (status == 403 and path.startswith(self.INSTINCTS)
+                  and not (own.get("status") == 403 and own.get("scope") == "all"))
         # Entries of tokens long out of use are not kept.
         data["tokens"] = {key: other for key, other in data["tokens"].items() if now - other["until"] < 86400}
         data["tokens"][self._token_key()] = {
@@ -1326,12 +1339,112 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
 
 
 # --------------------------------------------------------------------------------------------
+# Capture: a project that the formulation added. Cut for the judge, kept in everything else.
+# --------------------------------------------------------------------------------------------
+
+# Words with which a user names a project or a place, German and English, as parts of words so that
+# inflections and compounds count ("Projekten", "monorepo", "hierfür"). `repo` is not the start of
+# "report", `hier` not of "Hierarchie". One word too many only keeps a phrase that could have gone.
+PROJECT_WORDS = r"proje[ck]t|codebas|code[ -]bas(?:e|is)\b|repo(?!r)|workspace|\bhier(?!arch)|\bheres?\b"
+
+# "in this app", "in diesem Modul", "für das aktuelle Tool": a place too. "in this case" counts as
+# well, which only leaves the rule and its scope as the model wrote them.
+PLACE_PHRASE = (r"\b(?:in|for|on|within|inside|im|für|auf|bei)\s+(?:(?:the|der|die|das|dem|den)\s+)?"
+                r"(?:this|these|current|dies(?:e[rmsn]?)?|aktuelle[rmsn]?)\s+\w")
+
+# What the formulation adds. Only "this" and "the current": "in the repository" can be the user's "in git".
+PROJECT_PHRASE = (r"\b(?:in|for|within|inside|across|throughout|to|(?<=\bworking )on)\s+(?:this|the\s+current)\s+"
+                  r"(?:(?:specific|particular)\s+)?(?:project|repository|repo|codebase|code\s+base|workspace)\b")
+
+# The phrase stays when cutting it could leave a broken sentence. It belongs to the word before it
+# (PHRASE_BOUND), or what follows is none of the words that start a new part of the sentence
+# (PHRASE_FOLLOW: "in this project directory"), or joins something else to it (PHRASE_JOINED: "in
+# this project and its tests").
+PHRASE_BOUND = (r"(?:^|[^\w'’-])(?:and|or|but|nor|when|whenever|while|if|unless|where|that|which|who|is|are|was|were|be"
+                r"|been|being|not|only|except|than|as|to|with|without|by|from|of|in|on|at|for|into|outside|the|a|an|this"
+                r"|both|either|neither|including|especially|specifically|particularly|even|also|just|specific|related|used"
+                r"|found|located|defined|contained|stored|kept|established)$")
+PHRASE_FOLLOW = (r"\s*(?:$|[.,;:!?)])|\s+(?:[(–—]|-\s|(?:for|to|with|without|when|whenever|before|after|by|using|unless"
+                 r"|if|instead|until|while|and|or|but|as|from|at|on|in|across|via|is|are|was|were|has|have|must|should|so"
+                 r"|because|rather|during|even|that|which|anymore|again|too|any longer|always|never)\b)")
+PHRASE_JOINED = (r"\s+(?:and|or)\s+(?:its|their|the|this|that|these|those|others?|another|any|all|every|each|an?"
+                 r"|elsewhere|everywhere|related|similar)\b")
+# At the start of a sentence: "In this project, use …" or "In this project always use …".
+PHRASE_LEADS = r"\s*[,:]\s*(?=\S)|\s+(?=(?:always|never|do|don['’]t|use|avoid)\b)"
+
+
+def _cut_phrase(before, after):
+    """(start, rest) of the sentence without the phrase between before and after, or None to keep it."""
+    import re
+
+    before = before.rstrip()
+    if not before or before[-1] in ".!?":
+        lead = re.match(PHRASE_LEADS, after, re.IGNORECASE)
+        if lead is None:
+            return None
+        rest = after[lead.end():]
+        return before + " " if before else "", rest[0].upper() + rest[1:]
+    if before[-1] == "(" and after.startswith(")"):
+        before, after = before[:-1].rstrip(), after[1:]
+        return (before, after) if before else None
+    enclosed = before[-1] == "," and after.startswith(",")
+    if before[-1] == ",":
+        before = before[:-1].rstrip()
+    if re.search(PHRASE_BOUND, before, re.IGNORECASE):
+        return (before, after[1:]) if enclosed else None
+    if (not before or not (before[-1].isalnum() or before[-1] in "\"'`’”)%*")
+            or not re.match(PHRASE_FOLLOW, after, re.IGNORECASE) or re.match(PHRASE_JOINED, after, re.IGNORECASE)):
+        return None
+    return before, after
+
+
+def _without_project_phrase(text):
+    import re
+
+    if len(text) > MAX_ACTION:
+        return text  # check_result has dropped such a rule; the loop below is not linear
+    phrase, pos = re.compile(PROJECT_PHRASE, re.IGNORECASE), 0
+    while True:
+        m = phrase.search(text, pos)
+        if m is None:
+            return text
+        cut = _cut_phrase(text[:m.start()], text[m.end():])
+        if cut is None:
+            pos = m.end()
+        else:
+            text, pos = cut[0] + cut[1], len(cut[0])
+
+
+def names_place(typed_prompt, label=None):
+    """Whether the typed text, pasted blocks aside, names a project or another place: one of
+    PROJECT_WORDS, a PLACE_PHRASE or label, the name of the project it was typed in."""
+    import re
+
+    text = _replace_pasted(typed_prompt, " ")
+    return (re.search(PROJECT_WORDS, text, re.IGNORECASE) is not None
+            or re.search(PLACE_PHRASE, text, re.IGNORECASE) is not None
+            or bool(label) and re.search(r"(?<!\w)%s(?!\w)" % re.escape(label), text, re.IGNORECASE) is not None)
+
+
+def rule_for_judge(rule, place_named):
+    """The rule as the judge is to see it: without "in this project" and the like in trigger and action
+    when the user is known to have named no place (place_named False). The formulation often
+    adds the phrase, and the judge then takes a reversal for an exception, so that the old rule
+    stays on. What is stored, embedded and shown keeps the full wording: the place can belong to the
+    verb ("keep the notes in this project"), and a bad cut then costs one verdict at most."""
+    if place_named is not False:
+        return rule
+    return dict(rule, trigger=_without_project_phrase(rule["trigger"]), action=_without_project_phrase(rule["action"]))
+
+
+# --------------------------------------------------------------------------------------------
 # Capture: delivery (nearby -> judge -> observe) and the outbox
 # --------------------------------------------------------------------------------------------
 
 DELIVERED, DROPPED, KEEP = "delivered", "dropped", "keep"
 OUTBOX_MAX_ENTRIES = 50
 OUTBOX_MAX_AGE = 14 * 86400
+OUTBOX_MAX_AHEAD = 86400  # a clock set back a little makes entries look queued in the future
 OUTBOX_LOCK_WAIT = 5.0
 DRAIN_ENTRIES = 5
 DRAIN_SECONDS = 120
@@ -1377,7 +1490,7 @@ class Outbox:
             if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)
                     and isinstance(entry.get("queued_at"), (int, float))):
                 continue
-            if 0 <= now - entry["queued_at"] < OUTBOX_MAX_AGE:
+            if -OUTBOX_MAX_AHEAD <= now - entry["queued_at"] < OUTBOX_MAX_AGE:
                 out.append(entry)
             else:
                 expired += 1
@@ -1387,8 +1500,8 @@ class Outbox:
         return self._load()[0]
 
     def expire(self):
-        """Takes entries past OUTBOX_MAX_AGE, and lines that are no entry, off the disk. Runs after
-        every hook, so it does not wait for a lock: the next hook tries again."""
+        """Takes entries past OUTBOX_MAX_AGE or OUTBOX_MAX_AHEAD, and lines that are no entry, off the
+        disk. Runs after every hook, so it does not wait for a lock: the next hook tries again."""
         try:
             with open(self.path, encoding="utf-8", errors="replace") as f:
                 lines = sum(1 for line in f if line.strip())
@@ -1449,8 +1562,11 @@ def _server_outcome(ctx, status, health):
     return DROPPED
 
 
-def _judged(ctx, rule, project, health, tally):
-    """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates."""
+def _judged(ctx, rule, place_named, project, health, tally):
+    """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates.
+    place_named: what names_place says of the user's text, None when unknown (see rule_for_judge).
+    ctx.judged_scope is the scope of the rule the judge named, as nearby gave it."""
+    ctx.judged_scope = None
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
                            ctx.env, ctx.capture_breaker, ctx.rejected)
     ctx.nearby_status = status
@@ -1463,7 +1579,8 @@ def _judged(ctx, rule, project, health, tally):
         return None, "new", None
     if Breaker(ctx.dir, CHILD_BREAKER).open():
         return KEEP, None, None
-    answer = _ask(JUDGE_SYSTEM, JUDGE_SCHEMA, judge_input(items, rule, ctx.secrets), ctx, tally)
+    message = judge_input(items, rule_for_judge(rule, place_named), ctx.secrets)
+    answer = _ask(JUDGE_SYSTEM, JUDGE_SCHEMA, message, ctx, tally)
     if answer is None:
         if tally is None:  # a drained entry, not a prompt: its failure counts on its own
             health.child_failed(_child["error"] or "no_output")
@@ -1472,6 +1589,7 @@ def _judged(ctx, rule, project, health, tally):
     # An exception leaves the rule it was carved out of in place: for the server it is a new rule.
     if answer["relation"] in ("new", "exception") or instinct_id is None:
         return None, "new", None
+    ctx.judged_scope = next(i.get("scope_kind") for i in items if i["id"] == instinct_id)
     return None, answer["relation"], instinct_id
 
 
@@ -1510,9 +1628,15 @@ def deliver(ctx, entry, tally=None):
     if rule is None:
         body.update(kind="doubt", doubted_id=entry.get("doubted_id"))
     else:
-        outcome, relation, instinct_id = _judged(ctx, rule, entry.get("project_key"), health, tally)
+        outcome, relation, instinct_id = _judged(ctx, rule, entry.get("place_named"), entry.get("project_key"), health,
+                                                 tally)
         if outcome is not None:
             return outcome
+        if (relation == "opposite" and instinct_id == entry.get("doubted_id") and ctx.judged_scope == "global"
+                and entry.get("place_named") is False):
+            # The server replaces the old rule. A replacement for one project only, when the user named
+            # no place, would leave every other project with neither rule.
+            rule = dict(rule, scope="global")
         body.update(rule, kind="support", relation=relation, instinct_id=instinct_id, marker=bool(entry.get("marker")),
                     source="user_rule", doubted_id=entry.get("doubted_id"))
     status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker,
@@ -1554,6 +1678,7 @@ class Context:
         self.rejected = Rejected(self.dir, env)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
         self.nearby_status = None
+        self.judged_scope = None
 
 
 def _answer_object(answer):
@@ -1609,6 +1734,12 @@ def _rejected_line(status):
     return "HiveMem: hook token rejected (%d) \u2014 context and instincts are off on this machine" % status
 
 
+def _untried_line(minutes):
+    return ("HiveMem: this hook token was not sent \u2014 other tokens were rejected (401) from this machine, and one "
+            "more wrong one would get its address banned; context and instincts pause, next try in at most %d min"
+            % minutes)
+
+
 def cmd_session_start(ctx):
     path = "/hooks/instincts/digest"
     try:
@@ -1622,6 +1753,9 @@ def cmd_session_start(ctx):
         status, answer = request(path, payload, ctx.env, ctx.breaker, ctx.rejected, probe=True)
         if status == 0 and not ctx.breaker.open():
             status = ctx.rejected.refusal(path)  # nothing was sent while the last refusal stands
+        if status == UNTRIED:
+            _print_answer(ctx, {"systemMessage": _untried_line(ctx.rejected.minutes_left())})
+            return
         if status in (401, 403, 429):
             # The one deliberate output on failure: a refusal switches everything off silently.
             _print_answer(ctx, {"systemMessage": _rejected_line(status)})
@@ -1752,7 +1886,9 @@ def _store(ctx, found, marker, health, tally):
     health.bump("doubts" if found["kind"] == "doubt" else "rules")
     key, label = project_key(ctx.input.get("cwd"), ctx.dir)
     entry = dict(found, marker=marker, session_id=ctx.session_id, machine=socket.gethostname(),
-                 project_key=key, project_label=label, observed_at=_now_iso())
+                 project_key=key, project_label=label, observed_at=_now_iso(),
+                 # For deliver, never sent.
+                 place_named=names_place(ctx.input["prompt"], label))
     if deliver(ctx, entry, tally) == KEEP:
         try:
             Outbox(outbox_dir(ctx.env), drop=health.bump).put(entry)
@@ -2042,13 +2178,13 @@ def _stop_on_status(status, endpoint):
         raise _ImportStop("the server has no instinct endpoints (%s answered %d)" % (endpoint, status))
 
 
-def _import_send(ctx, observation):
-    """nearby, the judge and observe for one observation: the observe answer, or
+def _import_send(ctx, observation, place_named):
+    """nearby, the judge and observe for one observation (place_named as for _judged): the observe answer, or
     {"accepted": False, "contradicts": <id>} without an observe call when the judge calls the rule
     the opposite of a stored one. Raises _ImportStop when the server or the model is not available."""
     rule = {k: observation[k] for k in ("trigger", "action")}
     ctx.nearby_status = None
-    outcome, relation, instinct_id = _judged(ctx, rule, observation.get("project_key"), _Uncounted(),
+    outcome, relation, instinct_id = _judged(ctx, rule, place_named, observation.get("project_key"), _Uncounted(),
                                              {"ok": False, "error": None})
     _stop_on_status(ctx.nearby_status, "nearby")
     if outcome == KEEP:
@@ -2161,7 +2297,7 @@ def cmd_import_memories(argv, env, stdout, stderr):
             if options["dry_run"]:
                 say(json.dumps({"file": name, "observe": observation}))
                 continue
-            answer = _import_send(ctx, observation)
+            answer = _import_send(ctx, observation, names_place(body, observation.get("project_label")))
             if answer.get("accepted") is True:
                 counts["imported"] += 1
                 kind = "new instinct" if answer.get("created") else "support"
