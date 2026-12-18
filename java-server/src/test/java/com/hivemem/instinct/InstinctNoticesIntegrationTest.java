@@ -274,9 +274,75 @@ class InstinctNoticesIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void captureTimesWithAnOffsetWithZOrWithoutAnOffsetAreAccepted() {
+        Map<String, String> forms = new LinkedHashMap<>();
+        forms.put("box-offset", "2026-12-10T09:30:00+01:00");
+        forms.put("box-zulu", "2026-12-10T23:30:00Z");
+        forms.put("box-local", "2026-12-10T09:30:00");
+        for (Map.Entry<String, String> form : forms.entrySet()) {
+            assertThat(notices(digest(health(form.getKey(), 5, form.getValue(), null, "child_error", 0))))
+                    .as(form.getValue())
+                    .containsExactly("HiveMem capture is failing on " + form.getKey()
+                            + " since 2026-12-10: child_error");
+            JsonNode counters = mapper.readTree(clientCounters(form.getKey()));
+            assertThat(counters.path("consecutive_failures").asInt()).as(form.getValue()).isEqualTo(5);
+            assertThat(counters.path("failing_since").asString()).as(form.getValue()).startsWith("2026-12-10T");
+        }
+
+        OffsetDateTime lastOk = OffsetDateTime.now(ZoneOffset.UTC).minusDays(4).withNano(0);
+        String date = lastOk.toLocalDate().toString();
+        for (String value : List.of(lastOk.toString(), lastOk.toLocalDateTime().toString(),
+                lastOk.toLocalDateTime() + "Z")) {
+            assertThat(notices(digest(health("box-silent", 0, null, value, null, 2)))).as(value)
+                    .containsExactly("HiveMem capture is failing on box-silent since " + date
+                            + ": no_classification");
+        }
+    }
+
+    @Test
+    void machineLongerThan200CharactersIsTreatedAsAbsent() {
+        String machine = "m".repeat(201);
+
+        JsonNode answer = digest(health(machine, 5, "2026-12-10T09:30:00+01:00", null, "child_timeout", 0));
+
+        assertThat(notices(answer)).isEmpty();
+        assertThat(instinctTestDsl.fetchCount(org.jooq.impl.DSL.table("instinct_clients"))).isZero();
+    }
+
+    @Test
+    void importMarkingDoesNotWaitForARowLockedElsewhere() throws Exception {
+        UUID imported = rule(TRIGGER, ACTION, QUOTE, "import", FILE);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = pool.submit(() -> instinctTestDsl.transaction(cfg -> {
+                org.jooq.impl.DSL.using(cfg).execute("SELECT id FROM instincts WHERE id = ? FOR UPDATE", imported);
+                locked.countDown();
+                release.await(20, TimeUnit.SECONDS);
+            }));
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+            Future<JsonNode> answer = pool.submit(this::context);
+            assertThat(notices(answer.get(5, TimeUnit.SECONDS))).isEmpty();
+            assertThat(instinctRow(imported).get("announced_at", OffsetDateTime.class))
+                    .as("skipped while locked").isNull();
+
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+            context();
+            assertThat(instinctRow(imported).get("announced_at", OffsetDateTime.class)).isNotNull();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void malformedHealthIsTreatedAsAbsent() {
         digest(health("box-9", 1, null, null, null, 0));
-        assertThat(clientCounters("box-9")).isNotNull();
+        String first = clientCounters("box-9");
+        assertThat(first).isNotNull();
 
         Map<String, Object> notAnObject = new LinkedHashMap<>(Map.of("session_id", "s-start", "machine", "box-9",
                 "health", "broken"));
@@ -291,7 +357,7 @@ class InstinctNoticesIntegrationTest extends InstinctTestSupport {
             assertThat(r.getStatusCode().value()).isEqualTo(200);
             assertThat(notices(mapper.readTree(r.getBody()))).isEmpty();
         }
-        assertThat(clientCounters("box-9")).as("an absent snapshot keeps the last one").isNotNull();
+        assertThat(clientCounters("box-9")).as("an absent snapshot keeps the last one").isEqualTo(first);
     }
 
     // ---- helpers ----

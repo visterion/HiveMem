@@ -23,10 +23,14 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** The two parts of a hook answer, cells and instincts, and how a failure of one leaves the other. */
+@ExtendWith(OutputCaptureExtension.class)
 class HookContextServiceInstinctTest {
 
     private static final String PROMPT = "What was the plan for project X phase 3?";
@@ -122,6 +126,19 @@ class HookContextServiceInstinctTest {
         verify(injector).forPrompt(eq("s1"), isNull(), isNull(), isNull());
         Mockito.verifyNoInteractions(repo);
         assertThat(result.systemMessage()).isEqualTo(INSTINCTS.systemMessage());
+    }
+
+    @Test
+    void encodingFailureWithoutAnInjectorLogsTheSameLineAsBefore(CapturedOutput output) {
+        when(embed.encodeQuery(anyString())).thenThrow(new RuntimeException("embedding down"));
+        HookContextService withoutInjector = new HookContextService(repo, embed, new SkipHeuristics(),
+                new SessionInjectionCache(), new ContextFormatter(), new HookProperties());
+
+        ContextResult result = withoutInjector.contextFor(request("s1", PROMPT, null, null));
+
+        assertThat(result.formattedContext()).isEmpty();
+        assertThat(output.getAll()).contains("Hook search failed; returning empty context")
+                .doesNotContain("Hook query encoding failed");
     }
 
     @Test

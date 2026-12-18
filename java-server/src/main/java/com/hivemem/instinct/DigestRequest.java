@@ -1,7 +1,9 @@
 package com.hivemem.instinct;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
 import java.util.Set;
@@ -44,6 +46,14 @@ public record DigestRequest(
             @JsonProperty("failed") int failed) {
     }
 
+    /** The machine name, or empty when it is missing, blank or longer than 200 characters. */
+    public Optional<String> validMachine() {
+        if (machine == null || machine.isBlank() || machine.length() > InstinctService.MAX_LABEL) {
+            return Optional.empty();
+        }
+        return Optional.of(machine);
+    }
+
     /** Thrown inside parsing only, for a value of the wrong type. */
     private static final class Malformed extends RuntimeException {
         Malformed() {
@@ -53,7 +63,8 @@ public record DigestRequest(
 
     /**
      * The health snapshot, or empty when it is missing or malformed: not an object, a known field of
-     * the wrong type, or a time that is not ISO-8601 with an offset. Unknown keys are ignored; a
+     * the wrong type, or a time that is not ISO-8601 (with an offset, with {@code Z}, or without an
+     * offset, then read as UTC). Unknown keys are ignored; a
      * missing counter reads as 0, a missing time as null, an unknown error class as null.
      */
     public Optional<Health> parsedHealth() {
@@ -101,8 +112,12 @@ public record DigestRequest(
         }
         try {
             return OffsetDateTime.parse(value.stringValue());
-        } catch (DateTimeParseException e) {
-            throw new Malformed();
+        } catch (DateTimeParseException withoutOffset) {
+            try {
+                return LocalDateTime.parse(value.stringValue()).atOffset(ZoneOffset.UTC);
+            } catch (DateTimeParseException e) {
+                throw new Malformed();
+            }
         }
     }
 

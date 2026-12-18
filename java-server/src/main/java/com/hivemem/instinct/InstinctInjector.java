@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -61,24 +60,27 @@ public class InstinctInjector {
     private final InstinctFormatter formatter;
     private final InstinctNotices notices;
     private final InstinctProperties properties;
+    private final InstinctInjectionRecorder recorder;
     private final ObjectMapper mapper;
 
     public InstinctInjector(InstinctRepository repository, InstinctService service, InstinctInjectionCache cache,
                             InstinctFormatter formatter, InstinctNotices notices, InstinctProperties properties,
-                            ObjectMapper mapper) {
+                            InstinctInjectionRecorder recorder, ObjectMapper mapper) {
         this.repository = repository;
         this.service = service;
         this.cache = cache;
         this.formatter = formatter;
         this.notices = notices;
         this.properties = properties;
+        this.recorder = recorder;
         this.mapper = mapper;
     }
 
     /**
      * The instinct part of a {@code /hooks/context} answer. Without a prompt vector (a skipped prompt,
-     * a failed encoding) only notices are delivered. {@code last_injected_at} is written after the
-     * part is built, for rules injected by relevance only.
+     * a failed encoding) only notices are delivered. {@code last_injected_at} is written off the
+     * request thread after the part is built, for rules injected by relevance only. One
+     * {@code INSTINCT_MATCH} line is logged per prompt.
      */
     public InstinctContext forPrompt(String sessionId, List<Float> queryVector, String projectKey, String cwd) {
         String session = sessionId == null ? "_" : sessionId;
@@ -89,6 +91,7 @@ public class InstinctInjector {
             try {
                 injected = byRelevance(session, queryVector, Scope.of(projectKey, cwd));
             } catch (RuntimeException e) {
+                log.info("INSTINCT_MATCH session={} injected=0 error={}", session, e.getClass().getSimpleName());
                 log.warn("Instinct match failed; answering without instincts", e);
             }
         }
@@ -112,9 +115,10 @@ public class InstinctInjector {
             log.warn("Instinct digest failed; answering without rules", e);
         }
         Optional<DigestRequest.Health> health = req.parsedHealth();
-        recordClient(req.machine(), health);
+        String machine = req.validMachine().orElse(null);
+        recordClient(machine, health);
         List<String> lines = new ArrayList<>();
-        notices.captureWarning(req.machine(), health.orElse(null), OffsetDateTime.now()).ifPresent(lines::add);
+        notices.captureWarning(machine, health.orElse(null), OffsetDateTime.now()).ifPresent(lines::add);
         lines.addAll(claimNotices(MAX_NOTICE_LINES - lines.size(), session));
         log.info("INSTINCT_DIGEST session={} listed={} notices={} health={}", session, digest.listed().size(),
                 lines.size(), health.isPresent());
@@ -122,19 +126,38 @@ public class InstinctInjector {
     }
 
     /**
-     * Candidates at or above the similarity floor that are on, without those outstated by an opposite
-     * stated later, admitted by the session cache up to the per-prompt cap, most similar first.
+     * Candidates at or above the similarity floor, most similar first, taken one by one until
+     * {@code max-per-prompt} are admitted. Each costs, in this order and only as far as it gets: the
+     * in-memory session check, its computed state, the opposite rule (one query for all candidates,
+     * on first need) and the atomic admission. A prompt with no candidate above the floor runs no
+     * further query.
      */
     private List<Instinct> byRelevance(String session, List<Float> vector, Scope scope) {
         Matches matches = repository.matchOn(vector, vector.size(), scope.projectKey(), scope.cwdLabel(),
                 properties.getRelevanceMinSimilarity(), MATCH_CANDIDATES);
+        List<Instinct> injected = new ArrayList<>();
         Map<UUID, Optional<InstinctState>> states = new HashMap<>();
-        List<Match> eligible = matches.passing().stream().filter(m -> isOn(m.instinct().id(), states)).toList();
-        eligible = withoutOutstated(eligible, m -> m.instinct().id(), scope, states);
-        Map<UUID, Instinct> byId = new HashMap<>();
-        eligible.forEach(m -> byId.put(m.instinct().id(), m.instinct()));
-        List<Instinct> injected = cache.admit(session, eligible.stream().map(m -> m.instinct().id()).toList(),
-                properties.getMaxPerPrompt()).stream().map(byId::get).toList();
+        Map<UUID, List<UUID>> opponents = null;
+        for (Match match : matches.passing()) {
+            if (injected.size() >= properties.getMaxPerPrompt()) {
+                break;
+            }
+            UUID id = match.instinct().id();
+            if (!cache.admissible(session, id) || !isOn(id, states)) {
+                continue;
+            }
+            if (opponents == null) {
+                opponents = repository.newerOpponents(
+                        matches.passing().stream().map(m -> m.instinct().id()).toList(),
+                        scope.projectKey(), scope.cwdLabel());
+            }
+            if (outstated(id, opponents, states)) {
+                continue;
+            }
+            if (cache.tryAdmit(session, id)) {
+                injected.add(match.instinct());
+            }
+        }
         logMatch(session, injected.size(), matches);
         return injected;
     }
@@ -147,7 +170,11 @@ public class InstinctInjector {
         List<Candidate> candidates = repository.strongestOn(scope.projectKey(), scope.cwdLabel(), DIGEST_CANDIDATES);
         Map<UUID, Optional<InstinctState>> states = new HashMap<>();
         List<Candidate> eligible = candidates.stream().filter(c -> isOn(c.instinct().id(), states)).toList();
-        eligible = withoutOutstated(eligible, c -> c.instinct().id(), scope, states);
+        if (!eligible.isEmpty()) {
+            Map<UUID, List<UUID>> opponents = repository.newerOpponents(
+                    eligible.stream().map(c -> c.instinct().id()).toList(), scope.projectKey(), scope.cwdLabel());
+            eligible = eligible.stream().filter(c -> !outstated(c.instinct().id(), opponents, states)).toList();
+        }
         Comparator<Candidate> order = Comparator
                 .comparingInt((Candidate c) -> states.get(c.instinct().id()).map(InstinctState::strength).orElse(0))
                 .reversed()
@@ -159,23 +186,11 @@ public class InstinctInjector {
     }
 
     /**
-     * Of two instincts linked as opposites only the one stated last is taken: a candidate is dropped
-     * when a linked instinct in scope with a newer support row is on.
+     * Of two instincts linked as opposites only the one stated last is taken: a candidate is
+     * outstated when a linked instinct in scope with a newer support row is on.
      */
-    private <T> List<T> withoutOutstated(List<T> candidates, Function<T, UUID> idOf, Scope scope,
-                                         Map<UUID, Optional<InstinctState>> states) {
-        if (candidates.isEmpty()) {
-            return candidates;
-        }
-        Map<UUID, List<UUID>> opponents = repository.newerOpponents(candidates.stream().map(idOf).toList(),
-                scope.projectKey(), scope.cwdLabel());
-        if (opponents.isEmpty()) {
-            return candidates;
-        }
-        return candidates.stream()
-                .filter(c -> opponents.getOrDefault(idOf.apply(c), List.of()).stream()
-                        .noneMatch(o -> isOn(o, states)))
-                .toList();
+    private boolean outstated(UUID id, Map<UUID, List<UUID>> opponents, Map<UUID, Optional<InstinctState>> states) {
+        return opponents.getOrDefault(id, List.of()).stream().anyMatch(o -> isOn(o, states));
     }
 
     private boolean isOn(UUID id, Map<UUID, Optional<InstinctState>> states) {
@@ -230,15 +245,16 @@ public class InstinctInjector {
             return;
         }
         try {
-            repository.markInjected(injected.stream().map(Instinct::id).toList());
+            recorder.recordInjected(injected.stream().map(Instinct::id).toList());
         } catch (RuntimeException e) {
+            // A rejected hand-over to the executor; the answer stands.
             log.warn("Recording instinct injections failed", e);
         }
     }
 
     /** Keeps the latest snapshot per machine for diagnostics; an absent snapshot keeps the stored one. */
     private void recordClient(String machine, Optional<DigestRequest.Health> health) {
-        if (machine == null || machine.isBlank() || machine.length() > InstinctService.MAX_LABEL) {
+        if (machine == null) {
             return;
         }
         try {

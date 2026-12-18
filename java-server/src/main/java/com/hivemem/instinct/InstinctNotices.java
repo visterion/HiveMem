@@ -31,9 +31,16 @@ public class InstinctNotices {
         this.properties = properties;
     }
 
-    /** Claims at most {@code max} pending notices and words them; the rest wait for a later answer. */
+    /**
+     * Claims at most {@code max} pending notices and words them; the rest wait for a later answer. A
+     * single read first; the claim statements run only when something is waiting.
+     */
     public List<String> claim(int max) {
-        return repository.claimNotices(max).stream().map(this::word).toList();
+        InstinctRepository.PendingNotices pending = repository.pendingNotices();
+        if (!pending.any()) {
+            return List.of();
+        }
+        return repository.claimNotices(max, pending).stream().map(this::word).toList();
     }
 
     /**

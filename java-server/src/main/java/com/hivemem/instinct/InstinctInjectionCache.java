@@ -5,9 +5,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,36 +41,52 @@ public class InstinctInjectionCache {
     }
 
     /**
-     * Takes candidates in the given order until {@code max} are admitted, and records the admitted
-     * ones as injected now. A candidate injected in this session less than
-     * {@code session-repeat-minutes} ago is passed over, and one not injected in this session before
-     * is passed over once the session has {@code max-per-session} different ones. Atomic per session.
-     *
-     * @param sessionId the session; null counts as the session {@code "_"}
-     * @return the admitted ids, in the given order
+     * Whether {@code id} could be admitted in this session now, without recording anything: not
+     * injected here within {@code session-repeat-minutes}, and either injected here before or the
+     * session still below {@code max-per-session} different rules. A cheap in-memory check made before
+     * any query for the candidate; {@link #tryAdmit} decides.
      */
-    public List<UUID> admit(String sessionId, List<UUID> ranked, int max) {
-        String key = sessionId == null ? "_" : sessionId;
+    public boolean admissible(String sessionId, UUID id) {
+        Map<UUID, Instant> injected = sessions.getIfPresent(key(sessionId));
+        if (injected == null) {
+            return properties.getMaxPerSession() > 0;
+        }
+        synchronized (injected) {
+            return allows(injected, id, clock.instant());
+        }
+    }
+
+    /**
+     * Admits {@code id} and records it as injected now, if the session rules allow it. Atomic per
+     * session, so two concurrent prompts of one session cannot both admit the same rule.
+     *
+     * @return whether it was admitted
+     */
+    public boolean tryAdmit(String sessionId, UUID id) {
         Instant now = clock.instant();
-        Duration repeat = Duration.ofMinutes(properties.getSessionRepeatMinutes());
-        int maxPerSession = properties.getMaxPerSession();
-        List<UUID> admitted = new ArrayList<>();
-        sessions.asMap().compute(key, (k, existing) -> {
+        boolean[] admitted = new boolean[1];
+        sessions.asMap().compute(key(sessionId), (k, existing) -> {
             Map<UUID, Instant> injected = existing == null ? new HashMap<>() : existing;
-            for (UUID id : ranked) {
-                if (admitted.size() >= max) {
-                    break;
+            synchronized (injected) {
+                if (allows(injected, id, now)) {
+                    injected.put(id, now);
+                    admitted[0] = true;
                 }
-                Instant last = injected.get(id);
-                if (last != null ? Duration.between(last, now).compareTo(repeat) < 0
-                        : injected.size() >= maxPerSession) {
-                    continue;
-                }
-                injected.put(id, now);
-                admitted.add(id);
             }
             return injected;
         });
-        return admitted;
+        return admitted[0];
+    }
+
+    private boolean allows(Map<UUID, Instant> injected, UUID id, Instant now) {
+        Instant last = injected.get(id);
+        if (last != null) {
+            return Duration.between(last, now).compareTo(Duration.ofMinutes(properties.getSessionRepeatMinutes())) >= 0;
+        }
+        return injected.size() < properties.getMaxPerSession();
+    }
+
+    private static String key(String sessionId) {
+        return sessionId == null ? "_" : sessionId;
     }
 }

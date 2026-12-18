@@ -119,7 +119,8 @@ public class HookContextService {
         try {
             return embeddingClient.encodeQuery(query);
         } catch (RuntimeException e) {
-            log.warn("Hook query encoding failed; returning empty context", e);
+            // Same line as before instincts existed, when encoding and search shared one try block.
+            log.warn("Hook search failed; returning empty context", e);
             return null;
         }
     }

@@ -69,6 +69,7 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
     void resetState() {
         rateLimiter.clearAll();
         repository.failQueries(false);
+        repository.resetCalls();
         instinctTestDsl.execute("TRUNCATE TABLE cell_references, references_, facts, tunnels, cells CASCADE");
     }
 
@@ -88,17 +89,20 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
         assertThat(context).doesNotContain("<hivemem_context");
         assertThat(answer.path("citedSources").isArray()).isTrue();
         assertThat(answer.path("citedSources").size()).isZero();
-        assertThat(lastInjectedAt(id)).isNotNull();
+        assertThat(awaitLastInjectedAt(id)).isNotNull();
+        assertThat(repository.threadOf("markInjected")).as("written off the request thread")
+                .isNotEqualTo(repository.threadOf("matchOn"));
     }
 
     @Test
-    void failingInstinctQueryLeavesTheCellContextIntact() throws Exception {
+    void failingInstinctQueryLeavesTheCellContextIntact(CapturedOutput output) throws Exception {
         seedCell();
         rule("global", null, null, TRIGGER, ACTION, "", vector(1f, 0f, 0f));
         repository.failQueries(true);
+        String session = session();
 
         ResponseEntity<String> response = post("/hooks/context?threshold=0.0",
-                contextBody(session(), PROMPT, null, "/work/demo"), "hook-token");
+                contextBody(session, PROMPT, null, "/work/demo"), "hook-token");
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         JsonNode answer = mapper.readTree(response.getBody());
@@ -108,6 +112,55 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
         assertThat(answer.path("citedSources").size()).isEqualTo(1);
         assertThat(answer.has("systemMessage")).isFalse();
         assertThat(answer.has("sessionRules")).isFalse();
+        assertThat(output.getOut().lines().filter(l -> l.contains("INSTINCT_MATCH session=" + session)))
+                .singleElement().asString()
+                .endsWith("INSTINCT_MATCH session=" + session + " injected=0 error=IllegalStateException");
+    }
+
+    @Test
+    void commonPromptRunsTwoInstinctQueries() throws Exception {
+        UUID far = rule("global", null, null, "When writing a changelog", "Group entries by type.", "",
+                vector(0f, 1f, 0f));
+        instinctTestDsl.execute("UPDATE instincts SET announced_at = now() WHERE id = ?", far);
+        repository.resetCalls();
+
+        JsonNode answer = context(session(), PROMPT, null, null);
+
+        assertThat(additionalContext(answer)).isEmpty();
+        assertThat(repository.callsOnTheRequestPath()).containsExactlyInAnyOrderEntriesOf(
+                Map.of("matchOn", 1, "pendingNotices", 1));
+    }
+
+    @Test
+    void stateIsComputedOnlyForCandidatesAboutToBeAdmitted() throws Exception {
+        List<String> ids = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            UUID id = rule("global", null, null, TRIGGER + " " + i, "Action " + i + ".", "",
+                    vector(1f, 0.1f * i, 0f));
+            ids.add(id.toString());
+        }
+        instinctTestDsl.execute("UPDATE instincts SET announced_at = now()");
+        repository.resetCalls();
+
+        JsonNode answer = context(session(), PROMPT, null, null);
+
+        assertThat(sessionRuleIds(answer)).containsExactly(ids.get(0), ids.get(1));
+        assertThat(repository.calls("counts")).as("state computations").isEqualTo(2);
+        assertThat(repository.calls("findById")).isEqualTo(2);
+
+        // A rejected candidate before the admitted ones costs exactly one more.
+        UUID off = rule("global", null, null, TRIGGER, "Doubted action.", "", vector(1f, 0f, 0f));
+        for (int i = 1; i <= 3; i++) {
+            OffsetDateTime at = OffsetDateTime.now().minusDays(i);
+            repository.upsertEvidence(off, "doubt", "s-doubt-" + i, at.toLocalDate(), at, "box-1", null,
+                    "not that", null, "it");
+        }
+        instinctTestDsl.execute("UPDATE instincts SET announced_at = now()");
+        instinctTestDsl.execute("UPDATE instinct_evidence SET announced_at = now()");
+        repository.resetCalls();
+
+        assertThat(sessionRuleIds(context(session(), PROMPT, null, null))).containsExactly(ids.get(0), ids.get(1));
+        assertThat(repository.calls("counts")).isEqualTo(3);
     }
 
     @Test
@@ -190,6 +243,8 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
         assertThat(sessionRuleIds(answer)).containsExactly(best.toString(), second.toString());
         assertThat(additionalContext(answer)).contains("First action.", "Second action.")
                 .doesNotContain("Third action.");
+        assertThat(awaitLastInjectedAt(best)).isNotNull();
+        assertThat(awaitLastInjectedAt(second)).isNotNull();
         assertThat(lastInjectedAt(third)).isNull();
     }
 
@@ -322,6 +377,7 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
         recordingEmbeddingClient.failAll = true;
         assertThatThrownBy(() -> recordingEmbeddingClient.encodeQuery("anything"))
                 .isInstanceOf(IllegalStateException.class);
+        recordingEmbeddingClient.calls.set(0);
 
         JsonNode answer = digest(Map.of("session_id", session(), "cwd", "/work/demo"), "hook-token");
 
@@ -331,6 +387,7 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
                 Standing rules from the user for this project:
                 - Use a signed annotated tag. (when tagging a release)
                 </hivemem_instincts_digest>""");
+        assertThat(recordingEmbeddingClient.calls.get()).as("embedding calls").isZero();
     }
 
     @Test
@@ -400,6 +457,17 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
                 "semantic plan: release branch tagging for the demo", "eng", "facts", "releases", "system",
                 List.of(), 1, "Release tagging plan for the demo (semantic)", List.of(), null, null,
                 "committed", null, null);
+    }
+
+    /** Polls for the after-response write, up to five seconds. */
+    private OffsetDateTime awaitLastInjectedAt(UUID id) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        OffsetDateTime at = lastInjectedAt(id);
+        while (at == null && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+            at = lastInjectedAt(id);
+        }
+        return at;
     }
 
     private OffsetDateTime lastInjectedAt(UUID id) {
@@ -507,6 +575,9 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
      */
     static class SpyInstinctRepository extends InstinctRepository {
         private volatile boolean failQueries;
+        private final Map<String, java.util.concurrent.atomic.AtomicInteger> calls =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<String, String> threads = new java.util.concurrent.ConcurrentHashMap<>();
 
         SpyInstinctRepository(DSLContext dsl) {
             super(dsl);
@@ -516,9 +587,40 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
             this.failQueries = fail;
         }
 
+        public void resetCalls() {
+            calls.clear();
+            threads.clear();
+        }
+
+        /** Calls per method since the last reset, the after-response {@code markInjected} left out. */
+        public Map<String, Integer> callsOnTheRequestPath() {
+            Map<String, Integer> result = new java.util.TreeMap<>();
+            calls.forEach((name, n) -> {
+                if (!"markInjected".equals(name)) {
+                    result.put(name, n.get());
+                }
+            });
+            return result;
+        }
+
+        public int calls(String method) {
+            java.util.concurrent.atomic.AtomicInteger n = calls.get(method);
+            return n == null ? 0 : n.get();
+        }
+
+        public String threadOf(String method) {
+            return threads.get(method);
+        }
+
+        private void record(String method) {
+            calls.computeIfAbsent(method, k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+            threads.put(method, Thread.currentThread().getName());
+        }
+
         @Override
         public Matches matchOn(List<Float> vector, int dimension, String projectKey, String cwdLabel,
                                double minSimilarity, int limit) {
+            record("matchOn");
             if (failQueries) {
                 throw new IllegalStateException("instinct query failed");
             }
@@ -526,11 +628,43 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
         }
 
         @Override
-        public List<Notice> claimNotices(int limit) {
+        public PendingNotices pendingNotices() {
+            record("pendingNotices");
+            return super.pendingNotices();
+        }
+
+        @Override
+        public List<Notice> claimNotices(int limit, PendingNotices pending) {
+            record("claimNotices");
             if (failQueries) {
                 throw new IllegalStateException("notice claim failed");
             }
-            return super.claimNotices(limit);
+            return super.claimNotices(limit, pending);
+        }
+
+        @Override
+        public java.util.Optional<Instinct> findById(UUID id) {
+            record("findById");
+            return super.findById(id);
+        }
+
+        @Override
+        public Counts counts(UUID instinctId, OffsetDateTime now, int lapseDays) {
+            record("counts");
+            return super.counts(instinctId, now, lapseDays);
+        }
+
+        @Override
+        public Map<UUID, List<UUID>> newerOpponents(java.util.Collection<UUID> ids, String projectKey,
+                                                    String cwdLabel) {
+            record("newerOpponents");
+            return super.newerOpponents(ids, projectKey, cwdLabel);
+        }
+
+        @Override
+        public void markInjected(java.util.Collection<UUID> ids) {
+            record("markInjected");
+            super.markInjected(ids);
         }
     }
 }

@@ -389,18 +389,54 @@ public class InstinctRepository {
      * so two concurrent callers never both receive one ({@code FOR UPDATE SKIP LOCKED} lets the second
      * take others instead of waiting, and the marker is checked again on update). The pick is a
      * materialized CTE so that it runs once; an {@code IN (subquery)} would be re-run per row and skip
-     * the rows this statement already took. Imported instincts are marked announced without a notice.
+     * the rows this statement already took. Imported instincts are marked announced without a notice,
+     * in the same pattern, so that a locked row is skipped instead of waited for. Only the kinds
+     * {@code pending} names are claimed.
      */
-    public List<Notice> claimNotices(int limit) {
-        dsl.execute("UPDATE instincts SET announced_at = now() WHERE announced_at IS NULL AND source = 'import'");
+    /** Which kinds of notice are waiting. */
+    public record PendingNotices(boolean imports, boolean learned, boolean doubts, boolean replaced) {
+        public boolean any() {
+            return imports || learned || doubts || replaced;
+        }
+    }
+
+    /**
+     * One read that tells which kinds of notice are waiting, so that a hook answer with nothing to
+     * announce runs no claim statement.
+     */
+    public PendingNotices pendingNotices() {
+        Record r = dsl.fetchOne("""
+                SELECT EXISTS (SELECT 1 FROM instincts WHERE announced_at IS NULL AND source = 'import') AS imports,
+                       EXISTS (SELECT 1 FROM instincts WHERE announced_at IS NULL AND source <> 'import') AS learned,
+                       EXISTS (SELECT 1 FROM instinct_evidence
+                                WHERE kind = 'doubt' AND announced_at IS NULL) AS doubts,
+                       EXISTS (SELECT 1 FROM instincts
+                                WHERE superseded_by IS NOT NULL AND superseded_announced_at IS NULL) AS replaced
+                """);
+        return new PendingNotices(r.get("imports", Boolean.class), r.get("learned", Boolean.class),
+                r.get("doubts", Boolean.class), r.get("replaced", Boolean.class));
+    }
+
+    public List<Notice> claimNotices(int limit, PendingNotices pending) {
+        if (pending.imports()) {
+            dsl.execute("""
+                    WITH picked AS MATERIALIZED (
+                        SELECT id FROM instincts
+                        WHERE announced_at IS NULL AND source = 'import'
+                        FOR UPDATE SKIP LOCKED)
+                    UPDATE instincts i SET announced_at = now()
+                    FROM picked
+                    WHERE i.id = picked.id AND i.announced_at IS NULL
+                    """);
+        }
         List<Notice> notices = new ArrayList<>();
-        if (limit > 0) {
+        if (limit > 0 && pending.learned()) {
             notices.addAll(claimLearned(limit));
         }
-        if (notices.size() < limit) {
+        if (notices.size() < limit && pending.doubts()) {
             notices.addAll(claimScaledDown(limit - notices.size()));
         }
-        if (notices.size() < limit) {
+        if (notices.size() < limit && pending.replaced()) {
             notices.addAll(claimReplaced(limit - notices.size()));
         }
         return notices;
