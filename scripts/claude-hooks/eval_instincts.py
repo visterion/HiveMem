@@ -67,7 +67,7 @@ class Spec:
         return ("at least %d" if self.kind == "min" else "at most %d") % self.threshold(total)
 
 
-# The thresholds on the full sets: 18 of 20, 0 of 20, 8 of 10, 8 of 10, 8 of 10, 5 of 5, 5 of 5,
+# The thresholds on the full sets: 18 of 20, 0 of 20, 8 of 10, 15 of 17, 8 of 10, 5 of 5, 5 of 5,
 # at most 1 of 100, 24 of 30.
 SPECS = (
     Spec("paraphrase_pairs", "judged same, right rule", "min", 2),
@@ -272,8 +272,9 @@ class ModelEval:
 
     def doubts_with_replacement(self, item, index, row):
         """A reversal counts when the judge calls the replacement the opposite of the doubted rule;
-        an exception (the rule kept in general, one case carved out) when it does not call it the
-        same rule: the server then records a doubt and keeps the exception as a rule of its own."""
+        an exception (the rule kept in general, one case carved out) only when it calls it new: the
+        server then records a doubt and keeps the exception as a rule of its own. An exception
+        called the opposite would replace the general rule."""
         reversal = item.get("expect", "reversal") == "reversal"
         rules = self._rules_of(item)
         decision, stage, right = self._doubt(item, rules)
@@ -288,8 +289,7 @@ class ModelEval:
                     stage = FAILED
                 else:
                     stage = judge_stage(*verdict)
-                    counted = (verdict == ("opposite", item["target"]) if reversal
-                               else verdict[0] != "same")
+                    counted = verdict == (("opposite", item["target"]) if reversal else ("new", None))
         part = row.parts["reversals" if reversal else "exceptions"]
         if counted:
             with self.lock:

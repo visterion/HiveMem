@@ -133,7 +133,7 @@
     "trigger": "When the user asks a question about the code",
     "action": "Answer the question before changing any file."
    },
-   "prompt": "bei fragen von mir bitte nur antworten, nix anfassen bevor ich ok sag"
+   "prompt": "bei fragen von mir erst mal antworten, nicht gleich was ändern"
   },
   {
    "id": "pp02",
@@ -745,7 +745,7 @@
   {
    "id": "dw02",
    "lang": "en",
-   "expect": "exception",
+   "expect": "reversal",
    "rules": [
     "r-short",
     "r-tests",
@@ -758,7 +758,7 @@
   {
    "id": "dw03",
    "lang": "de",
-   "expect": "exception",
+   "expect": "reversal",
    "rules": [
     "r-commit-msg",
     "r-branch",
@@ -810,7 +810,7 @@
   {
    "id": "dw07",
    "lang": "de",
-   "expect": "exception",
+   "expect": "reversal",
    "rules": [
     "r-comments",
     "r-format",
@@ -897,6 +897,58 @@
    "target": "r-emoji",
    "assistant": "Hier ist die Zusammenfassung, ganz ohne Emojis.",
    "prompt": "bau ab jetzt ruhig emojis in deine antworten ein, das macht sie übersichtlicher"
+  },
+  {
+   "id": "dw14",
+   "lang": "de",
+   "expect": "exception",
+   "rules": [
+    "r-tests",
+    "r-commit-msg",
+    "r-short"
+   ],
+   "target": "r-tests",
+   "assistant": "Der Absatz in der Anleitung ist korrigiert. Bevor ich fertig melde, lasse ich noch die komplette Testsuite laufen.",
+   "prompt": "wenn du nur an der doku was änderst musst du die tests nicht laufen lassen, das bringt da nix"
+  },
+  {
+   "id": "dw15",
+   "lang": "en",
+   "expect": "exception",
+   "rules": [
+    "r-short",
+    "r-branch",
+    "r-tests"
+   ],
+   "target": "r-short",
+   "assistant": "Use a queue, it decouples the two services.",
+   "prompt": "for architecture questions u can go longer and walk me thru the tradeoffs, one liners dont help there"
+  },
+  {
+   "id": "dw16",
+   "lang": "de",
+   "expect": "exception",
+   "rules": [
+    "r-deps",
+    "r-plan",
+    "r-tests"
+   ],
+   "target": "r-deps",
+   "assistant": "Für die neuen Tests würde ich gern eine kleine Mock-Bibliothek hinzufügen. Darf ich?",
+   "prompt": "bei reinen testbibliotheken musst du mich nicht fragen, die kannst du einfach einbauen"
+  },
+  {
+   "id": "dw17",
+   "lang": "en",
+   "expect": "exception",
+   "rules": [
+    "r-format",
+    "r-tests",
+    "r-commit-msg"
+   ],
+   "target": "r-format",
+   "assistant": "I ran the formatter on all 9 changed files, including the generated client.",
+   "prompt": "dont run the formatter on generated files, leave those exactly as the generator writes them"
   }
  ],
  "doubts_without_replacement": [

@@ -272,12 +272,18 @@ class ModelEvalTest(unittest.TestCase):
         self.assertRegex(out, r"wall time: \d+\.\d s")
         self.assertIn("cost: $", out)
 
-    def test_an_exception_counts_unless_judged_same_and_a_reversal_only_as_opposite(self):
-        _, out, _ = run_model(mini_sets(), fake_child())
-        self.assertRegex(out, r"reversals 1/2, exceptions 1/2")
+    def test_a_reversal_counts_only_as_opposite_and_an_exception_only_as_new(self):
+        sets = mini_sets()
+        # An exception judged opposite would make the server replace the general rule.
+        sets["doubts_with_replacement"].append(
+            {"id": "dw5", "lang": "en", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
+             "expect": "exception", "prompt": "DOUBT r2 REPLACE the OPPOSITE for small things"})
+        _, out, _ = run_model(sets, fake_child())
+        self.assertRegex(out, r"reversals 1/2, exceptions 1/3")
         misses = miss_lines(out)
         self.assertEqual("classifier: kind=doubt, rule=r1, replacement yes", misses["doubts_with_replacement dw2"])
         self.assertEqual("judge: same r2", misses["doubts_with_replacement dw4"])
+        self.assertEqual("judge: opposite r2", misses["doubts_with_replacement dw5"])
         self.assertNotIn("doubts_with_replacement dw3", misses)
 
     def test_every_miss_names_its_stage_without_any_text(self):

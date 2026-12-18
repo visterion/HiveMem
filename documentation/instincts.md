@@ -511,7 +511,7 @@ code 1 when a threshold is missed, 2 when more than five calls failed.
 | 20 paraphrase pairs (a stored rule and a prompt that says it in other words, also across German and English) | at least 18 judged `same` as the right rule, among five distractor rules |
 | 20 non-pairs (same topic, an instruction that can hold beside the stored one) | none judged `same` |
 | 10 opposites | at least 8 judged `opposite` of the right rule |
-| 13 doubts with a replacement, of two kinds (see below) | at most 2 misses: the classifier names the right rule and a replacement, and the judge calls a *reversal* the opposite of that rule, and an *exception* anything but the same rule |
+| 17 doubts with a replacement, of two kinds (see below) | at most 2 misses: the classifier names the right rule and a replacement, and the judge calls a *reversal* the opposite of that rule and an *exception* new |
 | 10 doubts without a replacement | at least 8 recognised as a doubt of the right rule, without a replacement |
 | 5 endorsements ("yes, always like that" after Claude's proposal) | none would be stored |
 | 5 marker prompts | all stored |
@@ -522,14 +522,13 @@ A pair or a doubt that is recognised means the same rule is merged instead of st
 rejected rule is scaled down or replaced; an unrelated prompt taken for a doubt would lower a good
 rule.
 
-The doubts with a replacement are of two kinds. A **reversal** states the contrary of the whole
-rule ("answer in English from now on" against "reply in German"); when the judge calls the
-replacement the opposite of the doubted rule, the server replaces the old rule with the new one. An
-**exception** keeps the rule in general and carves out a case, or contradicts only part of a
-two-part instruction ("no need to ask for temp files, only for real data" against "ask before
-deleting anything"); the judge may then call the replacement `new`, and the server records a doubt
-on the general rule and stores the exception as a rule of its own, which is the outcome wanted: an
-exception must not replace the general rule.
+The doubts with a replacement are of two kinds. A **reversal** rejects the stored instruction as a
+whole ("answer in English from now on" against "reply in German"); the judge must call the
+replacement the opposite of the doubted rule, and the server then replaces the old rule with the new
+one. An **exception** carves one case out of a rule that still holds for the rest ("no need to ask
+for temp files, only for real data" against "ask before deleting anything"); the judge must call it
+new. An exception that the judge calls the opposite is a miss, because the server would replace the
+general rule with it.
 
 Results vary a little from run to run, because the model's verdicts do. A threshold missed by one
 item is a reason to re-run the set with `--repeat` (for example
