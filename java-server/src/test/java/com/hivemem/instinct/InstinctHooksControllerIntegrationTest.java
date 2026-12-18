@@ -127,6 +127,15 @@ class InstinctHooksControllerIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void nearbyTextIsCountedInCodePoints() {
+        String emoji = "\uD83D\uDE80"; // one code point, two UTF-16 units
+        assertThat(statusOf("/hooks/instincts/nearby", "{\"text\":\"" + emoji.repeat(300) + "\"}", "hook-token"))
+                .isEqualTo(200);
+        assertThat(statusOf("/hooks/instincts/nearby", "{\"text\":\"" + emoji.repeat(301) + "\"}", "hook-token"))
+                .isEqualTo(400);
+    }
+
+    @Test
     void noBearerIsUnauthorized() {
         assertThat(statusOf("/hooks/instincts/observe", observeBody("t", "a"), null)).isEqualTo(401);
         assertThat(statusOf("/hooks/instincts/nearby", "{\"text\":\"t\"}", null)).isEqualTo(401);

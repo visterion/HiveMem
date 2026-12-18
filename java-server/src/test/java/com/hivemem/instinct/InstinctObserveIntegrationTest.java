@@ -422,6 +422,21 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void lengthLimitsCountCodePoints() {
+        String emoji = "\uD83D\uDE80"; // one code point, two UTF-16 units
+        OffsetDateTime now = OffsetDateTime.now();
+
+        ObserveResult atTheLimits = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                now, "s1", null, null, null, "global", emoji.repeat(300), emoji.repeat(400), emoji.repeat(400),
+                emoji.repeat(200), null, null));
+        ObserveResult over = service.observe(principal,
+                support("new", null, now, "s1", TRIGGER, ACTION, emoji.repeat(201)));
+
+        assertThat(atTheLimits.accepted()).isTrue();
+        assertThat(over.reason()).isEqualTo("invalid");
+    }
+
+    @Test
     void embeddingFailureStoresNothingAndPropagates() {
         assertThatThrownBy(() -> service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
                 "When things explode", ACTION, "q")))

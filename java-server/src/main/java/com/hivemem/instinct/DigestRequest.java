@@ -48,7 +48,7 @@ public record DigestRequest(
 
     /** The machine name, or empty when it is missing, blank or longer than 200 characters. */
     public Optional<String> validMachine() {
-        if (machine == null || machine.isBlank() || machine.length() > InstinctService.MAX_LABEL) {
+        if (machine == null || machine.isBlank() || InstinctService.len(machine) > InstinctService.MAX_LABEL) {
             return Optional.empty();
         }
         return Optional.of(machine);

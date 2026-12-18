@@ -241,6 +241,15 @@ class InstinctNoticesIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void aMachineNameIsCountedInCodePoints() {
+        String machine = "\uD83D\uDE80".repeat(200); // 200 code points, 400 UTF-16 units
+
+        digest(health(machine, 0, null, null, null, 0));
+
+        assertThat(instinctTestDsl.fetchCount(org.jooq.impl.DSL.table("instinct_clients"))).isEqualTo(1);
+    }
+
+    @Test
     void fiveConsecutiveFailuresRaiseTheCaptureWarning() {
         Map<String, Object> body = health("box-7", 5, "2026-12-10T09:30:00+01:00", "2026-12-09T18:00:00+01:00",
                 "child_timeout", 12);

@@ -616,8 +616,9 @@ public class InstinctService {
         return s == null || s.isBlank();
     }
 
-    private static int len(String s) {
-        return s == null ? 0 : s.length();
+    /** The length in code points, as the client and the database count it; 0 for null. */
+    static int len(String s) {
+        return s == null ? 0 : s.codePointCount(0, s.length());
     }
 
     private static String blankToNull(String s) {

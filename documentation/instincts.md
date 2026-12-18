@@ -440,7 +440,8 @@ every role that is not realm-scoped. Bodies are JSON with snake_case field names
 | `machine`, `project_key`, `project_label` | at most 200 characters each |
 | `observed_at` | ISO-8601 with offset; its offset decides the calendar day; clamped to 14 days back and 5 minutes ahead |
 
-The answer is always HTTP 200: `{"accepted", "reason", "instinct_id", "created", "support_rows",
+Lengths are counted in Unicode code points. Apart from a malformed body (400) and a refused role
+(403), the answer is always HTTP 200: `{"accepted", "reason", "instinct_id", "created", "support_rows",
 "strength", "on", "scope_kind"}`. A refusal has `accepted: false` and `reason` one of `invalid`,
 `secret_detected` or `daily_cap`.
 
@@ -449,7 +450,7 @@ The answer is always HTTP 200: `{"accepted", "reason", "instinct_id", "created",
 Request `{"project_key", "text"}`; answer `{"items": [{"id", "trigger", "action", "scope_kind",
 "project_label", "similarity"}]}`: the stored rules whose trigger vectors are nearest to the text,
 from the whole instance and in every state, most similar first, at most `nearby-limit` (8). A blank
-text or one longer than 300 characters is answered with 400.
+text or one longer than 300 code points is answered with 400.
 
 ### `POST /hooks/instincts/digest`
 
