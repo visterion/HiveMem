@@ -1,3 +1,5 @@
+import random
+import string
 import time
 import unittest
 
@@ -80,14 +82,62 @@ class ScrubTest(unittest.TestCase):
     def test_an_empty_or_tiny_configured_value_does_not_wreck_the_text(self):
         self.assertEqual(hi.scrub("a b c", extra=["", None, "a"]), "a b c")
 
+    def assert_fully_redacted(self, secret, before="see ", after=" and more"):
+        text = before + secret + after
+        self.assertTrue(hi.contains_secret(text))
+        out = hi.scrub(text)
+        self.assertFalse(hi.contains_secret(out))
+        for i in range(len(secret) - 7):
+            self.assertNotIn(secret[i:i + 8], out)
+        self.assertTrue(out.startswith(before.rstrip()))
+        self.assertTrue(out.endswith(after))
+
+    @staticmethod
+    def run_of(n, alphabet=string.ascii_letters + string.digits, seed=7):
+        rng = random.Random(seed)
+        return "".join(rng.choice(alphabet) for _ in range(n))
+
+    def test_a_jwt_of_any_length_is_redacted_in_full(self):
+        for payload in (800, 20000):
+            with self.subTest(payload=payload):
+                jwt = "eyJ" + self.run_of(20) + "." + self.run_of(payload, seed=8) + "." + self.run_of(40, seed=9)
+                self.assert_fully_redacted(jwt)
+
+    def test_a_long_bearer_value_is_redacted_in_full(self):
+        self.assert_fully_redacted("Bearer " + self.run_of(5000))
+
+    def test_a_long_sk_value_is_redacted_in_full(self):
+        self.assert_fully_redacted("s" + "k-" + self.run_of(5000))
+
+    def test_a_long_key_value_is_redacted_in_full(self):
+        for n in (400, 5000):
+            with self.subTest(n=n):
+                self.assert_fully_redacted("api_key=" + self.run_of(n) + "7")
+
+    def test_a_long_password_in_a_url_is_redacted_in_full(self):
+        self.assert_fully_redacted("postgres" + "://user:" + self.run_of(600) + "@host/db")
+
+    def test_a_digit_free_value_is_not_a_secret_however_long(self):
+        text = "password=" + "a" * 5000
+        self.assertFalse(hi.contains_secret(text))
+        self.assertEqual(hi.scrub(text), text)
+
     def test_pathological_input_returns_within_a_second(self):
-        for unit in ("a-", "secret=", "a."):
+        units = ["a-", "secret=", "a.", "eyJaaaaa-", "eyJ" + "a" * 50 + ".", "x://a:", "a"]
+        for unit in units:
             text = unit * (200000 // len(unit))
-            with self.subTest(unit=unit):
-                started = time.monotonic()
-                hi.scrub(text)
-                hi.contains_secret(text)
-                self.assertLess(time.monotonic() - started, 1.0)
+            self.check_fast(unit, text)
+        for name, text in (("eyJ run", "eyJ" + "a" * 200000), ("bearer run", "bearer " + "a" * 200000),
+                           ("sk run", "sk-" + "a" * 200000), ("url run", "x://a:b" + "c" * 200000),
+                           ("key run", "password=" + "a" * 200000)):
+            self.check_fast(name, text)
+
+    def check_fast(self, name, text):
+        with self.subTest(case=name):
+            started = time.monotonic()
+            hi.scrub(text)
+            hi.contains_secret(text)
+            self.assertLess(time.monotonic() - started, 1.0)
 
 
 if __name__ == "__main__":

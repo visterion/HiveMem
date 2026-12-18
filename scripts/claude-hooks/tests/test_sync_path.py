@@ -225,7 +225,7 @@ class SyncPathTest(HookTestCase):
     def test_corrupted_state_file_is_replaced(self):
         self.start_instance().routes["/hooks/context"] = (200, ANSWER)
         os.makedirs(self.state_dir)
-        path = os.path.join(self.state_dir, "session-session-one.json")
+        path = hi.State(self.state_dir)._path(SID)
         with open(path, "w") as f:
             f.write("\x00garbage{")
         code, out = self.run_hook("context", self.prompt_input())

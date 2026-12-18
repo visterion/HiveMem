@@ -21,6 +21,7 @@ import time
 
 CONNECT_TIMEOUT = 0.3
 TOTAL_TIMEOUT = 2.0
+CONNECT_SLACK = 0.05
 BREAKER_SECONDS = 300
 MAX_RESPONSE_BYTES = 1 << 20
 MAX_SESSION_RULES = 12
@@ -42,14 +43,17 @@ SESSION_DEFAULTS = {"prompt_seq": 0, "tail": "", "tail_seq": 0, "tail_ok": False
 # --------------------------------------------------------------------------------------------
 
 _compiled = None
+_DIGITS = frozenset("0123456789")
 
 
 def _patterns():
     """The value-shaped secret patterns, compiled on first use.
 
-    They mirror SecretPatterns.java. Every repetition is bounded so that no input makes one
-    of them slow. The PEM block is handled by hand in _scrub_pem. Credential prefixes are split
-    in the source so that the file itself carries no credential-shaped literal.
+    They mirror SecretPatterns.java. Only what precedes a secret value is bounded; the value
+    itself is always consumed in full (a trailing class with no upper bound is linear, nothing
+    follows it). The JWT and the PEM block have inner structure and are found by linear scans
+    (_jwt_spans, _scrub_pem). Credential prefixes are split in the source so that the file itself
+    carries no credential-shaped literal.
     """
     global _compiled
     if _compiled is None:
@@ -57,22 +61,62 @@ def _patterns():
 
         token = r"[A-Za-z0-9._~+/=-]"
         flags = re.ASCII
-        _compiled = (
-            re.compile(r"\bgh" r"p_[A-Za-z0-9]{36}\b", flags),
-            re.compile(r"\bAK" r"IA[0-9A-Z]{16}\b", flags),
-            re.compile(r"\bsk-[A-Za-z0-9_-]{40,1000}", flags),
-            re.compile(r"\beyJ[A-Za-z0-9_-]{5,500}\.[A-Za-z0-9_-]{5,500}\.[A-Za-z0-9_-]{5,500}", flags),
-            re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s:/@]{1,256}:[^\s@/]{1,256}@", flags),
-            re.compile(r"\bbearer\s{1,16}" + token + r"{20,1000}", flags | re.IGNORECASE),
-            re.compile(
+        _compiled = {
+            "plain": (
+                re.compile(r"\bgh" r"p_[A-Za-z0-9]{36}\b", flags),
+                re.compile(r"\bAK" r"IA[0-9A-Z]{16}\b", flags),
+                re.compile(r"\bsk-[A-Za-z0-9_-]{40,}", flags),
+                re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s:/@]+:[^\s@/]+@", flags),
+                re.compile(r"\bbearer\s{1,16}" + token + r"{20,}", flags | re.IGNORECASE),
+            ),
+            # The value must contain a digit; that is checked on the matched value (_assignments),
+            # which keeps the match linear and equals a look-ahead over the whole value.
+            "assign": re.compile(
                 r"(?<![a-z0-9])(?:[a-z0-9]+[_-]){0,8}"
                 r"(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|pwd)"
-                r"\s{0,16}[=:]\s{0,16}[\"']?(?=" + token + r"{0,256}\d)" + token + r"{12,256}",
-                flags | re.IGNORECASE,
-            ),
-            re.compile(r"-----BEGIN ([A-Z0-9 ]{1,64})-----", flags),
-        )
+                r"\s{0,16}[=:]\s{0,16}[\"']?(" + token + r"{12,})",
+                flags | re.IGNORECASE),
+            "pem": re.compile(r"-----BEGIN ([A-Z0-9 ]{1,64})-----", flags),
+            "jwt_start": re.compile(r"(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]{5,}", flags),
+            "jwt_run": re.compile(r"[A-Za-z0-9_-]{5,}", flags),
+        }
     return _compiled
+
+
+def _jwt_spans(text, patterns):
+    """(start, end) of every JWT: three dot-separated runs, the first starting with eyJ.
+
+    One forward pass. A start whose first run is not followed by the other two resumes after that
+    run, which loses nothing: a later start inside the run would have the same continuation.
+    """
+    jwt_start, jwt_run = patterns["jwt_start"], patterns["jwt_run"]
+    pos = 0
+    while True:
+        m = jwt_start.search(text, pos)
+        if m is None:
+            return
+        end = m.end()
+        for _ in range(2):
+            if text[end:end + 1] != ".":
+                end = -1
+                break
+            run = jwt_run.match(text, end + 1)
+            if run is None:
+                end = -1
+                break
+            end = run.end()
+        if end >= 0:
+            yield m.start(), end
+            pos = end
+        else:
+            pos = m.end()
+
+
+def _assignments(text, patterns):
+    """Matches of key=value whose value contains a digit."""
+    for m in patterns["assign"].finditer(text):
+        if not _DIGITS.isdisjoint(m.group(1)):
+            yield m
 
 
 def _extra_secrets(extra):
@@ -102,6 +146,18 @@ def _scrub_pem(text, header):
     return "".join(out)
 
 
+def _replace_spans(text, spans):
+    out, pos = [], 0
+    for start, end in sorted(spans):
+        if start < pos:
+            continue
+        out.append(text[pos:start])
+        out.append(REDACTED)
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def scrub(text, extra=()):
     """Replaces credentials in text with a placeholder; extra values are removed verbatim."""
     if not text:
@@ -110,10 +166,11 @@ def scrub(text, extra=()):
     out = text
     for secret in _extra_secrets(extra):
         out = out.replace(secret, REDACTED)
-    out = _scrub_pem(out, patterns[-1])
-    for pattern in patterns[:-1]:
+    out = _scrub_pem(out, patterns["pem"])
+    out = _replace_spans(out, list(_jwt_spans(out, patterns)))
+    for pattern in patterns["plain"]:
         out = pattern.sub(REDACTED, out)
-    return out
+    return _replace_spans(out, [m.span() for m in _assignments(out, patterns)])
 
 
 def contains_secret(text, extra=()):
@@ -122,7 +179,11 @@ def contains_secret(text, extra=()):
     for secret in _extra_secrets(extra):
         if secret in text:
             return True
-    return any(p.search(text) for p in _patterns())
+    patterns = _patterns()
+    return (patterns["pem"].search(text) is not None
+            or next(_jwt_spans(text, patterns), None) is not None
+            or any(p.search(text) for p in patterns["plain"])
+            or next(_assignments(text, patterns), None) is not None)
 
 
 # --------------------------------------------------------------------------------------------
@@ -138,6 +199,16 @@ def state_dir(env):
     if runtime:
         return os.path.join(runtime, "hivemem-instincts")
     return os.path.join(env.get("HOME") or os.path.expanduser("~"), ".cache", "hivemem-instincts")
+
+
+def _private_dir(path):
+    """Creates path (mode 0700) and tightens it when it already exists with wider permissions."""
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    try:
+        if os.stat(path).st_mode & 0o777 != 0o700:
+            os.chmod(path, 0o700)
+    except OSError:
+        pass
 
 
 def _atomic_write(path, text):
@@ -183,10 +254,21 @@ class Breaker:
 
     def trip(self):
         try:
-            os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+            _private_dir(os.path.dirname(self.path))
             _atomic_write(self.path, repr(self.clock() + BREAKER_SECONDS))
         except OSError:
             pass
+
+
+def _file_token(session_id):
+    """A file name part that is unique per session id: ASCII letters, digits and '-' stay, every
+    other character becomes _XXXXXX; an id whose encoding is long is replaced by its hash (_h...)."""
+    token = "".join(c if (c.isascii() and c.isalnum()) or c == "-" else "_%06x" % ord(c) for c in session_id)
+    if len(token) > 120:
+        import hashlib
+
+        token = "_h" + hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:40]
+    return token
 
 
 class State:
@@ -196,10 +278,9 @@ class State:
         self.dir = directory
 
     def _path(self, session_id, suffix=".json"):
-        safe = "".join(c for c in session_id if c.isalnum() or c in "-_")[:100]
-        if not safe:
+        if not session_id:
             raise ValueError("empty session id")
-        return os.path.join(self.dir, "session-" + safe + suffix)
+        return os.path.join(self.dir, "session-" + _file_token(session_id) + suffix)
 
     def load(self, session_id):
         data = _read_json(self._path(session_id))
@@ -218,12 +299,12 @@ class State:
         return out
 
     def save(self, session_id, data):
-        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        _private_dir(self.dir)
         _atomic_write(self._path(session_id), json.dumps(data))
 
     def update(self, session_id, mutate):
         """Read-modify-write under a file lock, so that the hooks of one prompt do not lose updates."""
-        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        _private_dir(self.dir)
         with _locked(self._path(session_id, ".lock")):
             data = self.load(session_id)
             result = mutate(data)
@@ -259,14 +340,18 @@ class State:
             names = os.listdir(self.dir)
         except OSError:
             return 0
+        name_set = set(names)
         for name in names:
-            if not name.startswith("session-"):
+            if not name.startswith("session-") or name.endswith(".lock"):
                 continue
             path = os.path.join(self.dir, name)
             try:
                 if os.stat(path).st_mtime < limit:
                     os.unlink(path)
                     removed += 1
+                    # The lock goes with its session file; it is never judged by its own age.
+                    if name.endswith(".json") and name[:-5] + ".lock" in name_set:
+                        os.unlink(os.path.join(self.dir, name[:-5] + ".lock"))
             except OSError:
                 pass
         return removed
@@ -357,9 +442,11 @@ def _resolve_project(cwd):
     normalized = normalize_remote(remote) if code == 0 else None
     if normalized:
         return _digest(normalized), normalized.rpartition("/")[2]
-    code, common = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    code, common = _git(cwd, "rev-parse", "--git-common-dir")
     if code != 0 or not common:
         return None, None
+    # The plain output is relative to cwd in a main worktree; --path-format needs git 2.31.
+    common = os.path.realpath(os.path.join(cwd, common))
     top = os.path.dirname(common) if os.path.basename(common) == ".git" else common
     return _digest(top), os.path.basename(top)
 
@@ -390,7 +477,7 @@ def project_key(cwd, cache_dir=None):
             for stale in sorted(cache, key=lambda k: cache[k].get("at", 0))[:len(cache) - PROJECT_CACHE_ENTRIES]:
                 del cache[stale]
         try:
-            os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+            _private_dir(cache_dir)
             _atomic_write(cache_path, json.dumps(cache))
         except OSError:
             pass
@@ -407,9 +494,15 @@ def request(path, payload, env, breaker=None):
 
     status 0 means no answer (not configured, breaker open, refused, timed out, malformed);
     data is the decoded JSON object of a 2xx answer, else None. A refused or timed-out connect,
-    a read timeout and any 5xx answer trip the breaker; a 4xx answer does not.
+    a read timeout, a missed deadline and any 5xx answer trip the breaker; a 4xx answer does not.
+
+    The exchange runs in a daemon worker thread. This thread waits on hard deadlines measured on
+    a monotonic clock: name resolved and connected within CONNECT_TIMEOUT plus a little slack, the
+    whole answer within TOTAL_TIMEOUT. Socket timeouts alone cannot give that (they apply per
+    operation and do not cover name resolution). A worker that misses a deadline is abandoned;
+    it never touches the state files, so it cannot hold a lock.
     """
-    import http.client
+    import threading
 
     url, token = env.get("HIVEMEM_URL"), env.get("HIVEMEM_HOOK_TOKEN")
     if not url or not token or "://" not in url:
@@ -417,22 +510,75 @@ def request(path, payload, env, breaker=None):
     if breaker is not None and breaker.open():
         return 0, None
     scheme, rest = url.split("://", 1)
+    scheme = scheme.lower()
+    if scheme not in ("http", "https"):
+        return 0, None
     host, _, prefix = rest.partition("/")
     target = ("/" + prefix.strip("/") if prefix.strip("/") else "") + path
-    if scheme.lower() == "https":
-        conn = http.client.HTTPSConnection(host, timeout=CONNECT_TIMEOUT)
-    elif scheme.lower() == "http":
-        conn = http.client.HTTPConnection(host, timeout=CONNECT_TIMEOUT)
-    else:
+    body = json.dumps(payload).encode("utf-8")
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+               "Content-Length": str(len(body))}
+
+    started = time.monotonic()
+    shared = {"conn": None, "result": (0, None, False)}
+    connected, done = threading.Event(), threading.Event()
+
+    def work():
+        try:
+            shared["result"] = _exchange(scheme, host, target, body, headers, started + TOTAL_TIMEOUT,
+                                         shared, connected)
+        except BaseException:
+            shared["result"] = (0, None, False)
+        finally:
+            connected.set()
+            done.set()
+
+    threading.Thread(target=work, daemon=True).start()
+    in_time = (connected.wait(CONNECT_TIMEOUT + CONNECT_SLACK)
+               and done.wait(max(0.0, started + TOTAL_TIMEOUT - time.monotonic())))
+    if not in_time:
+        _abandon(shared)
+        if breaker is not None:
+            breaker.trip()
         return 0, None
-    deadline = time.monotonic() + TOTAL_TIMEOUT
+    status, data, trip = shared["result"]
+    if trip and breaker is not None:
+        breaker.trip()
+    return status, data
+
+
+def _abandon(shared):
+    """Wakes a worker that blocks on its socket so that it ends soon."""
+    conn = shared["conn"]
     try:
-        conn.connect()
-        body = json.dumps(payload).encode("utf-8")
+        import socket
+
+        conn.sock.shutdown(socket.SHUT_RDWR)
+    except (AttributeError, OSError):
+        pass
+
+
+def _exchange(scheme, host, target, body, headers, deadline, shared, connected):
+    """The worker: resolve, connect, send, read. Returns (status, data, trips_breaker)."""
+    import http.client
+
+    conn = None
+    try:
+        if scheme == "https":
+            import ssl
+
+            context = ssl.create_default_context()
+            conn = shared["conn"] = http.client.HTTPSConnection(host, timeout=CONNECT_TIMEOUT, context=context)
+            http.client.HTTPConnection.connect(conn)  # name resolution and TCP only
+            connected.set()
+            _bound(conn, deadline)
+            conn.sock = context.wrap_socket(conn.sock, server_hostname=conn.host)
+        else:
+            conn = shared["conn"] = http.client.HTTPConnection(host, timeout=CONNECT_TIMEOUT)
+            conn.connect()
+            connected.set()
         _bound(conn, deadline)
-        conn.request("POST", target, body=body, headers={
-            "Authorization": "Bearer " + token, "Content-Type": "application/json",
-            "Content-Length": str(len(body))})
+        conn.request("POST", target, body=body, headers=headers)
         _bound(conn, deadline)
         response = conn.getresponse()
         status, raw = response.status, b""
@@ -443,24 +589,21 @@ def request(path, payload, env, breaker=None):
                 break
             raw += chunk
     except (OSError, http.client.HTTPException):
-        if breaker is not None:
-            breaker.trip()
-        return 0, None
+        return 0, None, True
     except ValueError:
-        return 0, None
+        return 0, None, False
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
     if status >= 500:
-        if breaker is not None:
-            breaker.trip()
-        return status, None
+        return status, None, True
     if not 200 <= status < 300:
-        return status, None
+        return status, None, False
     try:
         data = json.loads(raw.decode("utf-8"))
     except ValueError:
-        return status, None
-    return status, data if isinstance(data, dict) else None
+        return status, None, False
+    return status, data if isinstance(data, dict) else None, False
 
 
 def _bound(conn, deadline):
@@ -638,8 +781,22 @@ def main(argv, stdin, stdout, env):
     return 0
 
 
-if __name__ == "__main__":
-    import io
+def _entry():
+    """The process entry. Nothing runs outside the guard, nothing can raise or print, and the
+    process ends with os._exit(0) so that no shutdown flush of a closed stream can fail."""
+    try:
+        import io
 
-    _stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
-    sys.exit(main(sys.argv[1:], _stdin, sys.stdout, os.environ))
+        stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
+        main(sys.argv[1:], stdin, sys.stdout, os.environ)
+    except BaseException:
+        pass
+    try:
+        sys.stdout.flush()
+    except BaseException:
+        pass
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    _entry()

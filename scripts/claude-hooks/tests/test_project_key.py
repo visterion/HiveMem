@@ -49,6 +49,21 @@ class ProjectKeyTest(HookTestCase):
         self.assertEqual(hi.project_key(os.path.join(outside, "missing")), (None, None))
         self.assertEqual(hi.project_key(None), (None, None))
 
+    def test_a_linked_worktree_without_origin_has_the_key_of_the_main_repository(self):
+        import os
+        import subprocess
+
+        repo = self.make_repo("main-repo")
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", "-C", repo, *identity, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        linked = os.path.join(self._tmp.name, "linked")
+        subprocess.run(["git", "-C", repo, "worktree", "add", "-q", linked], check=True)
+        self.assertEqual(hi.project_key(linked), hi.project_key(repo))
+        self.assertEqual(hi.project_key(linked)[1], "main-repo")
+        sub = os.path.join(repo, "sub")
+        os.makedirs(sub)
+        self.assertEqual(hi.project_key(sub), hi.project_key(repo))
+
     def test_the_answer_is_cached_per_cwd(self):
         import os
         import subprocess

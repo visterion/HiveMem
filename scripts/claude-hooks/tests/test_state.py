@@ -94,7 +94,7 @@ class StateTest(HookTestCase):
 
     def test_session_end_deletes_the_file(self):
         self.hook("stop", last_assistant_message="done")
-        self.assertTrue(os.path.exists(os.path.join(self.state_dir, "session-session-one.json")))
+        self.assertTrue(os.path.exists(self.state._path(SID)))
         self.assertEqual(self.hook("session-end"), (0, ""))
         self.assertEqual([n for n in os.listdir(self.state_dir) if n.startswith("session-")], [])
 
@@ -103,11 +103,49 @@ class StateTest(HookTestCase):
 
     def test_a_session_id_cannot_leave_the_state_directory(self):
         self.state.save("../../evil", {"prompt_seq": 1})
-        self.assertEqual([n for n in os.listdir(self.state_dir)], ["session-evil.json"])
+        names = os.listdir(self.state_dir)
+        self.assertEqual(len(names), 1)
+        self.assertTrue(names[0].startswith("session-") and "/" not in names[0])
+        self.assertEqual(self.state.load("../../evil")["prompt_seq"], 1)
+
+    def test_session_ids_that_differ_only_in_punctuation_do_not_share_a_file(self):
+        self.state.save("a.b", {"prompt_seq": 1})
+        self.state.save("ab", {"prompt_seq": 2})
+        self.state.save("a_b", {"prompt_seq": 3})
+        self.assertEqual([self.state.load(i)["prompt_seq"] for i in ("a.b", "ab", "a_b")], [1, 2, 3])
+        long_a, long_b = "x" * 300 + "a", "x" * 300 + "b"
+        self.state.save(long_a, {"prompt_seq": 4})
+        self.state.save(long_b, {"prompt_seq": 5})
+        self.assertEqual((self.state.load(long_a)["prompt_seq"], self.state.load(long_b)["prompt_seq"]), (4, 5))
+
+    def test_an_existing_directory_is_tightened_to_0700(self):
+        os.makedirs(self.state_dir, mode=0o755)
+        os.chmod(self.state_dir, 0o755)
+        self.state.save(SID, {})
+        self.assertEqual(os.stat(self.state_dir).st_mode & 0o777, 0o700)
+        os.chmod(self.state_dir, 0o755)
+        hi.Breaker(self.state_dir).trip()
+        self.assertEqual(os.stat(self.state_dir).st_mode & 0o777, 0o700)
+
+    def test_sweep_never_removes_the_lock_of_a_live_session(self):
+        self.state.update(SID, lambda d: d.update(prompt_seq=1))
+        lock = os.path.join(self.state_dir, [n for n in os.listdir(self.state_dir) if n.endswith(".lock")][0])
+        past = time.time() - 100 * 3600
+        os.utime(lock, (past, past))
+        self.state.sweep()
+        self.assertTrue(os.path.exists(lock))
+
+    def test_sweep_removes_the_lock_together_with_an_old_session_file(self):
+        self.state.update(SID, lambda d: d.update(prompt_seq=1))
+        past = time.time() - 100 * 3600
+        for n in os.listdir(self.state_dir):
+            os.utime(os.path.join(self.state_dir, n), (past, past))
+        self.state.sweep()
+        self.assertEqual(os.listdir(self.state_dir), [])
 
     def test_a_corrupted_state_file_is_replaced(self):
         os.makedirs(self.state_dir)
-        path = os.path.join(self.state_dir, "session-session-one.json")
+        path = self.state._path(SID)
         for junk in ("{not json", "[1,2]", '{"prompt_seq": "x", "rules": 5, "tail_ok": "yes"}'):
             with open(path, "w") as f:
                 f.write(junk)
