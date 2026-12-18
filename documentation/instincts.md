@@ -126,7 +126,7 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
   two linked opposites only the one stated more recently is injected. If the judge calls a reversal
   new or an exception, the old rule is not replaced: it gets one doubt and stays beside the new
-  rule until you doubt it again or retire it.
+  rule until further doubts switch it off or you retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
   before deleting anything"), the judge is to call the new rule an exception. The general rule then
   **stays** and gets one doubt, and the exception is stored as a rule of its own. Stating the general
@@ -545,6 +545,13 @@ entries per run) and by `flush`.
   twice; a rule scaled down here still acts through its memory file (the notice names the file for
   imported rules).
 - An occasional false doubt lowers a rule by one step until it lapses, and is announced.
+- The judge tells an exception from a reversal with a small model, and the line is thin when the new
+  statement asks for less of the same thing or changes one detail of it ("only the tests of the
+  module you changed" against "run the full test suite"). It then often answers exception, so the old
+  rule is not replaced: both rules stay on, the old one with one doubt. This is the safer side to
+  err on, because a general rule is not lost. When Claude keeps following the old rule, retire it
+  with `/instincts`. On the evaluation script's sets, the doubts with a replacement do not reach
+  their threshold in every run for this reason, and the opposites now and then miss theirs.
 - Instincts are not synced between HiveMem instances; `instinct_update` writes no `ops_log` row.
 - How well the model calls work for you is not stated here as a figure: measure it with the
   evaluation script below.
