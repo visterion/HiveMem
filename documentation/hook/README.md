@@ -42,7 +42,9 @@ There are two ways to connect Claude Code. Both call the same `POST /hooks/conte
    ```
 
    A `hook` token reaches the `/hooks` endpoints only (see [Authentication](../auth.md#roles)). A
-   `reader` token also works for `/hooks/context` alone, but not for the instinct endpoints.
+   `reader` token suits only this `http` hook: it works for `/hooks/context`, but the instinct
+   endpoints refuse it, so on a server with instincts enabled the command hooks greet every session
+   with `HiveMem: hook token rejected (403)`.
 
 2. Export it where Claude Code can read it:
 

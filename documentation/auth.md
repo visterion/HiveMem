@@ -66,9 +66,9 @@ with `AccessJwtResolver`'s own log lines, the possible causes leave these signat
 | Log lines seen | Cause |
 |---|---|
 | `Human auth denied: ... (access-jwt header absent)` only | no Access session reached the origin |
-| `Human auth denied: ...` + `Rejected Access JWT: ...` | JWT invalid (signature / `aud` / issuer / expiry) |
+| `Human auth denied: ...` + `Rejected Access JWT: ...` | JWT invalid (signature / `aud` / issuer / expiry), or it has no `email` claim at all |
 | `Human auth denied: ...` + `Access JWT verified for ... but no live api_tokens row maps it` | JWT valid, identity not mapped |
-| `Human auth denied: ... (access-jwt header present)` only | JWT valid and mapped, but to a `hook` token, which never yields a human principal (or the JWT carries no `email` claim) |
+| `Human auth denied: ... (access-jwt header present)` only | JWT valid and mapped, but to a `hook` token, which never yields a human principal (or the JWT's `email` claim is present but blank) |
 
 The identity in the third line is a **masked** email — first and last character of the local
 part and the domain intact, the middle replaced with a fixed `***` — never the full address: a

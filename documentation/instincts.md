@@ -227,8 +227,8 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
 
    A `hook` token reaches the `/hooks` endpoints and nothing else: no MCP tool, no `/api`, no
    `/admin`, no `/sync`, no web login, no OAuth. With it a client can read the cell context of
-   `/hooks/context` (as a `reader` token can), read the stored rules near a text, and record rule
-   statements. See [Authentication](auth.md#roles).
+   `/hooks/context` (as a `reader` token can), read stored rules, and record rules and doubts; see
+   [what a `hook` token holder can do](#privacy-and-security) and [Authentication](auth.md#roles).
 
 3. **Copy the script** somewhere stable, for example:
 
@@ -313,18 +313,49 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
 ## Privacy and security
 
 **What leaves your machine towards the model provider** (through the `claude` CLI, as with any
-Claude Code request): the typed prompt with pasted blocks replaced and secrets scrubbed (at most
-1,500 characters), Claude's previous message (scrubbed, at most 1,200 characters, only when it
-belongs to the turn right before), and the rules listed in the session. The message goes to the
-child process on standard input; the hook tokens are removed from the child's environment, and the
-child runs without tools, without MCP servers, without your settings and hooks.
+Claude Code request):
 
-**What leaves your machine towards the HiveMem server:** for each recognised statement the rule
-(trigger, action, why, scope), a quote of your words (at most 200 characters), the session id, the
-time, the machine name (host name), the project key and its label (the repository name); at
-session start the capture counters. `/hooks/context` receives the prompt as before. The project key
-is the first 16 hex characters of a SHA-256 of the normalised `origin` remote (without credentials),
-or of the repository's path when it has no remote.
+- the typed prompt with pasted blocks replaced and secrets scrubbed (at most 1,500 characters);
+- Claude's previous message (scrubbed, at most 1,200 characters, only when it belongs to the turn
+  right before) and the rules listed in the session (at most 12);
+- for the judge, the new rule and the trigger and action of up to 12 **stored rules** that `nearby`
+  returned (the server returns 8 by default). They come from the whole instance: every project, not
+  only the current one, and every state, so also rules that are off, replaced or retired;
+- with `import-memories`, the body of each feedback file that is to be imported (scrubbed, its first
+  1,500 characters), **also with `--dry-run`**. Not sent are files that hold a secret, files whose
+  project is not on this machine and, without `--force`, files already imported.
+
+The message goes to the child process on standard input; the hook tokens are removed from the
+child's environment, and the child runs without tools, without MCP servers, without your settings
+and hooks.
+
+**What leaves your machine towards the HiveMem server:**
+
+- for each recognised statement the rule (trigger, action, why, scope), a quote of your words (at
+  most 200 characters), the session id, the time, the machine name (host name), the project key and
+  its label (the repository name); before that, the new rule's trigger goes to `nearby`;
+- at session start the session id, the **working directory**, what started the session, the
+  **machine name**, the project key and label, and the capture counters;
+- before each prompt `/hooks/context` receives the hook input as Claude Code passes it, as with the
+  `http` hook: the prompt (**not** scrubbed), the session id, the working directory, the path of the
+  transcript file and the other fields, plus the project key and label.
+
+The project key is the first 16 hex characters of a SHA-256 of the normalised `origin` remote
+(without credentials), or of the repository's path when it has no remote.
+
+**What is kept on your disk.** Both directories are created with mode 0700, every file in them with
+0600.
+
+- `$XDG_RUNTIME_DIR/hivemem-instincts/`, or `~/.cache/hivemem-instincts/` without a runtime
+  directory (`HIVEMEM_INSTINCT_STATE_DIR` overrides it): one file per session with the prompt
+  counter, the last 1,200 characters of Claude's latest message (scrubbed) and the text of up to 12
+  listed rules, removed when the session ends or, at a later session start, after 48 hours; also the
+  capture counters (`health.json`), the project keys of the directories you worked in
+  (`projects.json`) and the breakers.
+- `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/` (`HIVEMEM_INSTINCT_OUTBOX_DIR` overrides
+  it): `outbox.jsonl` with the observations that could not be sent yet, each with the rule, your
+  quote, the session id, the time, the machine name and the project key and label, for at most 14
+  days; and `imported.json` with the path, size and time of each imported memory file.
 
 **Secrets.** The client scrubs credential-shaped values (keys, tokens, passwords in assignments,
 JWTs, private key blocks, URLs with credentials) and its own tokens before anything is sent to the
@@ -337,10 +368,21 @@ as your words: a quote that occurs only inside a pasted block fails the check. "
 like that" after Claude proposed something is not learned (the classifier marks it as coming from
 the assistant).
 
-**What a `hook` token holder can do.** Besides reading the cell context of `/hooks/context`, read
-the rules nearest to a text, and record rules and doubts — up to the daily cap of new rules, each
-announced to you in the next session as "HiveMem learned". It cannot list, edit or retire rules
-and cannot reach any other endpoint.
+**What a `hook` token holder can do.** Treat the token as a key to all your rules:
+
+- read the cell context of `/hooks/context`;
+- read the trigger, the action and the project label of **every stored rule**, of every project and
+  in every state, by asking `nearby` with different texts;
+- store new rules, up to the daily cap;
+- post **doubts on any rule**, which no cap limits: a few of them switch a rule off;
+- **replace** any rule, with a statement that names it both as doubted and as the opposite;
+- restate any rule, which strengthens it and, with the marker, lifts a retirement made by hand.
+
+New rules, doubts and replacements are announced to you (see [Notices](#notices)), but each notice
+goes once to whichever client asks next, and that can be the token holder; a restatement is not
+announced at all. The token cannot call MCP tools, so it cannot use `instincts` or
+`instinct_update`, and it reaches no endpoint outside `/hooks`. When a token may have leaked, revoke
+it and look through the rules with `/instincts` or the `instincts` tool (`status: all`).
 
 ## Looking at and changing rules
 
@@ -422,7 +464,9 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
 - It reads `~/.claude/projects/<project>/memory/*.md` (or `--root`), except `MEMORY.md`, whose
   front matter says `type: feedback` (at top level or under `metadata:`). One formulation call per
   file turns the body into a rule; the usual checks apply, and a file holding a secret is skipped.
-- `--dry-run` prints, one JSON line per file, what would be sent; nothing is sent or recorded.
+- `--dry-run` prints, one JSON line per file, what would be sent. Nothing is sent to the HiveMem
+  server and nothing is recorded, but the formulation call is made: the file's body goes to the model
+  as in a real import.
 - An imported rule is always **scoped to the project the memory file belongs to**. A file whose
   project directory does not exist on this machine (or is not a git repository) is skipped and
   reported.
@@ -466,10 +510,14 @@ prompts were eligible.
 | `last_error: child_missing` | No `claude` on the `PATH` of the hook process. |
 | `last_error: child_timeout` | A model call took longer than 60 s. |
 
-**Breakers.** Three switches pause work for 5 minutes after a failure: the main one (server
-unreachable, timeout or 5xx for `context` and `session-start`), one for recognition's own server
-calls, and one for the model (after a timeout or a missing `claude`; meanwhile each eligible prompt
-counts as a failure).
+**Breakers.** Four switches pause work for 5 minutes after a failure:
+
+- `server`: the server was unreachable, timed out or answered 5xx for `context` or `session-start`;
+- `capture`: the same for recognition's own server calls;
+- `feature`: the instinct endpoints answered recognition with 404 or 405; no prompt is classified
+  meanwhile;
+- `child`: a model call timed out or `claude` was not found; meanwhile each eligible prompt counts
+  as a failure.
 
 **The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403,
 408, 429, or a failed judge call) waits in `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`:
@@ -502,8 +550,8 @@ entries per run) and by `flush`.
 `scripts/claude-hooks/eval_instincts.py` (Python 3.9+, standard library) measures the pipeline
 with the invented, hand-written sets in `scripts/claude-hooks/eval_sets.json`.
 
-**`python3 scripts/claude-hooks/eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N]`** runs the client's own
-classifier, formulation and judge calls and checks through your `claude` CLI, four calls at a time.
+**`python3 scripts/claude-hooks/eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N]`**
+runs the client's own classifier, formulation and judge calls and checks through your `claude` CLI, four calls at a time.
 It never contacts a server and keeps its state in a temporary directory. The full run makes a few
 hundred small calls and takes some minutes; it prints the number of calls, the wall time and the
 summed cost the CLI reports. `--limit N` runs the first N items of each set as a quick check
@@ -549,13 +597,15 @@ The **`instance`** command checks the injection of a running server. The admin t
 the environment variable `HIVEMEM_ADMIN_TOKEN` (set it for this one command, as above), never from
 the command line, where other local users could read it in the process list; without it the
 command stops before any request. The server is `--url`, or `HIVEMEM_URL` when `--url` is absent.
-It posts ten test rules about imaginary things (so that no
-rule you state can be taken for one of them) under the project key `eval0000000000000` (17
-characters, so it never equals a real project key) and the label `instinct-eval`, sends ten fitting and ten unrelated prompts to `/hooks/context`, each in a fresh
-session, and counts in how many answers the expected rule appears in the `<hivemem_instincts>`
-block. It passes with at least 7 of 10 fitting and at most 1 of 10 unrelated. It needs an **admin
-token** because it retires its test rules afterwards through `instinct_update`, whatever happened;
-with any other token it refuses to start. It never prints the token. Keep in mind:
+
+It posts ten test rules about imaginary things (so that no rule you state can be taken for one of
+them) under the project key `eval0000000000000` (17 characters, so it never equals a real project
+key) and the label `instinct-eval`, sends ten fitting and ten unrelated prompts to `/hooks/context`,
+each in a fresh session, and counts in how many answers the expected rule appears in the
+`<hivemem_instincts>` block. It passes with at least 7 of 10 fitting and at most 1 of 10 unrelated.
+It needs an **admin token** because it retires its test rules afterwards through `instinct_update`,
+whatever happened; with any other token it refuses to start. It never prints the token. Keep in
+mind:
 
 - **Use a test instance, or a day on which you state no rules.** A first run creates ten rules, and a
   server accepts ten new rules per day by default. For the rest of that day every new rule you state
