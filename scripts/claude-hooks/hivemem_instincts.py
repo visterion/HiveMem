@@ -1347,9 +1347,9 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
 # "report", `hier` not of "Hierarchie". One word too many only keeps a phrase that could have gone.
 PROJECT_WORDS = r"proje[ck]t|codebas|code[ -]bas(?:e|is)\b|repo(?!r)|workspace|\bhier(?!arch)|\bheres?\b"
 
-# "in this app", "in diesem Modul", "für das aktuelle Tool": a place too, for the scope alone. "in
-# this case" counts as well, which only leaves the scope to the model.
-PLACE_PHRASE = (r"\b(?:in|for|im|für)\s+(?:(?:the|der|die|das|dem|den)\s+)?"
+# "in this app", "in diesem Modul", "für das aktuelle Tool": a place too. "in this case" counts as
+# well, which only leaves the rule and its scope as the model wrote them.
+PLACE_PHRASE = (r"\b(?:in|for|on|within|inside|im|für|auf|bei)\s+(?:(?:the|der|die|das|dem|den)\s+)?"
                 r"(?:this|these|current|dies(?:e[rmsn]?)?|aktuelle[rmsn]?)\s+\w")
 
 # What the formulation adds. Only "this" and "the current": "in the repository" can be the user's "in git".
@@ -1371,13 +1371,6 @@ PHRASE_JOINED = (r"\s+(?:and|or)\s+(?:its|their|the|this|that|these|those|others
                  r"|elsewhere|everywhere|related|similar)\b")
 # At the start of a sentence: "In this project, use …" or "In this project always use …".
 PHRASE_LEADS = r"\s*[,:]\s*(?=\S)|\s+(?=(?:always|never|do|don['’]t|use|avoid)\b)"
-
-
-def names_project(typed_prompt):
-    """Whether the typed text, pasted blocks aside, has a word for a project or a place."""
-    import re
-
-    return re.search(PROJECT_WORDS, _replace_pasted(typed_prompt, " "), re.IGNORECASE) is not None
 
 
 def _cut_phrase(before, after):
@@ -1422,22 +1415,24 @@ def _without_project_phrase(text):
             text, pos = cut[0] + cut[1], len(cut[0])
 
 
-def names_place(typed_prompt, label):
-    """names_project, or the typed text names another place: PLACE_PHRASE or the project's own label."""
+def names_place(typed_prompt, label=None):
+    """Whether the typed text, pasted blocks aside, names a project or another place: one of
+    PROJECT_WORDS, a PLACE_PHRASE or label, the name of the project it was typed in."""
     import re
 
     text = _replace_pasted(typed_prompt, " ")
-    return (names_project(typed_prompt) or re.search(PLACE_PHRASE, text, re.IGNORECASE) is not None
+    return (re.search(PROJECT_WORDS, text, re.IGNORECASE) is not None
+            or re.search(PLACE_PHRASE, text, re.IGNORECASE) is not None
             or bool(label) and re.search(r"(?<!\w)%s(?!\w)" % re.escape(label), text, re.IGNORECASE) is not None)
 
 
-def rule_for_judge(rule, project_named):
+def rule_for_judge(rule, place_named):
     """The rule as the judge is to see it: without "in this project" and the like in trigger and action
-    when the user is known to have named no project (project_named False). The formulation often
+    when the user is known to have named no place (place_named False). The formulation often
     adds the phrase, and the judge then takes a reversal for an exception, so that the old rule
     stays on. What is stored, embedded and shown keeps the full wording: the place can belong to the
     verb ("keep the notes in this project"), and a bad cut then costs one verdict at most."""
-    if project_named is not False:
+    if place_named is not False:
         return rule
     return dict(rule, trigger=_without_project_phrase(rule["trigger"]), action=_without_project_phrase(rule["action"]))
 
@@ -1567,9 +1562,9 @@ def _server_outcome(ctx, status, health):
     return DROPPED
 
 
-def _judged(ctx, rule, project_named, project, health, tally):
+def _judged(ctx, rule, place_named, project, health, tally):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates.
-    project_named: whether the user's text names a project, None when unknown (see rule_for_judge).
+    place_named: what names_place says of the user's text, None when unknown (see rule_for_judge).
     ctx.judged_scope is the scope of the rule the judge named, as nearby gave it."""
     ctx.judged_scope = None
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
@@ -1584,7 +1579,7 @@ def _judged(ctx, rule, project_named, project, health, tally):
         return None, "new", None
     if Breaker(ctx.dir, CHILD_BREAKER).open():
         return KEEP, None, None
-    message = judge_input(items, rule_for_judge(rule, project_named), ctx.secrets)
+    message = judge_input(items, rule_for_judge(rule, place_named), ctx.secrets)
     answer = _ask(JUDGE_SYSTEM, JUDGE_SCHEMA, message, ctx, tally)
     if answer is None:
         if tally is None:  # a drained entry, not a prompt: its failure counts on its own
@@ -1633,7 +1628,7 @@ def deliver(ctx, entry, tally=None):
     if rule is None:
         body.update(kind="doubt", doubted_id=entry.get("doubted_id"))
     else:
-        outcome, relation, instinct_id = _judged(ctx, rule, entry.get("project_named"), entry.get("project_key"), health,
+        outcome, relation, instinct_id = _judged(ctx, rule, entry.get("place_named"), entry.get("project_key"), health,
                                                  tally)
         if outcome is not None:
             return outcome
@@ -1893,7 +1888,7 @@ def _store(ctx, found, marker, health, tally):
     entry = dict(found, marker=marker, session_id=ctx.session_id, machine=socket.gethostname(),
                  project_key=key, project_label=label, observed_at=_now_iso(),
                  # For deliver, never sent.
-                 project_named=names_project(ctx.input["prompt"]), place_named=names_place(ctx.input["prompt"], label))
+                 place_named=names_place(ctx.input["prompt"], label))
     if deliver(ctx, entry, tally) == KEEP:
         try:
             Outbox(outbox_dir(ctx.env), drop=health.bump).put(entry)
@@ -2183,13 +2178,13 @@ def _stop_on_status(status, endpoint):
         raise _ImportStop("the server has no instinct endpoints (%s answered %d)" % (endpoint, status))
 
 
-def _import_send(ctx, observation, project_named):
-    """nearby, the judge and observe for one observation (project_named as for _judged): the observe answer, or
+def _import_send(ctx, observation, place_named):
+    """nearby, the judge and observe for one observation (place_named as for _judged): the observe answer, or
     {"accepted": False, "contradicts": <id>} without an observe call when the judge calls the rule
     the opposite of a stored one. Raises _ImportStop when the server or the model is not available."""
     rule = {k: observation[k] for k in ("trigger", "action")}
     ctx.nearby_status = None
-    outcome, relation, instinct_id = _judged(ctx, rule, project_named, observation.get("project_key"), _Uncounted(),
+    outcome, relation, instinct_id = _judged(ctx, rule, place_named, observation.get("project_key"), _Uncounted(),
                                              {"ok": False, "error": None})
     _stop_on_status(ctx.nearby_status, "nearby")
     if outcome == KEEP:
@@ -2302,7 +2297,7 @@ def cmd_import_memories(argv, env, stdout, stderr):
             if options["dry_run"]:
                 say(json.dumps({"file": name, "observe": observation}))
                 continue
-            answer = _import_send(ctx, observation, names_project(body))
+            answer = _import_send(ctx, observation, names_place(body, observation.get("project_label")))
             if answer.get("accepted") is True:
                 counts["imported"] += 1
                 kind = "new instinct" if answer.get("created") else "support"

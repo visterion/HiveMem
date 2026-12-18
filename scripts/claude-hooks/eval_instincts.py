@@ -202,7 +202,7 @@ class ModelEval:
         answer = self.call(hi.FORMULATE_SYSTEM, hi.FORMULATE_SCHEMA, hi.formulation_input(prompt))
         if answer is None:
             return FAILED
-        answer = hi.rule_for_judge(answer, hi.names_project(prompt))
+        answer = hi.rule_for_judge(answer, hi.names_place(prompt, None))
         rule = {"trigger": answer["trigger"].strip(), "action": answer["action"].strip()}
         return rule if rule["trigger"] and rule["action"] else NO_RULE
 

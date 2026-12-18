@@ -83,9 +83,11 @@ Then up to three small model calls run through `claude -p` (default model `haiku
    rest), or **new**. The client treats an exception exactly like a new rule and sends it as `new`;
    the separate answer only keeps the judge from calling it the opposite. With no candidates nothing
    is judged. A phrase such as "in this project" that only the model added makes a reversal look like
-   an exception. So when your text has no word for a project or a place (project, repo, codebase,
-   workspace, "here", "hier" and their inflections), the judge gets the new rule's trigger and action
-   without such a phrase, unless the sentence would break. The lookup and the stored rule keep it.
+   an exception. So when your text names no place, the judge gets the new rule's trigger and action
+   without such a phrase, unless the sentence would break. The lookup and the stored rule keep it. A
+   *place* is a word for a project (project, repo, codebase, workspace, "here", "hier" and their
+   inflections), the name of the current project, or a phrase such as "in this app", "on this server"
+   or "in diesem Modul".
 
 The client checks every answer before it sends anything: the quote must occur in what you typed
 (not in a pasted block) and have at least 2 words and 8 characters, the texts must fit their
@@ -134,13 +136,13 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   calls the new rule the opposite of the same stored rule, the old rule is **replaced**
   (superseded) by the new one at once. When the old rule is global and you named no place, the new
   one is stored as global too, whatever scope the model chose, so that no project is left with
-  neither. A place is a word for a project as above, the name of the current project, or a phrase such
-  as "in this app" or "in diesem Modul"; then the model's scope stands. When the two do not name the
-  same rule, the doubted rule gets a doubt, and a rule the judge calls the opposite gets a doubt that
-  links it to the new rule; of two linked opposites only the one stated more recently is injected (an
-  import is no statement: a rule known only from imports gives way to its stated opposite). If the
-  judge calls a reversal new or an exception, the old rule is not replaced: it gets one doubt and
-  stays beside the new rule until further doubts switch it off or you retire it.
+  neither. When you named one ([as the judge step counts it](#from-a-typed-prompt-to-a-stored-rule)),
+  the model's scope stands. When the two do not name the same rule, the doubted rule gets a doubt,
+  and a rule the judge calls the opposite gets a doubt that links it to the new rule; of two linked
+  opposites only the one stated more recently is injected (an import is no statement: a rule known
+  only from imports gives way to its stated opposite). If the judge calls a reversal new or an
+  exception, the old rule is not replaced: it gets one doubt and stays beside the new rule until
+  further doubts switch it off or you retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
   before deleting anything"), the judge is to call the new rule an exception. The general rule then
   **stays**, and the exception is stored as a rule of its own. The general rule gets one doubt only
@@ -384,7 +386,7 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
 - `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/` (`HIVEMEM_INSTINCT_OUTBOX_DIR` overrides
   it): `outbox.jsonl` with the observations that could not be sent yet, each with the rule, your
   quote, the session id, the time, the machine name, the project key and label and whether your text
-  named a project or another place. An entry expires after 14 days and is removed from the file by the
+  named a place. An entry expires after 14 days and is removed from the file by the
   next hook that runs after that (with `HIVEMEM_URL` and the token set), whichever it is and whether
   or not the server answers; without any hook run the file stays as it is. Also there: `imported.json`
   with the path, size and time of each imported memory file.
@@ -611,7 +613,8 @@ up on the server, and no client can see the others' attempts. To drop the pause 
   use the marker.
 - A short paste that Claude Code passes on without marking it as pasted counts as typed text.
 - A replacement meant for one project needs words that say so ("in this project", "here", "in this
-  app", the project's name); otherwise it can replace a global rule everywhere.
+  app", the project's name). Without them the judge does not see that the model limited it, and it can
+  replace a global rule everywhere.
 - A stored rule can say "in this project" although you did not and although it is global. Reword it
   with `instinct_update`.
 - A quote needs at least 2 words and 8 characters, so a very short rule is dropped unless you use

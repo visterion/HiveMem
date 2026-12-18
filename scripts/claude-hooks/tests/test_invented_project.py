@@ -18,39 +18,39 @@ INVENTED = {"trigger": "When merging a branch in this project", "action": "In th
             "why": "The history of this project matters.", "scope": "project", "quote": QUOTE}
 
 
-class NamesProjectTest(unittest.TestCase):
+class ProjectWordsTest(unittest.TestCase):
     def test_words_for_a_project_or_a_place(self):
         for text in ("im Projekt bitte immer so", "in allen Projekten", "das Testprojekt", "for this project only",
                      "both projects", "in the repo", "unsere Repos", "every repository", "the monorepo",
                      "our codebase", "the code base", "die Codebasis", "hier nie wieder", "hierfür bitte tabs",
                      "don't do that here", "here's the thing", "in my workspace"):
             with self.subTest(text=text):
-                self.assertTrue(hi.names_project(text))
+                self.assertTrue(hi.names_place(text))
 
     def test_words_that_only_look_like_one(self):
         for text in ("write the report first", "reports as csv", "where is it", "there is no need", "adhere to it",
                      "die Hierarchie flach halten", "keep the hierarchy flat", "nur die tests vom modul", "", PROMPT):
             with self.subTest(text=text):
-                self.assertFalse(hi.names_project(text))
+                self.assertFalse(hi.names_place(text))
 
     def test_a_pasted_block_names_nothing(self):
         paste = '<pasted_content id="a1">\nour project, here\n</pasted_content id="a1">'
-        self.assertFalse(hi.names_project("keep every commit\n" + paste))
+        self.assertFalse(hi.names_place("keep every commit\n" + paste))
 
 
 class NamesPlaceTest(unittest.TestCase):
-    """Wider than names_project: for the scope of a replacement only."""
-
     def test_places(self):
         for text in ("in this app use tabs", "for this tool only", "in these scripts", "in the current service",
                      "in diesem Modul bitte tabs", "für dieses Tool", "im aktuellen Paket", "in der aktuellen App",
-                     "in demo-shop never squash", "bei Demo-Shop nie squashen", "in this repo", "hier nicht"):
+                     "in demo-shop never squash", "bei Demo-Shop nie squashen", "in this repo", "hier nicht",
+                     "auf diesem Server nie", "bei diesem Dienst nie", "on this server", "within this service",
+                     "inside this package"):
             with self.subTest(text=text):
                 self.assertTrue(hi.names_place(text, "demo-shop"))
 
     def test_no_place(self):
         for text in (PROMPT, "nur die tests vom modul das du geändert hast", "use this instead", "dieses squashen lassen",
-                     "the demo-shops are fine", "stop this"):
+                     "the demo-shops are fine", "stop this", "hör auf jedes mal zu squashen", "bei bugfixes immer"):
             with self.subTest(text=text):
                 self.assertFalse(hi.names_place(text, "demo-shop"))
         for label in (None, ""):
@@ -104,9 +104,9 @@ class PhraseTest(unittest.TestCase):
             "Never store logs in the repository.", "Use commas in project files.",
             "When editing files related to this project")})
 
-    def test_only_a_text_known_to_name_no_project_is_cut(self):
-        for project_named in (True, None):
-            self.assertEqual(hi.rule_for_judge(INVENTED, project_named), INVENTED)
+    def test_only_a_text_known_to_name_no_place_is_cut(self):
+        for place_named in (True, None):
+            self.assertEqual(hi.rule_for_judge(INVENTED, place_named), INVENTED)
 
     def test_a_text_over_the_length_limit_costs_nothing(self):
         text = "x, in this project, " * 40000
@@ -177,14 +177,28 @@ class ReplacementScopeTest(CaptureCase):
     def test_a_replacement_for_a_place_the_user_named_keeps_its_scope(self):
         for prompt in ("stop squashing in this app, keep every single commit",
                        "in diesem Modul nicht mehr squashen, keep every single commit",
+                       "auf diesem Server nicht mehr squashen, keep every single commit",
                        "never squash in Demo-Shop again, keep every single commit"):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.observe(prompt), "project")
+                self.assertIn("<new_rule>\nWhen merging a branch in this project -> ", self.judge_messages[0])
+
+    def test_the_judge_sees_a_place_the_user_named(self):
+        """Cut, the rule would read as the opposite of the global one, which would then be gone everywhere."""
+        for place in ("in this app", "in demo-shop"):
+            with self.subTest(place=place):
+                scope = self.observe(place + " stop asking me before a deploy, just run it", quote="just run it",
+                                     trigger="When deploying in this project", action="Run the deploy without asking.")
+                self.assertEqual(scope, "project")
+                self.assertIn("<new_rule>\nWhen deploying in this project -> Run the deploy without asking.\n",
+                              self.judge_messages[0])
 
     def test_a_workspace_that_only_the_model_named(self):
         trigger = "When creating or editing any CSV file in this workspace"
-        self.assertEqual(self.observe(trigger=trigger), "global")
-        self.assertIn("<new_rule>\nWhen creating or editing any CSV file -> Keep every commit.\n", self.judge_messages[0])
+        scope = self.observe("keine semikolons mehr in csv dateien, wieder kommas", quote="wieder kommas",
+                             trigger=trigger, action="Use commas.")
+        self.assertEqual(scope, "global")
+        self.assertIn("<new_rule>\nWhen creating or editing any CSV file -> Use commas.\n", self.judge_messages[0])
         self.assertEqual(self.observed()[0]["trigger"], trigger)
 
     def test_everything_else_keeps_the_scope_the_model_chose(self):
@@ -206,13 +220,13 @@ class ReplacementScopeTest(CaptureCase):
         body = self.observed()[0]
         self.assertEqual((body["scope"], body["doubted_id"], body["trigger"]),
                          ("global", self.old["id"], INVENTED["trigger"]))
-        self.assertFalse({"project_named", "place_named"} & set(body))
+        self.assertNotIn("place_named", body)
 
     def test_an_entry_queued_by_an_older_version_keeps_its_scope(self):
         self.observe(env=self.env(HIVEMEM_URL="http://127.0.0.1:9"))
         outbox = hi.Outbox(self.outbox_dir)
         entry = outbox.entries()[0]
-        del entry["project_named"], entry["place_named"]
+        del entry["place_named"]
         with open(outbox.path, "w") as f:
             f.write(json.dumps(entry) + "\n")
         with mock.patch.object(hi, "run_child", FakeChild(judge={"relation": "opposite", "id": "R01"})) as child:
@@ -231,15 +245,19 @@ class ImportTest(ImportCase):
         sent = self.observed()[0]
         self.assertEqual((sent["trigger"], sent["action"], sent["scope"]),
                          (INVENTED["trigger"], INVENTED["action"], "project"))
-        self.assertFalse({"project_named", "place_named"} & set(sent))
+        self.assertNotIn("place_named", sent)
         return child.messages(hi.JUDGE_SYSTEM)[0]
 
     def test_a_file_that_names_no_project(self):
         self.assertIn("\nWhen merging a branch -> Keep every commit.\n",
                       self.judged("Do not squash.\n\nAlways keep every single commit."))
 
-    def test_a_file_that_names_one(self):
-        self.assertIn(INVENTED["trigger"], self.judged("Do not squash in this repo.\n\nAlways keep every single commit."))
+    def test_a_file_that_names_a_place(self):
+        for place in ("in this repo", "in this app", "in demo"):  # demo: the label of the file's project
+            with self.subTest(place=place):
+                self.instance.requests.clear()
+                self.assertIn(INVENTED["trigger"],
+                              self.judged("Do not squash %s.\n\nAlways keep every single commit." % place))
 
 
 if __name__ == "__main__":
