@@ -2,7 +2,7 @@
 """Measures the instinct pipeline: the model part on hand-written sets, and the injection of a server.
 
     python3 eval_instincts.py model [--limit N]
-    python3 eval_instincts.py instance --url https://hivemem.example.com --token <admin token>
+    HIVEMEM_ADMIN_TOKEN=... python3 eval_instincts.py instance [--url https://hivemem.example.com]
 
 `model` runs the client's own model calls (classifier, formulation, judge) and checks, taken from
 hivemem_instincts.py next to this file, on the sets in eval_sets.json through the `claude` CLI.
@@ -12,7 +12,9 @@ its threshold; the exit code is 1 when one is missed, 2 when more than five mode
 `instance` posts ten test rules to a running server under a project key no real repository can
 have, checks which of them `/hooks/context` injects for ten fitting and ten unrelated prompts, and
 retires them again whatever happened. It needs an admin token (the retirement goes through the
-`instinct_update` MCP tool).
+`instinct_update` MCP tool), read from the environment variable HIVEMEM_ADMIN_TOKEN, never from the
+command line (where other local users could read it in the process list). The server comes from
+--url, or from HIVEMEM_URL when --url is absent.
 
 Python 3.9 or newer, standard library only.
 """
@@ -617,9 +619,9 @@ def _parser():
     sub = parser.add_subparsers(dest="command", required=True)
     model = sub.add_parser("model", help="classifier, formulation and judge on the sets (claude CLI, no server)")
     model.add_argument("--limit", type=int, help="only the first N items of each set; no threshold applied")
-    instance = sub.add_parser("instance", help="injection on a running server (admin token)")
-    instance.add_argument("--url", required=True, help="the server, e.g. https://hivemem.example.com")
-    instance.add_argument("--token", required=True, help="an admin token (needed for the clean-up)")
+    instance = sub.add_parser("instance", help="injection on a running server; the admin token is read from "
+                                              "HIVEMEM_ADMIN_TOKEN")
+    instance.add_argument("--url", help="the server, e.g. https://hivemem.example.com (default: HIVEMEM_URL)")
     return parser
 
 
@@ -631,7 +633,16 @@ def main(argv, stdout, stderr, env, runner=None, sets=None):
     sets = sets if sets is not None else load_sets()
     if args.command == "model":
         return cmd_model(args, stdout, env, runner, sets)
-    return InstanceEval(args.url, args.token, sets, stdout, stderr).run()
+    token = env.get("HIVEMEM_ADMIN_TOKEN")
+    url = args.url or env.get("HIVEMEM_URL")
+    if not token:
+        stderr.write("set HIVEMEM_ADMIN_TOKEN to an admin token for this command (it is never taken from the "
+                     "command line)\n")
+        return 2
+    if not url:
+        stderr.write("give --url or set HIVEMEM_URL\n")
+        return 2
+    return InstanceEval(url, token, sets, stdout, stderr).run()
 
 
 if __name__ == "__main__":

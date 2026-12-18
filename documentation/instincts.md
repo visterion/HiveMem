@@ -519,14 +519,21 @@ A pair or a doubt that is recognised means the same rule is merged instead of st
 rejected rule is scaled down or replaced; an unrelated prompt taken for a doubt would lower a good
 rule.
 
-**`python3 scripts/claude-hooks/eval_instincts.py instance --url https://hivemem.example.com --token your-admin-token-here`**
-checks the injection of a running server: it posts ten test rules under the project key
+```bash
+HIVEMEM_ADMIN_TOKEN=... python3 scripts/claude-hooks/eval_instincts.py instance --url https://hivemem.example.com
+```
+
+The **`instance`** command checks the injection of a running server. The admin token is read from
+the environment variable `HIVEMEM_ADMIN_TOKEN` (set it for this one command, as above), never from
+the command line, where other local users could read it in the process list; without it the
+command stops before any request. The server is `--url`, or `HIVEMEM_URL` when `--url` is absent.
+It it posts ten test rules under the project key
 `eval0000000000000` (17 characters, so it never equals a real project key) and the label
 `instinct-eval`, sends ten fitting and ten unrelated prompts to `/hooks/context`, each in a fresh
 session, and counts in how many answers the expected rule appears in the `<hivemem_instincts>`
 block. It passes with at least 7 of 10 fitting and at most 1 of 10 unrelated. It needs an **admin
-token**, because it retires its test rules afterwards through `instinct_update`, whatever happened;
-with any other token it refuses to start. Keep in mind:
+token** because it retires its test rules afterwards through `instinct_update`, whatever happened;
+with any other token it refuses to start. It never prints the token. Keep in mind:
 
 - The retired test rules stay in the table as retired rows; a later run finds them by their text
   and brings them back with the marker, so they do not count as new again.

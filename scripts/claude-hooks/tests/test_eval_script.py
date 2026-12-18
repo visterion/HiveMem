@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 from support import TOKEN, HookTestCase, hi
 from test_capture import FakeChild
@@ -296,11 +297,32 @@ class InstanceEvalTest(HookTestCase):
                                                                   "created": True})
         self.instance.routes["/hooks/context"] = (200, block())
 
-    def run_instance(self, sets=None):
+    def run_instance(self, sets=None, argv=None, env=None):
         stdout, stderr = io.StringIO(), io.StringIO()
-        code = ev.main(["instance", "--url", self.instance.url + "/", "--token", "admin-token"], stdout, stderr, {},
-                       sets=sets or instance_sets())
+        argv = argv if argv is not None else ["instance", "--url", self.instance.url + "/"]
+        env = env if env is not None else {"HIVEMEM_ADMIN_TOKEN": "admin-token"}
+        code = ev.main(argv, stdout, stderr, env, sets=sets or instance_sets())
         return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_without_a_token_in_the_environment_it_stops_before_any_request(self):
+        code, out, err = self.run_instance(env={"HIVEMEM_URL": self.instance.url})
+        self.assertEqual(2, code)
+        self.assertEqual([], self.paths())
+        self.assertIn("HIVEMEM_ADMIN_TOKEN", err)
+
+    def test_the_token_is_not_a_command_line_argument(self):
+        stderr = io.StringIO()
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", stderr):
+            ev.main(["instance", "--url", self.instance.url, "--token", "admin-token"], io.StringIO(), stderr,
+                    {"HIVEMEM_ADMIN_TOKEN": "admin-token"}, sets=instance_sets())
+        self.assertEqual([], self.paths())
+
+    def test_the_url_comes_from_the_environment_without_url_and_the_token_is_never_printed(self):
+        code, out, err = self.run_instance(argv=["instance"], env={"HIVEMEM_URL": self.instance.url,
+                                                                    "HIVEMEM_ADMIN_TOKEN": "admin-token"})
+        self.assertIn("/hooks/instincts/observe", self.paths())
+        self.assertNotIn("admin-token", out + err)
+        self.assertEqual("Bearer admin-token", self.instance.requests[0]["headers"]["Authorization"])
 
     def paths(self):
         return [r["path"] for r in self.instance.requests]
