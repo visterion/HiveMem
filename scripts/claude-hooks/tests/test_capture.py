@@ -60,8 +60,8 @@ class FakeChild:
         self.answers = {hi.CLASSIFY_SYSTEM: classify, hi.JUDGE_SYSTEM: judge, hi.FORMULATE_SYSTEM: formulate}
         self.calls = []
 
-    def __call__(self, system, schema, message, env):
-        self.calls.append({"system": system, "schema": schema, "message": message, "env": env})
+    def __call__(self, system, schema, message, env, **options):
+        self.calls.append({"system": system, "schema": schema, "message": message, "env": env, "options": options})
         answer = self.answers.get(system)
         return answer(message) if callable(answer) else answer
 

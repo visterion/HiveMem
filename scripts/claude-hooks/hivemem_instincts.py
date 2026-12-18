@@ -939,14 +939,15 @@ def judge_input(items, rule, secrets=()):
             % (_labelled(items, secrets), _clean(rule["trigger"], secrets), _clean(rule["action"], secrets)))
 
 
-def run_child(system, schema, message, env):
+def run_child(system, schema, message, env, trip_breaker=True):
     """One structured-output call of `claude -p`; its structured_output, or None on any failure.
 
     The child gets the hook's environment without the tokens plus HIVEMEM_INSTINCT_CHILD=1 (so that
     its own hooks, if any ran, would return at once), runs in the state directory (no project
     memory is loaded there) in a session of its own, for at most CHILD_TIMEOUT. The message goes
     through standard input: the command line, which other local users can read in the process
-    list, carries only the flags, the system prompt and the schema.
+    list, carries only the flags, the system prompt and the schema. trip_breaker False (the
+    import, run by hand) leaves capture's child breaker alone.
     """
     import signal
     import subprocess
@@ -964,7 +965,8 @@ def run_child(system, schema, message, env):
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         _child["error"] = "child_missing"
-        Breaker(directory, CHILD_BREAKER).trip()
+        if trip_breaker:
+            Breaker(directory, CHILD_BREAKER).trip()
         return None
     try:
         error, out = _exchange_with_child(proc, message.encode("utf-8", "replace"))
@@ -983,7 +985,7 @@ def run_child(system, schema, message, env):
         except subprocess.TimeoutExpired:
             pass
         _child["error"] = error
-        if error == "child_timeout":
+        if error == "child_timeout" and trip_breaker:
             Breaker(directory, CHILD_BREAKER).trip()
         return None
     if proc.returncode != 0:
@@ -1266,6 +1268,7 @@ def _judged(ctx, rule, project, health, tally):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates."""
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
                            ctx.env, ctx.capture_breaker)
+    ctx.nearby_status = status
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome, None, None
@@ -1357,6 +1360,7 @@ class Context:
         self.breaker = Breaker(self.dir)
         self.capture_breaker = Breaker(self.dir, CAPTURE_BREAKER)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
+        self.nearby_status = None
 
 
 def _answer_object(answer):
@@ -1456,7 +1460,10 @@ def _ask(system, schema, message, ctx, tally):
     """One child call whose answer has the schema's shape, or None. The outcome goes into tally
     ({"ok": any call succeeded, "error": class of the last failure}) when one is given."""
     _child["error"] = None
-    answer = run_child(system, schema, message, ctx.env)
+    if getattr(ctx, "trip_child_breaker", True):
+        answer = run_child(system, schema, message, ctx.env)
+    else:
+        answer = run_child(system, schema, message, ctx.env, trip_breaker=False)
     if not _conforms(answer, schema):
         if answer is not None:
             _child["error"] = "no_output"
@@ -1624,9 +1631,10 @@ def memory_files(root):
 def parse_front_matter(text):
     """(metadata, body) of a Markdown file with front matter, or None without a terminated block.
 
-    Parsed by hand: `key: value` lines between the first two `---` lines; the lines indented
-    under `metadata:` form one nested level. Values lose surrounding quotes. Line ends are
-    expected as \\n (the caller normalises \\r\\n)."""
+    Parsed by hand: `key: value` lines between the first two `---` lines; the lines under
+    `metadata:` at the indentation of its first line form one nested level. Deeper lines, and a
+    key at that level without a value (a nested map), are ignored. Values lose surrounding
+    quotes. Line ends are expected as \\n (the caller normalises \\r\\n)."""
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
         return None
@@ -1634,21 +1642,26 @@ def parse_front_matter(text):
         end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
     except StopIteration:
         return None
-    meta, current = {}, None
+    meta, current, level = {}, None, None
     for line in lines[1:end]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        indented = line[:1] in (" ", "\t")
+        indent = len(line) - len(line.lstrip(" \t"))
         key, sep, value = line.strip().partition(":")
         if not sep:
             continue
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
             value = value[1:-1]
-        if indented:
-            if current is not None:
+        if indent:
+            if current is None:
+                continue
+            if level is None:
+                level = indent  # the first line under metadata: sets the level that counts
+            if indent == level and value:
                 current[key] = value
             continue
+        level = None
         if key == "metadata" and not value:
             current = meta["metadata"] = {}
         else:
@@ -1662,50 +1675,64 @@ def is_feedback(meta):
     return meta.get("type") == "feedback" or (isinstance(nested, dict) and nested.get("type") == "feedback")
 
 
-def resolve_project_dir(encoded, fs_root=None, max_checks=IMPORT_MAX_CHECKS):
-    """The directory whose path Claude Code encoded as `encoded` (every character that is not a
-    letter or digit written as `-`), or None.
+def _encode_name(name):
+    """A path component as Claude Code writes it in a project directory name: every character
+    that is not an ASCII letter or digit becomes `-`."""
+    return "".join(c if c.isascii() and c.isalnum() else "-" for c in name)
 
-    Walks the real filesystem below fs_root: at each `-` a path separator is tried first when the
-    component so far names an existing directory, then a literal `-`, `_` or `.` continuing the
-    component. The first complete match that is an existing directory wins. At most max_checks
-    filesystem checks; then it gives up."""
+
+def resolve_project_dir(encoded, fs_root=None, max_entries=IMPORT_MAX_CHECKS):
+    """The directory whose path Claude Code encoded as `encoded`, or None.
+
+    Lists each directory from fs_root down and follows the entries whose encoded name matches the
+    next part of `encoded` (followed by `-` or the end), in sorted order, depth first; the first
+    complete match that is a directory wins. `.` and `..` are never followed, entries that are not
+    directories are skipped, and a symbolic link is followed only when its real path stays under
+    fs_root. At most max_entries listed entries in all; then it gives up."""
     root = IMPORT_FS_ROOT if fs_root is None else fs_root
     if not encoded or encoded[0] != "-":
         return None
-    checks = [0]
+    real_root = os.path.realpath(root)
+    budget = [max_entries]
 
-    def isdir(path):
-        if checks[0] >= max_checks:
-            raise _ImportStop()
-        checks[0] += 1
-        return os.path.isdir(path)
+    def usable(path):
+        if not os.path.isdir(path):
+            return False
+        if os.path.islink(path):
+            real = os.path.realpath(path)
+            return os.path.commonpath([real_root, real]) == real_root
+        return True
 
-    # An explicit stack instead of recursion: a long name must not reach the recursion limit.
-    stack = [(1, root, "")]
-    try:
-        while stack:
-            i, base, component = stack.pop()
-            if i == len(encoded):
-                if component and isdir(os.path.join(base, component)):
-                    return os.path.join(base, component)
+    # An explicit stack instead of recursion (a long name must not reach the recursion limit).
+    # Items: (path, rest); rest "" means path is a complete match. Depth first in sorted order.
+    stack = [(root, encoded[1:])]
+    while stack:
+        directory, rest = stack.pop()
+        if not usable(directory):
+            continue
+        if not rest:
+            return directory
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        budget[0] -= len(names)
+        if budget[0] < 0:
+            return None
+        found = []
+        for name in names:
+            coded = _encode_name(name)
+            if name in (".", "..") or not (rest == coded or rest.startswith(coded + "-")):
                 continue
-            char = encoded[i]
-            if char != "-":
-                stack.append((i + 1, base, component + char))
-                continue
-            # Pushed in reverse order of preference: the separator is tried first.
-            for literal in (".", "_", "-"):
-                stack.append((i + 1, base, component + literal))
-            if component and isdir(os.path.join(base, component)):
-                stack.append((i + 1, os.path.join(base, component), ""))
-    except _ImportStop:
-        return None
+            found.append((os.path.join(directory, name), rest[len(coded) + 1:]))
+        # Pushed in reverse so that the first entry in sorted order is tried first.
+        stack.extend(reversed(found))
     return None
 
 
 class ImportRecord:
-    """imported.json in the state directory: path -> size and mtime of every file accepted."""
+    """imported.json in the durable directory of the outbox: path -> size and mtime of every file
+    the server accepted."""
 
     def __init__(self, directory):
         self.dir = directory
@@ -1762,15 +1789,19 @@ def _read_memory_file(root, path):
     return info, parsed[0], parsed[1].strip()
 
 
-def _feedback_count(root, files):
-    """How many of files are usable feedback files."""
+def _feedback_count(root, files, record=None):
+    """How many of files are usable feedback files still to import (not in record unchanged)."""
     count = 0
     for _, path in files:
         try:
             info, meta, _ = _read_memory_file(root, path)
+            if info is None or not is_feedback(meta):
+                continue
+            if record is not None and record.unchanged(os.path.abspath(path), info):
+                continue
         except Exception:
             continue
-        count += info is not None and is_feedback(meta)
+        count += 1
     return count
 
 
@@ -1787,12 +1818,18 @@ def import_observation(ctx, project, path, body, info):
     must be found in the body and falls back to its start when it is too short. The rule always
     belongs to the project the memory file belongs to, whatever scope the model chose; a file
     whose project directory is not a repository on this machine is skipped. It is sent without
-    the marker, so that it never lifts a retirement the user made by hand. Raises _ImportStop
-    when the model call fails."""
+    the marker, so that it never lifts a retirement the user made by hand. The project is
+    resolved before the model call: the body of a file whose project is not on this machine is
+    never sent. Raises _ImportStop when the model call fails."""
     import socket
 
-    if contains_secret(body, ctx.secrets):
+    if (contains_secret(body, ctx.secrets) or contains_secret(os.path.basename(path), ctx.secrets)
+            or contains_secret(project, ctx.secrets)):
         return None, "secret"
+    directory = resolve_project_dir(project)
+    key, label = project_key(directory, ctx.dir) if directory else (None, None)
+    if not key:
+        return None, NOT_FOUND
     tally = {"ok": False, "error": None}
     rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(body, ctx.secrets), ctx, tally)
     if rule is None:
@@ -1802,10 +1839,6 @@ def import_observation(ctx, project, path, body, info):
                          ctx.secrets, short_quote_fallback=True)
     if found is None:
         return None, "rejected by the checks (%s)" % ", ".join(r[len("dropped_"):] for r in dropped)
-    directory = resolve_project_dir(project)
-    key, label = project_key(directory, ctx.dir) if directory else (None, None)
-    if not key:
-        return None, NOT_FOUND
     machine = socket.gethostname()
     observation = dict(found["rule"], scope="project", kind="support", marker=False, quote=found["quote"],
                        source="import",
@@ -1815,18 +1848,29 @@ def import_observation(ctx, project, path, body, info):
     return _without_none(observation), None
 
 
+def _stop_on_status(status, endpoint):
+    """Ends the import on an answer that every later file would get too."""
+    if status in (401, 403):
+        raise _ImportStop("token rejected (%d) by %s; use an admin token in HIVEMEM_ADMIN_TOKEN" % (status, endpoint))
+    if status in (404, 405):
+        raise _ImportStop("the server has no instinct endpoints (%s answered %d)" % (endpoint, status))
+
+
 def _import_send(ctx, observation):
     """nearby, the judge and observe for one observation: the observe answer. Raises _ImportStop
     when the server or the model is not available."""
     rule = {k: observation[k] for k in ("trigger", "action")}
+    ctx.nearby_status = None
     outcome, relation, instinct_id = _judged(ctx, rule, observation.get("project_key"), _Uncounted(),
                                              {"ok": False, "error": None})
+    _stop_on_status(ctx.nearby_status, "nearby")
     if outcome == KEEP:
         raise _ImportStop("the server or the model was not available (nearby or judge)")
     if outcome == DROPPED:
-        return {"accepted": False, "reason": "nearby refused"}
+        return {"accepted": False, "reason": "nearby refused (status %s)" % ctx.nearby_status}
     body = _without_none(dict(observation, relation=relation, instinct_id=instinct_id))
     status, data = request("/hooks/instincts/observe", body, ctx.env, None)
+    _stop_on_status(status, "observe")
     if status == 0 or status >= 500 or status in KEEP_STATUSES or status in (404, 405):
         raise _ImportStop("the server did not take the observation (status %d)" % status)
     if not 200 <= status < 300 or not isinstance(data, dict):
@@ -1881,10 +1925,12 @@ def cmd_import_memories(argv, env, stdout, stderr):
     # Both configured tokens stay secrets, taken from the unchanged environment.
     ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
     ctx.capture_breaker = ctx.breaker = _NoBreaker()
+    ctx.trip_child_breaker = False
     if Breaker(ctx.dir, CHILD_BREAKER).open():
         warn("the model failed recently (timeout or no claude on PATH); try again in a few minutes")
         return 1
-    record = ImportRecord(ctx.dir)
+    # Durable, next to the outbox: the runtime directory of the state files is gone after a reboot.
+    record = ImportRecord(outbox_dir(env))
     files = memory_files(root)
     counts = {"imported": 0, "already imported": 0, "not feedback": 0, "secret": 0, "skipped": 0}
 
@@ -1896,7 +1942,8 @@ def cmd_import_memories(argv, env, stdout, stderr):
             warn("skipped %s: %s" % (name, reason))
 
     for index, (project, path) in enumerate(files):
-        name = project + "/" + os.path.basename(path)
+        # As reported: a credential in a file or directory name is never printed.
+        name = scrub(project + "/" + os.path.basename(path), ctx.secrets)
         try:
             info, meta, body = _read_memory_file(root, path)
             if info is None:
@@ -1924,13 +1971,18 @@ def cmd_import_memories(argv, env, stdout, stderr):
                 continue
             answer = _import_send(ctx, observation)
             if answer.get("accepted") is True:
-                record.add(os.path.abspath(path), info)
                 counts["imported"] += 1
-                say("%s: imported (%s)" % (name, "new instinct" if answer.get("created") else "support"))
+                kind = "new instinct" if answer.get("created") else "support"
+                try:
+                    record.add(os.path.abspath(path), info)
+                except OSError as e:
+                    warn("%s: imported but not recorded (%s); a later run sends it again" % (name, e.strerror or e))
+                    continue
+                say("%s: imported (%s)" % (name, kind))
             elif answer.get("reason") == "daily_cap":
                 warn("stopped at %s: the server's daily cap of new instincts is reached; %d files remain. "
                      "An admin token (HIVEMEM_ADMIN_TOKEN) is not capped; otherwise run again tomorrow."
-                     % (name, _feedback_count(root, files[index:])))
+                     % (name, _feedback_count(root, files[index:], None if options["force"] else record)))
                 return 1
             else:
                 skip(name, "refused by the server (%s)" % answer.get("reason"))

@@ -12,6 +12,8 @@ from unittest import mock
 from support import TOKEN, HookTestCase, hi
 from test_capture import FakeChild
 
+ORIGINAL_RUN_CHILD = hi.run_child
+
 UUID1 = "00000000-0000-0000-0000-0000000000a1"
 ACCEPTED = {"accepted": True, "reason": None, "instinct_id": UUID1, "created": True, "support_rows": 1,
             "strength": 40, "on": True, "scope_kind": "global"}
@@ -80,7 +82,7 @@ class ImportCase(HookTestCase):
         return code, out.getvalue(), err.getvalue()
 
     def record(self):
-        with open(os.path.join(self.state_dir, "imported.json"), encoding="utf-8") as f:
+        with open(os.path.join(self.outbox_dir, "imported.json"), encoding="utf-8") as f:
             return json.load(f)
 
     def observed(self):
@@ -139,7 +141,7 @@ class SelectionTest(ImportCase):
         self.assertEqual(sent[PROJECT + "/top.md"]["quote"], BODY_A.split("\n")[0])
         self.assertEqual(self.instance.requests, [])
         self.assertEqual(self.child.messages(hi.JUDGE_SYSTEM), [])
-        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "imported.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.outbox_dir, "imported.json")))
 
     def test_a_missing_root_exits_zero(self):
         out, err = io.StringIO(), io.StringIO()
@@ -227,7 +229,8 @@ class DeliveryTest(ImportCase):
         entry = record["files"][os.path.abspath(path)]
         self.assertEqual(entry["size"], os.stat(path).st_size)
         self.assertEqual(entry["mtime_ns"], os.stat(path).st_mtime_ns)
-        self.assertEqual(os.stat(self.state_dir).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(self.outbox_dir).st_mode & 0o777, 0o700)
+        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "imported.json")))
 
     def test_a_file_with_a_secret_is_skipped_and_counted(self):
         secret = "api_key=" + "9f8e7d6c5b4a3f2e"  # credential-shaped on purpose, built at run time
@@ -268,7 +271,7 @@ class StopTest(ImportCase):
         self.assertEqual(len(self.observed()), 1)
         self.assertIn("3 files remain", err)
         self.assertIn("admin token", err)
-        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "imported.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.outbox_dir, "imported.json")))
 
     def test_another_refusal_skips_the_file_and_goes_on(self):
         self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": False, "reason": "invalid"})
@@ -278,7 +281,7 @@ class StopTest(ImportCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.observed()), 2)
         self.assertIn("invalid", err)
-        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "imported.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.outbox_dir, "imported.json")))
 
     def test_a_failed_model_call_stops_and_keeps_what_was_recorded(self):
         answers = iter([True, False])
@@ -411,21 +414,51 @@ class ResolverTest(unittest.TestCase):
         open(os.path.join(self.fs, "srv", "demo"), "w").close()
         self.assertIsNone(hi.resolve_project_dir("-srv-demo", self.fs))
 
-    def test_gives_up_after_2000_checks(self):
-        real = os.path.isdir
-        calls = []
-
-        def counting(path):
-            calls.append(path)
-            return real(path)
-
-        encoded = "-" + "-".join(["x"] * 60)
+    def test_a_component_with_ten_underscores_resolves(self):
+        path = self.make("p", "a_b_c_d_e_f_g_h_i_j_k")
         started = time.monotonic()
-        with mock.patch.object(hi.os.path, "isdir", counting):
-            self.assertIsNone(hi.resolve_project_dir(encoded, self.fs))
-        self.assertLessEqual(len(calls), 2000)
-        self.assertGreater(len(calls), 100)
+        self.assertEqual(hi.resolve_project_dir("-p-a-b-c-d-e-f-g-h-i-j-k", self.fs), path)
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_a_dot_dot_shape_never_resolves(self):
+        self.make("srv")
+        self.make("etc2")
+        self.assertIsNone(hi.resolve_project_dir("-srv----etc2", self.fs))
+
+    def test_an_ambiguous_pair_resolves_to_the_nested_path(self):
+        nested = self.make("a", "b")
+        self.make("a-b")
+        # Entries are tried in sorted order, depth first: "a" before "a-b", so a/b wins.
+        self.assertEqual(hi.resolve_project_dir("-a-b", self.fs), nested)
+
+    def test_a_symlink_is_followed_only_when_it_stays_under_the_root(self):
+        target = self.make("real", "demo")
+        os.symlink(os.path.join(self.fs, "real"), os.path.join(self.fs, "link"))
+        self.assertEqual(hi.resolve_project_dir("-link-demo", self.fs), os.path.join(self.fs, "link", "demo"))
+        self.assertTrue(os.path.isdir(target))
+        import tempfile
+        outside = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, outside)  # cleanups run last-in first-out: demo goes first
+        self.addCleanup(os.rmdir, os.path.join(outside, "demo"))
+        os.mkdir(os.path.join(outside, "demo"))
+        os.symlink(outside, os.path.join(self.fs, "away"))
+        self.assertIsNone(hi.resolve_project_dir("-away-demo", self.fs))
+        os.symlink(os.path.join(outside, "demo"), os.path.join(self.fs, "awaydemo"))
+        self.assertIsNone(hi.resolve_project_dir("-awaydemo", self.fs))
+
+    def test_gives_up_after_2000_listed_entries(self):
+        for n in range(2100):
+            os.mkdir(os.path.join(self.fs, "a%04d" % n))
+        self.make("b")
+        started = time.monotonic()
+        self.assertIsNone(hi.resolve_project_dir("-b", self.fs))
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_small_directory_is_within_the_bound(self):
+        for n in range(100):
+            os.mkdir(os.path.join(self.fs, "a%04d" % n))
+        path = self.make("b")
+        self.assertEqual(hi.resolve_project_dir("-b", self.fs), path)
 
 
 class RobustnessTest(ImportCase):
@@ -480,6 +513,16 @@ class FrontMatterTest(unittest.TestCase):
         self.assertIsNone(hi.parse_front_matter("---\ntype: feedback\n"))
         self.assertFalse(hi.is_feedback({"type": "user", "metadata": {"type": "project"}}))
 
+    def test_only_the_first_level_under_metadata_counts(self):
+        meta, _ = hi.parse_front_matter("---\ntype: project\nmetadata:\n  origin:\n    type: feedback\n---\nx")
+        self.assertFalse(hi.is_feedback(meta))
+        self.assertNotIn("type", meta["metadata"])
+        self.assertNotIn("origin", meta["metadata"])
+        meta, _ = hi.parse_front_matter("---\nmetadata:\n  origin:\n    kind: x\n  type: feedback\n---\nx")
+        self.assertTrue(hi.is_feedback(meta))
+        meta, _ = hi.parse_front_matter("---\nmetadata:\n    type: user\n  type: feedback\n---\nx")
+        self.assertEqual(meta["metadata"], {"type": "user"})
+
     def test_indented_lines_belong_only_to_metadata(self):
         meta, _ = hi.parse_front_matter("---\nname: n\n  type: feedback\n---\nx")
         self.assertFalse(hi.is_feedback(meta))
@@ -487,3 +530,130 @@ class FrontMatterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FixRoundOneTest(ImportCase):
+    def test_a_project_not_on_this_machine_is_skipped_before_the_model_call(self):
+        self.write("top.md", BODY_A, project="-work-absent")
+        code, _, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.child.calls, [])
+        self.assertIn("project not found on this machine", err)
+
+    def test_a_failed_model_call_trips_no_breaker(self):
+        patcher = mock.patch.object(hi, "run_child", hi.run_child.__wrapped__ if hasattr(hi.run_child, "__wrapped__")
+                                    else ORIGINAL_RUN_CHILD)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.write("top.md", BODY_A)
+        empty = os.path.join(self._tmp.name, "empty-path")
+        os.mkdir(empty)
+        code, _, err = self.run_import(env=self.env(PATH=empty))
+        self.assertNotEqual(code, 0)
+        self.assertIn("child_missing", err)
+        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "breaker-" + hi.CHILD_BREAKER)))
+        self.assertFalse(hi.Breaker(self.state_dir, hi.CHILD_BREAKER).open())
+
+    def test_a_missing_feature_on_nearby_stops_the_run(self):
+        for status in (404, 405):
+            with self.subTest(status=status):
+                self.instance.requests.clear()
+                self.instance.routes["/hooks/instincts/nearby"] = (status, {})
+                self.write("a.md", BODY_A)
+                self.write("b.md", BODY_B)
+                code, _, err = self.run_import()
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.paths(), ["/hooks/instincts/nearby"])
+                self.assertIn(str(status), err)
+
+    def test_a_rejected_token_is_reported_with_its_status_and_stops(self):
+        for path in ("/hooks/instincts/nearby", "/hooks/instincts/observe"):
+            for status in (401, 403):
+                with self.subTest(path=path, status=status):
+                    self.instance.requests.clear()
+                    self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": []})
+                    self.instance.routes["/hooks/instincts/observe"] = (200, ACCEPTED)
+                    self.instance.routes[path] = (status, {})
+                    self.write("a.md", BODY_A)
+                    self.write("b.md", BODY_B)
+                    code, _, err = self.run_import()
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("token rejected (%d)" % status, err)
+                    self.assertNotIn("not available", err)
+                    self.assertEqual(len([p for p in self.paths() if p == path]), 1)
+
+    def test_the_daily_cap_counts_only_files_still_to_import(self):
+        self.write("z.md", BODY_A)  # recorded, and after the file where the cap stops the run
+        self.run_import()
+        self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": False, "reason": "daily_cap"})
+        for n in range(2):
+            self.write("rule%d.md" % n, "Rule number %d is to keep the build green." % n)
+        code, _, err = self.run_import()
+        self.assertNotEqual(code, 0)
+        self.assertIn("2 files remain", err)
+
+    def test_a_record_that_cannot_be_written_is_reported(self):
+        self.write("a.md", BODY_A)
+        with mock.patch.object(hi.ImportRecord, "add", side_effect=OSError(28, "No space left on device")):
+            code, out, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.observed()), 1)
+        self.assertIn("a.md: imported but not recorded", out + err)
+        self.assertNotIn("skipped -work-demo", out + err)
+
+    def test_a_secret_in_the_file_or_directory_name_skips_the_file(self):
+        secret = "api_key=" + "9f8e7d6c5b4a3f2e"  # credential-shaped on purpose, built at run time
+        self.write(secret + ".md", BODY_A)
+        os.makedirs(os.path.join(self.fs, "work", "x"))
+        self.write("top.md", BODY_B, project="-work-" + TOKEN)
+        code, out, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.child.calls, [])
+        self.assertEqual(self.observed(), [])
+        self.assertIn("secret: 2", out)
+        self.assertNotIn("9f8e7d6c5b4a3f2e", out + err)
+        self.assertNotIn(TOKEN, out + err)
+
+    def test_a_fifo_is_skipped_without_blocking(self):
+        directory = os.path.join(self.root, PROJECT, "memory")
+        os.makedirs(directory)
+        os.mkfifo(os.path.join(directory, "pipe.md"))
+        self.write("top.md", BODY_A)
+        code, out, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertIn("pipe.md: not a regular file", err)
+        self.assertEqual(len(self.observed()), 1)
+
+    def test_a_symlinked_memory_directory_is_skipped(self):
+        outside = os.path.join(self._tmp.name, "elsewhere")
+        os.makedirs(outside)
+        with open(os.path.join(outside, "top.md"), "w") as f:
+            f.write(front() + BODY_A)
+        os.makedirs(os.path.join(self.root, PROJECT))
+        os.symlink(outside, os.path.join(self.root, PROJECT, "memory"))
+        code, _, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertIn("top.md: links outside the root", err)
+        self.assertEqual(self.observed(), [])
+
+    def test_a_symlinked_project_directory_is_skipped(self):
+        outside = os.path.join(self._tmp.name, "elsewhere-project")
+        os.makedirs(os.path.join(outside, "memory"))
+        with open(os.path.join(outside, "memory", "top.md"), "w") as f:
+            f.write(front() + BODY_A)
+        os.symlink(outside, os.path.join(self.root, PROJECT))
+        code, _, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertIn("top.md: links outside the root", err)
+        self.assertEqual(self.observed(), [])
+
+    def test_the_record_lives_in_the_durable_directory(self):
+        self.write("a.md", BODY_A)
+        self.run_import()
+        self.assertTrue(os.path.exists(os.path.join(self.outbox_dir, "imported.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "imported.json")))
+        # A new runtime directory (a reboot) changes nothing: the second run still skips the file.
+        self.instance.requests.clear()
+        code, out, _ = self.run_import(env=self.env(HIVEMEM_INSTINCT_STATE_DIR=os.path.join(self._tmp.name, "s2")))
+        self.assertEqual(self.instance.requests, [])
+        self.assertIn("already imported", out)
