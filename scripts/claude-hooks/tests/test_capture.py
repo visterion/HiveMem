@@ -591,6 +591,49 @@ class QuoteMinimumTest(CaptureCase):
         self.assertEqual(len(self.observed()), 1)
 
 
+class MarkerQuoteTest(CaptureCase):
+    def formulate(self, quote, scope="global"):
+        return {"trigger": "When deleting files", "action": "Do not force it.", "why": "", "scope": scope,
+                "quote": quote}
+
+    def test_a_short_quote_on_the_marker_path_falls_back_to_the_typed_prompt(self):
+        self.use_child(formulate=self.formulate("kein -f"), judge={"relation": "new", "id": ""})
+        self.capture(prompt="neue regel: kein -f")
+        self.assertEqual(self.observed()[0]["quote"], "neue regel: kein -f")
+        self.assertNotIn("dropped_quote_short", self.health.reasons())
+
+    def test_the_fallback_is_the_typed_text_without_pasted_blocks_cut_to_200_characters(self):
+        typed = "new rule: kein -f " + "please " * 40
+        prompt = typed + '\n<pasted_content id="1">\nsome pasted log\n</pasted_content id="1">'
+        self.use_child(formulate=self.formulate("kein -f"), judge={"relation": "new", "id": ""})
+        self.capture(prompt=prompt)
+        quote = self.observed()[0]["quote"]
+        self.assertEqual(quote, typed[:200].strip())
+        self.assertNotIn("pasted", quote)
+
+    def test_other_checks_still_apply_on_the_marker_path(self):
+        for quote in ("not in it", "x" * 201):
+            with self.subTest(quote=quote):
+                self.instance.requests.clear()
+                with mock.patch.object(hi, "run_child", FakeChild(formulate=self.formulate(quote))):
+                    self.capture(prompt="neue regel: kein -f")
+                self.assertEqual(self.observed(), [])
+
+    def test_a_secret_in_the_fallback_drops_the_result(self):
+        secret = "api_key=" + "9f8e7d6c5b4a3f2e"  # credential-shaped on purpose, built at run time
+        with mock.patch.object(hi, "run_child", FakeChild(formulate=self.formulate("kein -f"))):
+            self.capture(prompt="neue regel: kein -f mit " + secret)
+        self.assertEqual(self.observed(), [])
+        self.assertEqual(self.health.reasons().get("dropped_secret"), 1)
+
+    def test_the_non_marker_path_keeps_the_minimum(self):
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(quote="kein -f"))):
+            self.seed(prompt_seq=1)
+            self.capture(prompt="from now on: kein -f in this repository")
+        self.assertEqual(self.observed(), [])
+        self.assertEqual(self.health.reasons().get("dropped_quote_short"), 1)
+
+
 class CaptureBreakerTest(CaptureCase):
     def test_a_failing_observe_trips_the_capture_breaker_not_the_main_one(self):
         self.instance.routes["/hooks/instincts/observe"] = (503, {})

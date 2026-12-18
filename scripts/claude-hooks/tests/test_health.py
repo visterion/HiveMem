@@ -97,6 +97,18 @@ class HealthTest(HookTestCase):
         self.assertEqual(printed["reasons"], {"dropped_quote": 1, "failed_child": 1})
         self.assertEqual(printed["outbox"], 1)
 
+    def test_status_prints_the_project_of_the_working_directory(self):
+        repo = self.make_repo("proj", "git@example.com:team/gadget.git")
+        with mock.patch.object(hi.os, "getcwd", return_value=repo):
+            _, out = self.run_hook("status", None, raw_stdin="")
+        printed = json.loads(out)
+        self.assertEqual((printed["project_key"], printed["project_label"]), hi.project_key(repo))
+        self.assertEqual(printed["project_label"], "gadget")
+        with mock.patch.object(hi.os, "getcwd", return_value=self._tmp.name):
+            _, out = self.run_hook("status", None, raw_stdin="")
+        printed = json.loads(out)
+        self.assertEqual((printed["project_key"], printed["project_label"]), (None, None))
+
     def test_status_works_without_a_server_configuration(self):
         env = {"HIVEMEM_INSTINCT_STATE_DIR": self.state_dir, "HIVEMEM_INSTINCT_OUTBOX_DIR": self.outbox_dir,
                "HOME": self._tmp.name}
