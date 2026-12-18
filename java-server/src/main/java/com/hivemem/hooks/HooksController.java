@@ -40,7 +40,7 @@ public class HooksController {
         }
         String eventName = req != null && req.hook_event_name() != null
                 ? req.hook_event_name() : "UserPromptSubmit";
-        return ResponseEntity.ok(
-                HookContextResponse.of(eventName, result.formattedContext(), result.citedSources()));
+        return ResponseEntity.ok(HookContextResponse.of(eventName, result.formattedContext(),
+                result.citedSources(), result.systemMessage(), result.sessionRules()));
     }
 }

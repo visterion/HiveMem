@@ -38,6 +38,7 @@ abstract class InstinctTestSupport {
     void cleanInstinctTables() {
         recordingEmbeddingClient.calls.set(0);
         recordingEmbeddingClient.onEncode = null;
+        recordingEmbeddingClient.failAll = false;
         instinctTestDsl.execute("DELETE FROM instinct_evidence");
         instinctTestDsl.execute("DELETE FROM instincts");
         instinctTestDsl.execute("DELETE FROM instinct_clients");
@@ -52,13 +53,19 @@ abstract class InstinctTestSupport {
         }
     }
 
-    /** Counts document encodings and fails for a trigger containing "explode". */
+    /**
+     * Counts encodings (documents and queries) and fails for a text containing "explode", or for every
+     * call while {@code failAll} is set.
+     */
     static final class RecordingEmbeddingClient implements EmbeddingClient {
         private final FixedEmbeddingClient delegate = new FixedEmbeddingClient();
         final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
 
         /** When set, counted down on every encodeDocument call. */
         volatile java.util.concurrent.CountDownLatch onEncode;
+
+        /** When set, every call fails as if the embedding service were down. */
+        volatile boolean failAll;
 
         @Override
         public java.util.List<Float> encodeDocument(String text) {
@@ -67,7 +74,7 @@ abstract class InstinctTestSupport {
             if (latch != null) {
                 latch.countDown();
             }
-            if (text != null && text.contains("explode")) {
+            if (failAll || (text != null && text.contains("explode"))) {
                 throw new IllegalStateException("embedding service unavailable");
             }
             return delegate.encodeDocument(text);
@@ -75,6 +82,9 @@ abstract class InstinctTestSupport {
 
         @Override
         public com.hivemem.embedding.EmbeddingInfo getInfo() {
+            if (failAll) {
+                throw new IllegalStateException("embedding service unavailable");
+            }
             return delegate.getInfo();
         }
     }

@@ -31,7 +31,9 @@ class InstinctDisabledIntegrationTest extends InstinctTestSupport {
         assertThat(context.getBeanNamesForType(InstinctDecaySweep.class)).isEmpty();
         assertThat(context.getBeanNamesForType(InstinctHooksController.class)).isEmpty();
         assertThat(context.getBeanNamesForType(InstinctService.class)).isEmpty();
-        for (String path : List.of("/hooks/instincts/observe", "/hooks/instincts/nearby")) {
+        assertThat(context.getBeanNamesForType(InstinctInjector.class)).isEmpty();
+        for (String path : List.of("/hooks/instincts/observe", "/hooks/instincts/nearby",
+                "/hooks/instincts/digest")) {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set(HttpHeaders.AUTHORIZATION, "Bearer hook-token");
@@ -46,5 +48,26 @@ class InstinctDisabledIntegrationTest extends InstinctTestSupport {
             // with 405 in this application; a POST to any unknown /hooks path answers the same.
             assertThat(status).as(path).isIn(404, 405);
         }
+    }
+
+    @Test
+    void contextAnswerIgnoresPendingNoticesWhenDisabled() {
+        instinctTestDsl.execute("""
+                INSERT INTO instincts (scope_kind, trigger_text, action_text, source, created_by)
+                VALUES ('global', 'When tagging a release', 'Sign the tag.', 'user_rule', 'it')""");
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set(HttpHeaders.AUTHORIZATION, "Bearer hook-token");
+
+        String body = new RestTemplate().exchange("http://localhost:" + port + "/hooks/context", HttpMethod.POST,
+                new HttpEntity<>("{\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"ok\","
+                        + "\"session_id\":\"s1\",\"project_key\":\"k\",\"project_label\":\"demo\"}", headers),
+                String.class).getBody();
+
+        assertThat(body).isEqualTo(
+                "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"\"},"
+                        + "\"citedSources\":[]}");
+        assertThat(instinctTestDsl.fetchValue("SELECT count(*) FROM instincts WHERE announced_at IS NULL"))
+                .isEqualTo(1L);
     }
 }

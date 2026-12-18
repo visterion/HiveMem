@@ -3,8 +3,13 @@ package com.hivemem.instinct;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -244,6 +249,254 @@ public class InstinctRepository {
                 r.get("scope_kind", String.class),
                 r.get("project_label", String.class),
                 r.get("similarity", Double.class)));
+    }
+
+    /** One instinct with its cosine similarity to a prompt vector. */
+    public record Match(Instinct instinct, double similarity) {
+    }
+
+    /** Candidates at or above the similarity floor, highest first, and the best one below it. */
+    public record Matches(List<Match> passing, Match nearMiss) {
+    }
+
+    /** One kind of notice to show the user once. */
+    public enum NoticeKind { LEARNED, SCALED_DOWN, REPLACED }
+
+    /** The data of one claimed notice; {@code replacementAction} is set for {@code REPLACED} only. */
+    public record Notice(NoticeKind kind, String quote, String trigger, String action, String replacementAction,
+                         String source, String sourceRef) {
+    }
+
+    /** One instinct with the time of its newest support row (null without one). */
+    public record Candidate(Instinct instinct, OffsetDateTime newestSupportAt) {
+    }
+
+    private static final String ACTIVE = "off_since IS NULL AND superseded_by IS NULL AND retired_at IS NULL";
+
+    /**
+     * The instincts in scope that are not marked off, superseded or retired, whose stored vector has
+     * the given dimension, by cosine similarity to {@code vector}: at most {@code limit} at or above
+     * {@code minSimilarity}, highest first, and the best one below it as the near miss.
+     *
+     * @param projectKey the request's project key; null for none
+     * @param cwdLabel   the last path component of the request's directory, used only without a key
+     */
+    public Matches matchOn(List<Float> vector, int dimension, String projectKey, String cwdLabel,
+                           double minSimilarity, int limit) {
+        if (dimension <= 0) {
+            throw new IllegalArgumentException("dimension must be positive, got " + dimension);
+        }
+        List<Object> params = new ArrayList<>();
+        params.add(vector.toArray(Float[]::new));
+        String scope = scopeCondition("", projectKey, cwdLabel, params);
+        params.add(minSimilarity);
+        params.add(limit);
+        params.add(minSimilarity);
+        // The dimension filter keeps rows of another dimension out of the cast and the distance
+        // operator; MATERIALIZED keeps the outer similarity filters from being pushed below it.
+        String vectorExpr = "(embedding::vector(" + dimension + "))";
+        String sql = "WITH scored AS MATERIALIZED (SELECT " + INSTINCT_COLUMNS + ", "
+                + "(1 - (" + vectorExpr + " <=> ?::vector))::float8 AS similarity FROM instincts "
+                + "WHERE embedding IS NOT NULL AND vector_dims(embedding) = " + dimension
+                + " AND " + ACTIVE + " AND " + scope + ") "
+                + "(SELECT * FROM scored WHERE similarity >= ? ORDER BY similarity DESC, created_at, id LIMIT ?) "
+                + "UNION ALL "
+                + "(SELECT * FROM scored WHERE similarity < ? ORDER BY similarity DESC, created_at, id LIMIT 1)";
+        List<Match> rows = dsl.fetch(sql, params.toArray()).map(r ->
+                new Match(map(r), r.get("similarity", Double.class)));
+        List<Match> passing = rows.stream()
+                .filter(m -> m.similarity() >= minSimilarity)
+                .sorted(Comparator.comparingDouble(Match::similarity).reversed())
+                .toList();
+        Match nearMiss = rows.stream().filter(m -> m.similarity() < minSimilarity).findFirst().orElse(null);
+        return new Matches(passing, nearMiss);
+    }
+
+    /**
+     * The instincts in scope that are not marked off, superseded or retired, with their newest support
+     * time: project-scoped first, then newest support first, at most {@code limit}. The caller ranks
+     * them by computed strength. Same scope rule as {@link #matchOn}.
+     */
+    public List<Candidate> strongestOn(String projectKey, String cwdLabel, int limit) {
+        List<Object> params = new ArrayList<>();
+        String scope = scopeCondition("", projectKey, cwdLabel, params);
+        params.add(limit);
+        String sql = "SELECT " + INSTINCT_COLUMNS + ", (SELECT max(e.observed_at) FROM instinct_evidence e "
+                + "WHERE e.instinct_id = instincts.id AND e.kind = 'support') AS newest_support "
+                + "FROM instincts WHERE " + ACTIVE + " AND " + scope
+                + " ORDER BY (scope_kind = 'project') DESC, newest_support DESC NULLS LAST, created_at DESC, id"
+                + " LIMIT ?";
+        return dsl.fetch(sql, params.toArray()).map(r ->
+                new Candidate(map(r), r.get("newest_support", OffsetDateTime.class)));
+    }
+
+    /**
+     * For each of {@code ids}, the instincts linked to it as opposites (an evidence row of one names
+     * the other in {@code opposed_by}, either way round) that were stated later: whose newest support
+     * row is newer (ties broken by id). Only linked instincts that are in scope and not marked off,
+     * superseded or retired are returned; whether they are on by strength is the caller's check.
+     */
+    public Map<UUID, List<UUID>> newerOpponents(Collection<UUID> ids, String projectKey, String cwdLabel) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        UUID[] idArray = ids.toArray(UUID[]::new);
+        List<Object> params = new ArrayList<>(List.of(idArray, idArray));
+        String scope = scopeCondition("o.", projectKey, cwdLabel, params);
+        String sql = """
+                WITH links AS (
+                    SELECT e.instinct_id AS candidate, e.opposed_by AS opponent FROM instinct_evidence e
+                     WHERE e.instinct_id = ANY(?::uuid[]) AND e.opposed_by IS NOT NULL
+                    UNION
+                    SELECT e.opposed_by, e.instinct_id FROM instinct_evidence e
+                     WHERE e.opposed_by = ANY(?::uuid[])
+                ),
+                newest AS (
+                    SELECT i.id, COALESCE(max(s.observed_at), '-infinity'::timestamptz) AS at
+                    FROM instincts i
+                    LEFT JOIN instinct_evidence s ON s.instinct_id = i.id AND s.kind = 'support'
+                    WHERE i.id IN (SELECT candidate FROM links UNION SELECT opponent FROM links)
+                    GROUP BY i.id
+                )
+                SELECT l.candidate, l.opponent
+                FROM links l
+                JOIN instincts o ON o.id = l.opponent
+                JOIN newest n_cand ON n_cand.id = l.candidate
+                JOIN newest n_opp ON n_opp.id = l.opponent
+                WHERE l.candidate <> l.opponent
+                  AND o.off_since IS NULL AND o.superseded_by IS NULL AND o.retired_at IS NULL
+                  AND (n_opp.at > n_cand.at OR (n_opp.at = n_cand.at AND o.id > l.candidate))
+                  AND\s""" + scope;
+        Map<UUID, List<UUID>> result = new HashMap<>();
+        dsl.fetch(sql, params.toArray()).forEach(r -> result
+                .computeIfAbsent(r.get("candidate", UUID.class), k -> new ArrayList<>())
+                .add(r.get("opponent", UUID.class)));
+        return result;
+    }
+
+    /** Marks the given instincts as injected now. */
+    public void markInjected(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        dsl.execute("UPDATE instincts SET last_injected_at = now() WHERE id = ANY(?::uuid[])",
+                (Object) ids.toArray(UUID[]::new));
+    }
+
+    /**
+     * Claims at most {@code limit} pending notices, oldest first within each kind, in the order
+     * learned, scaled down, replaced: each is marked announced in the same statement that returns it,
+     * so two concurrent callers never both receive one ({@code FOR UPDATE SKIP LOCKED} lets the second
+     * take others instead of waiting, and the marker is checked again on update). The pick is a
+     * materialized CTE so that it runs once; an {@code IN (subquery)} would be re-run per row and skip
+     * the rows this statement already took. Imported instincts are marked announced without a notice.
+     */
+    public List<Notice> claimNotices(int limit) {
+        dsl.execute("UPDATE instincts SET announced_at = now() WHERE announced_at IS NULL AND source = 'import'");
+        List<Notice> notices = new ArrayList<>();
+        if (limit > 0) {
+            notices.addAll(claimLearned(limit));
+        }
+        if (notices.size() < limit) {
+            notices.addAll(claimScaledDown(limit - notices.size()));
+        }
+        if (notices.size() < limit) {
+            notices.addAll(claimReplaced(limit - notices.size()));
+        }
+        return notices;
+    }
+
+    private List<Notice> claimLearned(int limit) {
+        return dsl.fetch("""
+                WITH picked AS MATERIALIZED (
+                    SELECT id FROM instincts
+                    WHERE announced_at IS NULL AND source <> 'import'
+                    ORDER BY created_at, id LIMIT ? FOR UPDATE SKIP LOCKED)
+                UPDATE instincts i SET announced_at = now()
+                FROM picked
+                WHERE i.id = picked.id AND i.announced_at IS NULL
+                RETURNING i.id, i.created_at AS at, i.trigger_text, i.action_text, i.source, i.source_ref,
+                          (SELECT e.quote FROM instinct_evidence e
+                            WHERE e.instinct_id = i.id AND e.kind = 'support'
+                            ORDER BY e.observed_at, e.created_at, e.id LIMIT 1) AS quote
+                """, limit).stream().sorted(OLDEST_FIRST).map(r -> notice(NoticeKind.LEARNED, r, null)).toList();
+    }
+
+    private List<Notice> claimScaledDown(int limit) {
+        return dsl.fetch("""
+                WITH picked AS MATERIALIZED (
+                    SELECT id FROM instinct_evidence
+                    WHERE kind = 'doubt' AND announced_at IS NULL
+                    ORDER BY observed_at, id LIMIT ? FOR UPDATE SKIP LOCKED)
+                UPDATE instinct_evidence e SET announced_at = now()
+                FROM picked, instincts i
+                WHERE e.id = picked.id AND i.id = e.instinct_id AND e.announced_at IS NULL
+                RETURNING e.id, e.observed_at AS at, i.trigger_text, i.action_text, i.source, i.source_ref,
+                          NULL::text AS quote
+                """, limit).stream().sorted(OLDEST_FIRST).map(r -> notice(NoticeKind.SCALED_DOWN, r, null)).toList();
+    }
+
+    private List<Notice> claimReplaced(int limit) {
+        return dsl.fetch("""
+                WITH picked AS MATERIALIZED (
+                    SELECT id FROM instincts
+                    WHERE superseded_by IS NOT NULL AND superseded_announced_at IS NULL
+                    ORDER BY created_at, id LIMIT ? FOR UPDATE SKIP LOCKED)
+                UPDATE instincts o SET superseded_announced_at = now()
+                FROM picked, instincts n
+                WHERE o.id = picked.id AND n.id = o.superseded_by AND o.superseded_announced_at IS NULL
+                RETURNING o.id, o.created_at AS at, o.trigger_text, o.action_text, o.source, o.source_ref,
+                          NULL::text AS quote, n.action_text AS replacement_action
+                """, limit).stream().sorted(OLDEST_FIRST)
+                .map(r -> notice(NoticeKind.REPLACED, r, r.get("replacement_action", String.class))).toList();
+    }
+
+    /** Claimed rows come back in no defined order; notices are shown oldest first. */
+    private static final Comparator<Record> OLDEST_FIRST = Comparator
+            .comparing((Record r) -> r.get("at", OffsetDateTime.class).toInstant())
+            .thenComparing(r -> r.get("id", UUID.class));
+
+    private static Notice notice(NoticeKind kind, Record r, String replacementAction) {
+        return new Notice(kind, r.get("quote", String.class), r.get("trigger_text", String.class),
+                r.get("action_text", String.class), replacementAction, r.get("source", String.class),
+                r.get("source_ref", String.class));
+    }
+
+    /**
+     * Records that a client machine was seen now, with its latest counters; without counters the
+     * stored ones are kept.
+     */
+    public void upsertClient(String machine, String countersJson) {
+        if (countersJson == null) {
+            dsl.execute("""
+                    INSERT INTO instinct_clients (machine, last_seen_at) VALUES (?, now())
+                    ON CONFLICT (machine) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at
+                    """, machine);
+            return;
+        }
+        dsl.execute("""
+                INSERT INTO instinct_clients (machine, last_seen_at, counters) VALUES (?, now(), ?::jsonb)
+                ON CONFLICT (machine) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at,
+                                                    counters = EXCLUDED.counters
+                """, machine, countersJson);
+    }
+
+    /**
+     * Global instincts, plus the project-scoped ones of {@code projectKey}; without a key, those whose
+     * label equals {@code cwdLabel} ignoring case; with neither, global ones only.
+     */
+    private static String scopeCondition(String alias, String projectKey, String cwdLabel, List<Object> params) {
+        String global = alias + "scope_kind = 'global'";
+        if (projectKey != null && !projectKey.isBlank()) {
+            params.add(projectKey);
+            return "(" + global + " OR (" + alias + "scope_kind = 'project' AND " + alias + "project_key = ?))";
+        }
+        if (cwdLabel != null && !cwdLabel.isBlank()) {
+            params.add(cwdLabel);
+            return "(" + global + " OR (" + alias + "scope_kind = 'project' AND lower(" + alias
+                    + "project_label) = lower(?)))";
+        }
+        return global;
     }
 
     public void makeGlobal(UUID id) {

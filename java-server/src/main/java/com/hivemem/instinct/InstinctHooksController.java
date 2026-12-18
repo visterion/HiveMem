@@ -1,8 +1,11 @@
 package com.hivemem.instinct;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.hivemem.auth.AuthFilter;
 import com.hivemem.auth.AuthPrincipal;
 import com.hivemem.auth.AuthRole;
+import com.hivemem.hooks.HookContextResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
@@ -30,10 +33,26 @@ public class InstinctHooksController {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final InstinctService service;
+    private final InstinctInjector injector;
 
-    public InstinctHooksController(InstinctService service) {
+    public InstinctHooksController(InstinctService service, InstinctInjector injector) {
         this.service = service;
+        this.injector = injector;
     }
+
+    /**
+     * The session-start answer: {@code hookSpecificOutput} with the digest block, plus
+     * {@code systemMessage} and {@code sessionRules} when they have content.
+     */
+    public record DigestResponse(
+            @JsonProperty("hookSpecificOutput") HookContextResponse.HookSpecificOutput hookSpecificOutput,
+            @JsonProperty("systemMessage") @JsonInclude(JsonInclude.Include.NON_EMPTY) String systemMessage,
+            @JsonProperty("sessionRules") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<InstinctInjector.SessionRule> sessionRules) {
+    }
+
+    private static final DigestRequest EMPTY_DIGEST_REQUEST =
+            new DigestRequest(null, null, null, null, null, null, null);
 
     /** Stores one observation. A refusal is still HTTP 200 with {@code accepted=false}. */
     @PostMapping("/observe")
@@ -56,6 +75,15 @@ public class InstinctHooksController {
         List<NearbyItem> items = service.nearby(body.text());
         log.info("instinct nearby textLen={} items={}", body.text().length(), items.size());
         return Map.of("items", items);
+    }
+
+    /** The digest of standing rules, notices and the capture warning for a starting session. */
+    @PostMapping("/digest")
+    public DigestResponse digest(@RequestBody(required = false) DigestRequest body, HttpServletRequest request) {
+        principal(request);
+        InstinctInjector.InstinctContext context = injector.forDigest(body == null ? EMPTY_DIGEST_REQUEST : body);
+        return new DigestResponse(new HookContextResponse.HookSpecificOutput("SessionStart", context.block()),
+                context.systemMessage(), context.sessionRules());
     }
 
     private static AuthPrincipal principal(HttpServletRequest request) {
