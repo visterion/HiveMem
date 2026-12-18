@@ -352,6 +352,21 @@ class ModelEvalTest(unittest.TestCase):
         self.assertIn("opposites ho1", miss_lines(out))
         self.assertEqual(0, code)  # no threshold applies
 
+    def test_held_out_without_any_held_out_item_is_refused_before_a_call(self):
+        sets = mini_sets()
+        sets["opposites"].append(dict(sets["opposites"][0], id="ho1", held_out=True))
+        for argv in (("--held-out", "--set", "non_pairs"),
+                     ("--held-out", "--set", "non_pairs", "--set", "rule_prompts", "--repeat", "2")):
+            with self.subTest(argv=argv):
+                child = fake_child()
+                code, out, err = run_model(sets, child, argv=("model",) + argv)
+                self.assertEqual(2, code)
+                self.assertIn("no held-out items", err)
+                self.assertIn("opposites", err)
+                self.assertEqual(("", []), (out, child.calls))
+        code, _, err = run_model(mini_sets(), fake_child(), argv=("model", "--held-out"))
+        self.assertEqual(2, code)
+
     def test_an_unknown_set_name_is_refused(self):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             run_model(mini_sets(), fake_child(), argv=("model", "--set", "nonsense"))

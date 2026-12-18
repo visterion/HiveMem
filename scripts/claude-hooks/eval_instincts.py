@@ -5,20 +5,20 @@
     HIVEMEM_ADMIN_TOKEN=... python3 eval_instincts.py instance [--url https://hivemem.example.com]
 
 `model` runs the client's own model calls (classifier, formulation, judge) and checks, taken from
-hivemem_instincts.py next to this file, on the sets in eval_sets.json through the `claude` CLI.
-It never calls a server and keeps its state in a temporary directory. Each set is counted against
-its threshold; the exit code is 1 when one is missed, 2 when more than five model calls failed.
-Items marked "held_out" are left out: they are for checking a prompt
-that is final, with --held-out, which runs them alone and applies no threshold. Never change a
+hivemem_instincts.py next to this file, on the sets in eval_sets.json through the `claude` CLI. It
+never calls a server and keeps its state in a temporary directory. Each set is counted against its
+threshold; the exit code is 1 when one is missed, 2 when more than five model calls failed. Items
+marked "held_out" are left out: they are for checking a prompt that is final, with --held-out, which
+runs them alone and applies no threshold (exit code 2 when the chosen sets hold none). Never change a
 prompt after looking at their result; write new ones first.
 
-`instance` posts ten test rules to a running server under a project key no real repository can
-have, checks which of them `/hooks/context` injects for ten fitting and ten unrelated prompts, and
-retires them again whatever happened. It uses up the server's daily cap for new rules: run it against
-a test instance or on an idle day. When a run breaks off before its clean-up, run it again. It needs an admin token (the retirement goes through the
-`instinct_update` MCP tool), read from the environment variable HIVEMEM_ADMIN_TOKEN, never from the
-command line (where other local users could read it in the process list). The server comes from
---url, or from HIVEMEM_URL when --url is absent.
+`instance` posts ten test rules to a running server under a project key no real repository can have,
+checks which of them `/hooks/context` injects for ten fitting and ten unrelated prompts, and retires
+them again whatever happened. It uses up the server's daily cap for new rules: run it against a test
+instance or on an idle day. When a run breaks off before its clean-up, run it again. It needs an
+admin token (the retirement goes through the `instinct_update` MCP tool), read from the environment
+variable HIVEMEM_ADMIN_TOKEN, never from the command line (where other local users could read it in
+the process list). The server comes from --url, or from HIVEMEM_URL when --url is absent.
 
 Python 3.9 or newer, standard library only.
 """
@@ -775,6 +775,12 @@ def main(argv, stdout, stderr, env, runner=None, sets=None):
         return 2
     sets = sets if sets is not None else load_sets()
     if args.command == "model":
+        if args.held_out:
+            holding = [spec.name for spec in SPECS if any(i.get("held_out") for i in sets[spec.name])]
+            if not [name for name in holding if not args.set or name in args.set]:
+                stderr.write("no held-out items in the chosen sets; sets that have some: %s\n"
+                             % (", ".join(holding) or "none"))
+                return 2
         return cmd_model(args, stdout, env, runner, sets)
     token = env.get("HIVEMEM_ADMIN_TOKEN")
     url = args.url or env.get("HIVEMEM_URL")

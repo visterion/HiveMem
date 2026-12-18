@@ -622,8 +622,9 @@ text. Exit code 1 when a threshold is missed, 2 when more than five calls failed
 
 The sets also hold a few items marked `held_out` (opposites and doubts with a replacement). A normal
 run leaves them out. `--held-out` runs them alone, with their own counts and no threshold. They are
-for checking a changed prompt once, after its wording is final: whoever adjusts a prompt after
-seeing their result has used them up and must write new ones.
+for checking a changed prompt once, after its wording is final (with only sets that hold none, the
+command says so and exits with 2): whoever adjusts a prompt after seeing their result has used them
+up and must write new ones.
 
 | Set | Passes when |
 |---|---|
