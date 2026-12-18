@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "hivemem.instincts.enabled", havingValue = "true")
 public class InstinctNotices {
 
-    /** Consecutive failed classifier calls that raise the capture warning. */
+    /** Consecutive failed prompts that raise the capture warning. */
     static final int FAILURES_BEFORE_WARNING = 5;
     /** Time without a successful classification, while prompts were eligible, that raises it too. */
     static final Duration SILENCE_BEFORE_WARNING = Duration.ofDays(3);
@@ -45,8 +45,9 @@ public class InstinctNotices {
 
     /**
      * The capture warning for a machine, from the health snapshot it sent: after
-     * {@value #FAILURES_BEFORE_WARNING} failed classifier calls in a row, or when nothing was
-     * classified for {@link #SILENCE_BEFORE_WARNING} while prompts were eligible.
+     * {@value #FAILURES_BEFORE_WARNING} failed prompts in a row (a prompt fails when any model call it
+     * needed failed; a queued observation whose judge call fails again counts as one too), or when
+     * nothing was classified for {@link #SILENCE_BEFORE_WARNING} while prompts were eligible.
      */
     public Optional<String> captureWarning(String machine, DigestRequest.Health health, OffsetDateTime now) {
         if (machine == null || machine.isBlank() || health == null) {

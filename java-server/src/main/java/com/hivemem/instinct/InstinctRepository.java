@@ -520,16 +520,6 @@ public class InstinctRepository {
                 (Object) ids.toArray(UUID[]::new));
     }
 
-    /**
-     * Claims at most {@code limit} pending notices, oldest first within each kind, in the order
-     * learned, scaled down, replaced: each is marked announced in the same statement that returns it,
-     * so two concurrent callers never both receive one ({@code FOR UPDATE SKIP LOCKED} lets the second
-     * take others instead of waiting, and the marker is checked again on update). The pick is a
-     * materialized CTE so that it runs once; an {@code IN (subquery)} would be re-run per row and skip
-     * the rows this statement already took. Imported instincts are marked announced without a notice,
-     * in the same pattern, so that a locked row is skipped instead of waited for. Only the kinds
-     * {@code pending} names are claimed.
-     */
     /** Which kinds of notice are waiting. */
     public record PendingNotices(boolean imports, boolean learned, boolean doubts, boolean replaced) {
         public boolean any() {
@@ -554,6 +544,16 @@ public class InstinctRepository {
                 r.get("doubts", Boolean.class), r.get("replaced", Boolean.class));
     }
 
+    /**
+     * Claims at most {@code limit} pending notices, oldest first within each kind, in the order
+     * learned, scaled down, replaced: each is marked announced in the same statement that returns it,
+     * so two concurrent callers never both receive one ({@code FOR UPDATE SKIP LOCKED} lets the second
+     * take others instead of waiting, and the marker is checked again on update). The pick is a
+     * materialized CTE so that it runs once; an {@code IN (subquery)} would be re-run per row and skip
+     * the rows this statement already took. Imported instincts are marked announced without a notice,
+     * in the same pattern, so that a locked row is skipped instead of waited for. Only the kinds
+     * {@code pending} names are claimed.
+     */
     public List<Notice> claimNotices(int limit, PendingNotices pending) {
         if (pending.imports()) {
             dsl.execute("""
