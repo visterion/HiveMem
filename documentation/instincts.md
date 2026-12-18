@@ -122,7 +122,9 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   calls the new rule the opposite of the same stored rule, the old rule is **replaced**
   (superseded) by the new one at once. When the two do not name the same rule, the doubted rule gets
   a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
-  two linked opposites only the one stated more recently is injected.
+  two linked opposites only the one stated more recently is injected. If the judge calls a reversal
+  new, the old rule is not replaced: it gets one doubt and stays beside the new rule until you
+  doubt it again or retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
   before deleting anything"), the judge is told to call the new rule new. The general rule then
   **stays** and gets one doubt, and the exception is stored as a rule of its own. Stating the general
@@ -551,15 +553,15 @@ entries per run) and by `flush`.
 with the invented, hand-written sets in `scripts/claude-hooks/eval_sets.json`.
 
 **`python3 scripts/claude-hooks/eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N]`**
-runs the client's own classifier, formulation and judge calls and checks through your `claude` CLI, four calls at a time.
-It never contacts a server and keeps its state in a temporary directory. The full run makes a few
-hundred small calls and takes some minutes; it prints the number of calls, the wall time and the
-summed cost the CLI reports. `--limit N` runs the first N items of each set as a quick check
-without judging thresholds; `--set NAME` (repeatable) runs only the named sets; `--repeat N` runs
-them N times and lists, per set, the count of each run and the items that did not count every time.
-After the table, one line per missed item names its id and the stage that decided it (classifier,
-formulation, judge, the client's checks, or a failed call), never any prompt or rule text. Exit
-code 1 when a threshold is missed, 2 when more than five calls failed.
+runs the client's own classifier, formulation and judge calls and checks through your `claude` CLI,
+four calls at a time. It never contacts a server and keeps its state in a temporary directory. The
+full run makes a few hundred small calls and takes some minutes; it prints the number of calls, the
+wall time and the summed cost the CLI reports. `--limit N` runs the first N items of each set as a
+quick check without judging thresholds; `--set NAME` (repeatable) runs only the named sets;
+`--repeat N` runs them N times and lists, per set, the count of each run and the items that did not
+count every time. After the table, one line per missed item names its id and the stage that decided
+it (classifier, formulation, judge, the client's checks, or a failed call), never any prompt or rule
+text. Exit code 1 when a threshold is missed, 2 when more than five calls failed.
 
 | Set | Passes when |
 |---|---|
