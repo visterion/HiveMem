@@ -532,6 +532,53 @@ class InstinctDoubtIntegrationTest extends InstinctTestSupport {
         assertThat(service.state(o).on()).isTrue();
     }
 
+    private ObserveResult importFromProjectB(UUID id) {
+        return service.observe(principal, new ObserveRequest("support", id, "same", null, false, daysAgo(1),
+                "import:box-1:-work-b/rule.md", "box-1", "proj-b", "Project B", "project", null, null, "",
+                "as written down", "import", "rule.md"));
+    }
+
+    private String scopeKind(UUID id) {
+        return instinctTestDsl.fetchOne("SELECT scope_kind FROM instincts WHERE id = ?", id).get(0, String.class);
+    }
+
+    @Test
+    void anImportFromASecondProjectWidensAnOffRuleAndLeavesItOff() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(5), "s1");
+        doubtOnThreeDays(o, 4);
+        OffsetDateTime off = offSince(o);
+
+        importFromProjectB(o);
+
+        assertThat(scopeKind(o)).isEqualTo("global");
+        assertThat(offSince(o)).isEqualTo(off);
+        assertThat(service.state(o).on()).isFalse();
+    }
+
+    @Test
+    void anImportFromASecondProjectWidensASupersededRuleAndLeavesItSuperseded() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+        UUID n = replacement(o, "opposite", o, daysAgo(2), "s2").instinctId();
+
+        importFromProjectB(o);
+
+        assertThat(scopeKind(o)).isEqualTo("global");
+        assertThat(supersededBy(o)).isEqualTo(n);
+        assertThat(rows(n, "doubt")).isZero();
+    }
+
+    @Test
+    void anImportFromASecondProjectWidensARetiredRuleAndLeavesItRetired() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+        repository.retire(o, "manual");
+
+        importFromProjectB(o);
+
+        assertThat(scopeKind(o)).isEqualTo("global");
+        assertThat(instinct(o).get("retired_reason", String.class)).isEqualTo("manual");
+        assertThat(instinct(o).get("retired_at", OffsetDateTime.class)).isNotNull();
+    }
+
     @Test
     void doubtOnAnUnknownIdIsRefused() {
         ObserveResult r = doubt(UUID.randomUUID(), daysAgo(1), "s1");

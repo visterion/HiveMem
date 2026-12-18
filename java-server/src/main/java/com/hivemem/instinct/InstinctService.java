@@ -55,6 +55,7 @@ public class InstinctService {
     private static final Set<String> RELATIONS = Set.of("same", "opposite", "new");
     private static final Set<String> SCOPES = Set.of("project", "global");
     private static final Set<String> SOURCES = Set.of("user_rule", "tool_fix", "import");
+    private static final String IMPORT_SESSION_PREFIX = "import:";
 
     private final InstinctRepository repository;
     private final EmbeddingClient embeddingClient;
@@ -407,9 +408,16 @@ public class InstinctService {
                 obs.observedAt(), blankToNull(req.machine()), blankToNull(req.projectKey()), quoteOf(req), null,
                 obs.createdBy());
 
+        Instinct current = repository.findById(id).orElseThrow();
+        // Support from a second project makes a project rule global, an import's as well: the same
+        // rule noted in another project's memory is the evidence that it holds beyond one project.
+        if ("project".equals(current.scopeKind()) && req.projectKey() != null
+                && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
+            repository.makeGlobal(id);
+        }
         if (imported) {
-            // An import is a historical note, not a restatement: it adds its row (or creates the
-            // instinct) and changes nothing else, neither scope nor off, supersession or retirement.
+            // An import is a historical note, not a restatement: apart from the scope above it adds its
+            // row (or creates the instinct) and changes nothing, neither off, supersession nor retirement.
             markOffIfBelowThreshold(id, obs.now());
             InstinctState state = state(id, obs.now());
             log.info("instinct imported id={} created={} supportRows={} strength={}", id, created,
@@ -417,11 +425,6 @@ public class InstinctService {
             return accepted(state, created);
         }
 
-        Instinct current = repository.findById(id).orElseThrow();
-        if ("project".equals(current.scopeKind()) && req.projectKey() != null
-                && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
-            repository.makeGlobal(id);
-        }
         // A statement switches its rule on again; only the marker path lifts a retirement by hand.
         UUID liftedReplacement = current.supersededBy();
         if (req.marker()) {
@@ -540,6 +543,11 @@ public class InstinctService {
             return false;
         }
         if (req.sessionId() == null || req.sessionId().isBlank()) {
+            return false;
+        }
+        // The import namespace is reserved for imports, so the import's lookup of an earlier row by
+        // session id can only ever meet rows that an import wrote.
+        if ("import".equals(source) != req.sessionId().startsWith(IMPORT_SESSION_PREFIX)) {
             return false;
         }
         if (doubt) {

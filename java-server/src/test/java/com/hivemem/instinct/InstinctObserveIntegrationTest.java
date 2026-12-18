@@ -150,7 +150,8 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
     }
 
     private static ObserveRequest withSource(String source, String trigger) {
-        return new ObserveRequest("support", null, "new", null, true, OffsetDateTime.now(), "import:box-1:p/" + trigger,
+        String session = "import".equals(source) ? "import:box-1:p/" + trigger : "s-cap-" + trigger;
+        return new ObserveRequest("support", null, "new", null, true, OffsetDateTime.now(), session,
                 "box-1", "proj-a", "Project A", "global", trigger, ACTION, "", "q", source, "file.md");
     }
 
@@ -281,6 +282,71 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
 
         assertThat(again.instinctId()).isEqualTo(first.instinctId());
         assertThat(supportRows(first.instinctId())).isEqualTo(2);
+    }
+
+    private ObserveResult importFrom(String projectKey, String relation, UUID id, String session) {
+        return service.observe(principal, new ObserveRequest("support", id, relation, null, false,
+                OffsetDateTime.now().minusDays(1), session, "box-1", projectKey, "Project", "project", null, null, "",
+                "q", "import", "rule.md"));
+    }
+
+    private String scopeKind(UUID id) {
+        return instinctTestDsl.fetchOne("SELECT scope_kind FROM instincts WHERE id = ?", id).get(0, String.class);
+    }
+
+    @Test
+    void anImportFromASecondProjectMakesAProjectRuleGlobal() {
+        ObserveResult rule = observeNew("s1", OffsetDateTime.now().minusDays(2));
+        assertThat(scopeKind(rule.instinctId())).isEqualTo("project");
+
+        ObserveResult r = importFrom("proj-b", "same", rule.instinctId(), "import:box-1:-work-b/rule.md");
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(scopeKind(rule.instinctId())).isEqualTo("global");
+    }
+
+    @Test
+    void anImportFromTheSameProjectKeepsTheProjectScope() {
+        ObserveResult rule = observeNew("s1", OffsetDateTime.now().minusDays(2));
+
+        ObserveResult r = importFrom("proj-a", "same", rule.instinctId(), "import:box-1:-work-a/rule.md");
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(scopeKind(rule.instinctId())).isEqualTo("project");
+    }
+
+    @Test
+    void anImportNeedsTheImportSessionPrefix() {
+        ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                OffsetDateTime.now(), "s1", "box-1", "proj-a", "Project A", "project", TRIGGER, ACTION, "", "q",
+                "import", "rule.md"));
+
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("invalid");
+        assertThat(count("SELECT count(*) FROM instincts")).isZero();
+    }
+
+    @Test
+    void onlyAnImportMayUseTheImportSessionPrefix() {
+        for (String source : new String[] {"user_rule", "tool_fix", null}) {
+            ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                    OffsetDateTime.now(), "import:box-1:-work-a/rule.md", "box-1", "proj-a", "Project A", "project",
+                    TRIGGER, ACTION, "", "q", source, null));
+            assertThat(r.accepted()).as("source %s", source).isFalse();
+            assertThat(r.reason()).isEqualTo("invalid");
+        }
+        ObserveResult doubt = service.observe(principal, new ObserveRequest("doubt", null, null,
+                observeNew("s1", OffsetDateTime.now()).instinctId(), false, OffsetDateTime.now(),
+                "import:box-1:-work-a/rule.md", "box-1", "proj-a", "Project A", null, null, null, null, "q", null, null));
+        assertThat(doubt.reason()).isEqualTo("invalid");
+    }
+
+    @Test
+    void theClientsImportKeyIsAccepted() {
+        ObserveResult r = importOf("new", null, OffsetDateTime.now(), TRIGGER, "q");
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(r.created()).isTrue();
     }
 
     @Test
