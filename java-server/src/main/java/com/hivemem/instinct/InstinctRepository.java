@@ -84,7 +84,7 @@ public class InstinctRepository {
         return r.get("id", UUID.class);
     }
 
-    /** One row per instinct, kind, session and day; a repeat takes the newer time and quote. */
+    /** One row per instinct, kind, session and day; the newest statement wins, whatever the arrival order. */
     public void upsertEvidence(UUID instinctId, String kind, String sessionId, LocalDate observedOn,
                                OffsetDateTime observedAt, String machine, String projectKey, String quote,
                                String createdBy) {
@@ -93,7 +93,10 @@ public class InstinctRepository {
                                                machine, project_key, quote, created_by)
                 VALUES (?, ?, ?, ?::date, ?::timestamptz, ?, ?, ?, ?)
                 ON CONFLICT (instinct_id, kind, session_id, observed_on)
-                DO UPDATE SET observed_at = EXCLUDED.observed_at, quote = EXCLUDED.quote
+                DO UPDATE SET
+                    observed_at = GREATEST(instinct_evidence.observed_at, EXCLUDED.observed_at),
+                    quote = CASE WHEN EXCLUDED.observed_at >= instinct_evidence.observed_at
+                                 THEN EXCLUDED.quote ELSE instinct_evidence.quote END
                 """, instinctId, kind, sessionId, observedOn, observedAt, machine, projectKey, quote,
                 createdBy);
     }

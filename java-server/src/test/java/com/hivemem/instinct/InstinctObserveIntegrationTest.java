@@ -205,6 +205,43 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void embeddingRunsBeforeTheInstinctLockIsTaken() throws Exception {
+        CountDownLatch encoded = new CountDownLatch(1);
+        recordingEmbeddingClient.onEncode = encoded;
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<ObserveResult> pending = instinctTestDsl.transactionResult(cfg -> {
+                cfg.dsl().execute("SELECT pg_advisory_xact_lock(hashtext('instincts'))");
+                Future<ObserveResult> f = pool.submit(() -> observeNew("s1", OffsetDateTime.now()));
+                assertThat(encoded.await(5, TimeUnit.SECONDS))
+                        .as("embedding must run while the lock is held elsewhere").isTrue();
+                assertThat(f.isDone()).isFalse();
+                return f;
+            });
+            ObserveResult result = pending.get(30, TimeUnit.SECONDS);
+            assertThat(result.accepted()).isTrue();
+            assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void olderDeliveryOnTheSameSessionDayDoesNotMoveTheRowBack() {
+        OffsetDateTime later = OffsetDateTime.now(ZoneOffset.UTC).minusDays(1).withHour(11).withMinute(0)
+                .withSecond(0).withNano(0);
+        ObserveResult first = service.observe(principal,
+                support("new", null, later, "s1", TRIGGER, ACTION, "later words"));
+        service.observe(principal,
+                support("same", first.instinctId(), later.minusHours(1), "s1", null, null, "earlier words"));
+
+        var row = instinctTestDsl.fetchOne(
+                "SELECT observed_at, quote FROM instinct_evidence WHERE instinct_id = ?", first.instinctId());
+        assertThat(row.get("quote", String.class)).isEqualTo("later words");
+        assertThat(row.get("observed_at", OffsetDateTime.class).toInstant()).isEqualTo(later.toInstant());
+    }
+
+    @Test
     void doubtKindIsNotHandledYet() {
         ObserveResult r = service.observe(principal, new ObserveRequest("doubt", null, null, null, false,
                 OffsetDateTime.now(), "s1", null, null, null, "global", TRIGGER, ACTION, "", "q", null, null));

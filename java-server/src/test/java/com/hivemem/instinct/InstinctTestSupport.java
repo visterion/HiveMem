@@ -34,6 +34,7 @@ abstract class InstinctTestSupport {
     @BeforeEach
     void cleanInstinctTables() {
         recordingEmbeddingClient.calls.set(0);
+        recordingEmbeddingClient.onEncode = null;
         instinctTestDsl.execute("DELETE FROM instinct_evidence");
         instinctTestDsl.execute("DELETE FROM instincts");
         instinctTestDsl.execute("DELETE FROM instinct_clients");
@@ -53,9 +54,16 @@ abstract class InstinctTestSupport {
         private final FixedEmbeddingClient delegate = new FixedEmbeddingClient();
         final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
 
+        /** When set, counted down on every encodeDocument call. */
+        volatile java.util.concurrent.CountDownLatch onEncode;
+
         @Override
         public java.util.List<Float> encodeDocument(String text) {
             calls.incrementAndGet();
+            java.util.concurrent.CountDownLatch latch = onEncode;
+            if (latch != null) {
+                latch.countDown();
+            }
             if (text != null && text.contains("explode")) {
                 throw new IllegalStateException("embedding service unavailable");
             }

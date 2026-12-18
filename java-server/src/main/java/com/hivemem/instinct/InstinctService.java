@@ -115,7 +115,6 @@ public class InstinctService {
                     && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
                 repository.makeGlobal(id);
             }
-            repository.clearOff(id);
 
             InstinctState state = state(id, now);
             log.info("instinct observed id={} created={} supportRows={} strength={}", id, created,
