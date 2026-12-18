@@ -133,12 +133,12 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   calls the new rule the opposite of the same stored rule, the old rule is **replaced**
   (superseded) by the new one at once. When the old rule is global and you named no project, the new
   one is stored as global too, whatever scope the model chose, so that no project is left with
-  neither. When the two do not name the same rule, the doubted rule gets
-  a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
-  two linked opposites only the one stated more recently is injected (an import is no statement: a
-  rule known only from imports gives way to its stated opposite). If the judge calls a reversal
-  new or an exception, the old rule is not replaced: it gets one doubt and stays beside the new
-  rule until further doubts switch it off or you retire it.
+  neither. When the two do not name the same rule, the doubted rule gets a doubt, and a rule the
+  judge calls the opposite gets a doubt that links it to the new rule; of two linked opposites only
+  the one stated more recently is injected (an import is no statement: a rule known only from imports
+  gives way to its stated opposite). If the judge calls a reversal new or an exception, the old rule
+  is not replaced: it gets one doubt and stays beside the new rule until further doubts switch it off
+  or you retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
   before deleting anything"), the judge is to call the new rule an exception. The general rule then
   **stays**, and the exception is stored as a rule of its own. The general rule gets one doubt only
@@ -571,9 +571,9 @@ nothing was classified for three days although prompts were eligible.
 429, or a failed judge call) waits in
 `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`: at most 50 entries (the oldest
 is dropped) and 14 days (removed by the next hook after that). An entry that seems to come from the
-future, because the clock was set back, is kept when it is less than a day ahead. Other 4xx
-answers and refusals drop the observation. Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
-entries per run) and by `flush`.
+future, because the clock was set back, is kept when it is less than a day ahead. Other 4xx answers
+and refusals drop the observation. Everything dropped is counted. The outbox is sent at the end of
+each turn (`stop`, at most 5 entries per run) and by `flush`.
 
 ### A refused token
 
@@ -624,9 +624,9 @@ up on the server, and no client can see the others' attempts. To drop the pause 
   module you changed" against "run the full test suite"). It then often answers exception, so the old
   rule is not replaced: both rules stay on, the old one with one doubt. This is the safer side to
   err on, because a general rule is not lost. When Claude keeps following the old rule, retire it
-  with `/instincts`. On the evaluation script's sets, the doubts with a replacement usually miss
-  their threshold, mostly because a reversal is taken for an exception; the opposites now and then
-  miss theirs.
+  with `/instincts`. On the evaluation script's sets, the doubts with a replacement and the opposites
+  usually pass their thresholds, at times only just; what is missed is mostly a reversal taken for an
+  exception.
 - Instincts are not synced between HiveMem instances; `instinct_update` writes no `ops_log` row.
 - How well the model calls work for you is not stated here as a figure: measure it with the
   evaluation script below.
