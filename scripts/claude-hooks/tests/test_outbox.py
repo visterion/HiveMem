@@ -21,7 +21,7 @@ def doubt_entry(n):
 class OutboxTest(CaptureCase):
     def setUp(self):
         super().setUp()
-        self.outbox = hi.Outbox(self.outbox_dir)
+        self.outbox = hi.Outbox(self.outbox_dir, drop=self.health.bump)
 
     def capture_rule(self, judge=None):
         self.seed(prompt_seq=1)
@@ -66,7 +66,7 @@ class OutboxTest(CaptureCase):
                 self.capture_rule()
                 self.instance.routes[path] = (200, ACCEPTED if path.endswith("observe") else {"items": ITEMS})
                 self.assertEqual(len(self.outbox.entries()), 1)
-                os.unlink(os.path.join(self.state_dir, "breaker-server"))
+                os.unlink(os.path.join(self.state_dir, "breaker-capture"))
                 self.flush()
                 self.assertEqual(self.outbox.entries(), [])
 
@@ -101,6 +101,85 @@ class OutboxTest(CaptureCase):
                 self.flush()
                 self.assertEqual(self.instance.requests, [])
 
+    def test_auth_timeout_and_rate_limit_answers_keep_the_entry(self):
+        for path in ("/hooks/instincts/observe", "/hooks/instincts/nearby"):
+            for status in (401, 403, 408, 429):
+                with self.subTest(path=path, status=status):
+                    self.instance.routes[path] = (status, {})
+                    self.capture_rule()
+                    self.assertEqual(len(self.outbox.entries()), 1)
+                    self.instance.routes[path] = (200, ACCEPTED if path.endswith("observe") else {"items": ITEMS})
+                    self.flush()
+                    self.assertEqual(self.outbox.entries(), [])
+        self.assertEqual(self.health.snapshot()["today"]["dropped"], 0)
+
+    def test_a_kept_answer_is_not_retried_within_the_same_drain(self):
+        for n in range(1, 4):
+            self.outbox.put(doubt_entry(n))
+        self.instance.routes["/hooks/instincts/observe"] = (429, {})
+        self.flush()
+        self.assertEqual(len(self.observed()), 1)
+        self.assertEqual(len(self.outbox.entries()), 3)
+
+    def test_other_4xx_drop(self):
+        for status in (400, 409, 413, 422):
+            with self.subTest(status=status):
+                self.instance.routes["/hooks/instincts/observe"] = (status, {})
+                self.capture_rule()
+                self.assertEqual(self.outbox.entries(), [])
+        self.assertEqual(self.health.reasons().get("dropped_server"), 4)
+
+    # -- bounds of one drain and what is lost --------------------------------------------------
+
+    def test_one_drain_handles_at_most_five_entries(self):
+        for n in range(1, 8):
+            self.outbox.put(doubt_entry(n))
+        self.flush()
+        self.assertEqual(len(self.observed()), 5)
+        self.assertEqual([e["doubted_id"] for e in self.outbox.entries()],
+                         [doubt_entry(n)["doubted_id"] for n in (6, 7)])
+
+    def test_one_drain_stops_after_its_time(self):
+        for n in range(1, 5):
+            self.outbox.put(doubt_entry(n))
+        self.instance.routes["/hooks/instincts/observe"] = (200, ACCEPTED, 0.15)
+        with mock.patch.object(hi, "DRAIN_SECONDS", 0.2):
+            self.flush()
+        self.assertEqual(len(self.observed()), 2)
+        self.assertEqual(len(self.outbox.entries()), 2)
+
+    def test_an_evicted_entry_is_counted(self):
+        outbox = hi.Outbox(self.outbox_dir, drop=self.health.bump)
+        for n in range(1, 53):
+            outbox.put(doubt_entry(n))
+        self.assertEqual(self.health.reasons().get("dropped_evicted"), 2)
+        self.assertEqual(self.health.snapshot()["today"]["dropped"], 2)
+
+    def test_an_expired_entry_is_counted_once(self):
+        self.outbox.put(doubt_entry(1))
+        path = os.path.join(self.outbox_dir, "outbox.jsonl")
+        with open(path) as f:
+            line = json.loads(f.readline())
+        line["queued_at"] = time.time() - 15 * 86400
+        with open(path, "w") as f:
+            f.write(json.dumps(line) + "\n")
+        self.outbox.put(doubt_entry(2))
+        self.flush()
+        self.flush()
+        self.assertEqual(self.health.reasons().get("dropped_expired"), 1)
+
+    def test_an_observation_that_cannot_be_queued_is_counted(self):
+        import fcntl
+
+        self.instance.routes["/hooks/instincts/observe"] = (503, {})
+        os.makedirs(self.outbox_dir, exist_ok=True)
+        fd = os.open(os.path.join(self.outbox_dir, "outbox.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with mock.patch.object(hi, "OUTBOX_LOCK_WAIT", 0.1):
+            self.capture_rule()
+        self.assertEqual(self.health.reasons().get("dropped_unqueued"), 1)
+
     def test_4xx_on_nearby_drops(self):
         self.instance.routes["/hooks/instincts/nearby"] = (400, {"error": "text is too long"})
         self.capture_rule()
@@ -112,7 +191,7 @@ class OutboxTest(CaptureCase):
     def test_flush_runs_nearby_and_the_judge_again(self):
         self.instance.routes["/hooks/instincts/observe"] = (502, {})
         self.capture_rule(judge={"relation": "new", "id": ""})
-        os.unlink(os.path.join(self.state_dir, "breaker-server"))
+        os.unlink(os.path.join(self.state_dir, "breaker-capture"))
         self.instance.routes["/hooks/instincts/observe"] = (200, ACCEPTED)
         self.instance.requests.clear()
         child = self.flush(judge={"relation": "same", "id": "R02"})
@@ -182,6 +261,7 @@ class OutboxTest(CaptureCase):
                 f.write(json.dumps(dict(entry, id="broken%d" % n, queued_at=time.time())) + "\n")
         self.outbox.put(doubt_entry(6))
         self.flush()
+        self.flush()
         self.assertEqual([b["doubted_id"] for b in self.observed()],
                          [doubt_entry(1)["doubted_id"], doubt_entry(6)["doubted_id"]])
         self.assertEqual(self.outbox.entries(), [])
@@ -237,8 +317,10 @@ class OutboxTest(CaptureCase):
             out, err = proc.communicate(timeout=30)
             self.assertEqual((proc.returncode, out, err), (0, b"", b""))
         delivered = [b["doubted_id"] for b in self.observed()]
-        self.assertEqual(sorted(delivered), sorted(doubt_entry(n)["doubted_id"] for n in range(1, 11)))
-        self.assertEqual(self.outbox.entries(), [])
+        remaining = [e["doubted_id"] for e in self.outbox.entries()]
+        self.assertEqual(len(delivered), len(set(delivered)))
+        self.assertEqual(sorted(delivered + remaining), sorted(doubt_entry(n)["doubted_id"] for n in range(1, 11)))
+        self.assertGreaterEqual(len(delivered), 5)
 
 
 if __name__ == "__main__":

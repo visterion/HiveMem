@@ -76,6 +76,28 @@ class SyncPathTest(HookTestCase):
         self.assertNotIn("project_label", instance.requests[0]["body"])
         self.assertEqual(instance.requests[0]["path"], "/hooks/context")
 
+    def test_session_start_says_when_the_token_is_rejected(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                self.start_instance().routes["/hooks/instincts/digest"] = (status, {"error": "no"})
+                code, out = self.run_hook("session-start", {"session_id": SID, "cwd": self._tmp.name})
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out), {"systemMessage": "HiveMem: hook token rejected (%d) \u2014 "
+                                                   "context and instincts are off on this machine" % status})
+                self.assertEqual(out.count("\n"), 1)
+
+    def test_session_start_stays_silent_on_other_errors(self):
+        for status in (400, 404, 500):
+            with self.subTest(status=status):
+                self.start_instance().routes["/hooks/instincts/digest"] = (status, {"error": "no"})
+                self.assertEqual(self.run_hook("session-start", {"session_id": SID, "cwd": self._tmp.name}), (0, ""))
+
+    def test_context_stays_silent_when_the_token_is_rejected(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                self.start_instance().routes["/hooks/context"] = (status, {"error": "no"})
+                self.assertEqual(self.run_hook("context", self.prompt_input()), (0, ""))
+
     def test_session_start_posts_digest_with_health_counters(self):
         instance = self.start_instance()
         instance.routes["/hooks/instincts/digest"] = (200, DIGEST)
@@ -145,6 +167,8 @@ class SyncPathTest(HookTestCase):
         instance = self.start_instance()
         for name, (route, url) in cases.items():
             for command in ("context", "session-start"):
+                if (name, command) == ("401", "session-start"):
+                    continue  # the one deliberate message: test_session_start_says_when_the_token_is_rejected
                 with self.subTest(case=name, command=command):
                     if route is not None:
                         instance.default = route

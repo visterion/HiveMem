@@ -727,10 +727,14 @@ class Health:
         self._update(lambda record: self._bump(record, name))
 
     def child_failed(self, error):
+        """One failed prompt (or drained entry). error None: the class of the last failure stays."""
         def mutate(record):
             record["consecutive_failures"] += 1
             record["failing_since"] = record["failing_since"] or _now_iso()
-            record["last_error"] = error if error in ERROR_CLASSES else "no_output"
+            if error is None:
+                record["last_error"] = record["last_error"] or "no_output"
+            else:
+                record["last_error"] = error if error in ERROR_CLASSES else "no_output"
             self._bump(record, "failed_child")
 
         self._update(mutate)
@@ -782,22 +786,19 @@ def _pasted_tags(prompt):
 
 
 def _paired_blocks(tags):
-    """The blocks when every tag pairs up: each opening carries an id and ends at the next closing
-    tag with the same id, nothing stands outside a block. Otherwise None."""
-    if sum(1 for tag in tags if tag[2]) * 2 != len(tags):
+    """The blocks when the tags pair up without any doubt, else None: they alternate opening,
+    closing; each pair carries the same id; no id is used by two blocks; so no tag stands inside a
+    block or outside one. A paste that forges a closing and a re-opening tag fails this."""
+    if len(tags) % 2:
         return None
-    spans, i = [], 0
-    while i < len(tags):
-        start, _, closing, ident = tags[i]
-        if closing or ident is None:
+    spans, seen = [], set()
+    for i in range(0, len(tags), 2):
+        opening, closing = tags[i], tags[i + 1]
+        ident = opening[3]
+        if opening[2] or not closing[2] or ident is None or closing[3] != ident or ident in seen:
             return None
-        j = i + 1
-        while j < len(tags) and not (tags[j][2] and tags[j][3] == ident):
-            j += 1
-        if j == len(tags):
-            return None
-        spans.append((start, tags[j][1]))
-        i = j + 1
+        seen.add(ident)
+        spans.append((opening[0], closing[1]))
     return spans
 
 
@@ -837,15 +838,28 @@ def _is_marker(prompt):
     return re.match(r"\s*(neue[rn]?\s+regel|new\s+rule)\b", prompt, re.IGNORECASE) is not None
 
 
+def _typed_start_ok(prompt):
+    """The prompt does not look generated or like a command: it starts (after whitespace) neither
+    with `<`, `/` or `!` (a pasted block's opening tag excepted), nor does its text after stripping
+    pasted blocks, and its first pasted-content tag is not a closing tag."""
+    raw = prompt.lstrip()
+    if raw[:1] in ("<", "/", "!") and not raw.startswith("<pasted_content"):
+        return False
+    tags = _pasted_tags(prompt)
+    if tags and tags[0][2]:
+        return False
+    return strip_pasted(prompt).lstrip()[:1] not in ("<", "/", "!")
+
+
 def eligible(prompt, state):
     """(eligible, marker) for a typed prompt, given the session state after its counter was raised."""
+    if not _typed_start_ok(prompt):
+        return False, False
     if _is_marker(prompt):
         return True, True
     if state.get("prompt_seq", 0) < 2:
         return False, False
     typed = strip_pasted(prompt)
-    if typed.lstrip()[:1] in ("<", "/", "!"):
-        return False, False
     if typed.strip().lower().rstrip(".!") in META_PHRASES:
         return False, False
     return len(typed.split()) >= MIN_WORDS, False
@@ -860,6 +874,11 @@ NOT_AVAILABLE = "[not available]"
 MAX_CANDIDATES = 12
 MAX_TRIGGER, MAX_ACTION, MAX_WHY, MAX_QUOTE = 300, 400, 400, 200
 CHILD_TIMEOUT = 60
+CHILD_KILL_WAIT = 2.0
+CHILD_OUTPUT_LIMIT = 1 << 20
+MIN_QUOTE_WORDS, MIN_QUOTE_CHARS = 2, 8
+CHILD_BREAKER = "child"  # open after a timeout or a missing claude: no model call for a while
+CAPTURE_BREAKER = "capture"  # capture's own server calls, apart from context and session-start
 CHILD_SECRETS = ("HIVEMEM_HOOK_TOKEN", "HIVEMEM_ADMIN_TOKEN")
 FEATURE_BREAKER = "feature"
 
@@ -872,10 +891,11 @@ STRUCTURAL_TAGS = ("active_rules", "assistant_previous_message", "user_message",
 
 def _neutral(text):
     """text with the `<` of every opening or closing structural tag of the model inputs, in any
-    letter case, written as `&lt;`, so that no value can close or open a section. Nothing else changes."""
+    letter case and with whitespace around the `/`, written as `&lt;`, so that no value can close or
+    open a section. Nothing else changes."""
     import re
 
-    return re.sub(r"<(?=/?(?:%s))" % "|".join(STRUCTURAL_TAGS), "&lt;", text, flags=re.IGNORECASE)
+    return re.sub(r"<(?=\s{0,16}/?\s{0,16}(?:%s))" % "|".join(STRUCTURAL_TAGS), "&lt;", text, flags=re.IGNORECASE)
 
 
 def _clean(text, secrets=()):
@@ -913,9 +933,9 @@ def formulation_input(prompt, secrets=()):
     return "<user_message>\n%s\n</user_message>" % _typed_text(prompt, secrets)
 
 
-def judge_input(items, rule):
+def judge_input(items, rule, secrets=()):
     return ("<existing_rules>\n%s\n</existing_rules>\n<new_rule>\n%s -> %s\n</new_rule>"
-            % (_labelled(items), _neutral(rule["trigger"]), _neutral(rule["action"])))
+            % (_labelled(items, secrets), _clean(rule["trigger"], secrets), _clean(rule["action"], secrets)))
 
 
 def run_child(system, schema, message, env):
@@ -943,16 +963,27 @@ def run_child(system, schema, message, env):
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         _child["error"] = "child_missing"
+        Breaker(directory, CHILD_BREAKER).trip()
         return None
     try:
-        out, _ = proc.communicate(input=message.encode("utf-8", "replace"), timeout=CHILD_TIMEOUT)
-    except subprocess.TimeoutExpired:
+        error, out = _exchange_with_child(proc, message.encode("utf-8", "replace"))
+    except Exception:
+        error, out = "no_output", None
+    if error is None:
+        _close_pipes(proc)
+    else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except OSError:
             pass
-        proc.communicate()
-        _child["error"] = "child_timeout"
+        _close_pipes(proc)
+        try:
+            proc.wait(timeout=CHILD_KILL_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        _child["error"] = error
+        if error == "child_timeout":
+            Breaker(directory, CHILD_BREAKER).trip()
         return None
     if proc.returncode != 0:
         _child["error"] = "child_exit"
@@ -969,6 +1000,61 @@ def run_child(system, schema, message, env):
         _child["error"] = "no_output"
         return None
     return output
+
+
+def _close_pipes(proc):
+    for pipe in (proc.stdin, proc.stdout):
+        try:
+            if pipe is not None:
+                pipe.close()
+        except OSError:
+            pass
+
+
+def _exchange_with_child(proc, data):
+    """Writes data to the child's stdin and reads its stdout until it ends, within CHILD_TIMEOUT
+    and at most CHILD_OUTPUT_LIMIT bytes. (None, output) when the child ended in time, otherwise
+    ("child_timeout" or "no_output", None); then the caller kills it. Never waits unbounded: a
+    grandchild that left the process group and keeps stdout open costs at most the timeout."""
+    import selectors
+
+    deadline = time.monotonic() + CHILD_TIMEOUT
+    out, pos = bytearray(), 0
+    selector = selectors.DefaultSelector()
+    try:
+        os.set_blocking(proc.stdin.fileno(), False)
+        selector.register(proc.stdin, selectors.EVENT_WRITE)
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "child_timeout", None
+            for key, _ in selector.select(remaining):
+                if key.fileobj is proc.stdin:
+                    try:
+                        pos += os.write(proc.stdin.fileno(), data[pos:pos + 65536])
+                    except BlockingIOError:
+                        continue
+                    except OSError:  # the child closed its input: it will not read the rest
+                        pos = len(data)
+                    if pos >= len(data):
+                        selector.unregister(proc.stdin)
+                        proc.stdin.close()
+                else:
+                    chunk = os.read(proc.stdout.fileno(), 65536)
+                    if not chunk:
+                        selector.unregister(proc.stdout)
+                        continue
+                    out += chunk
+                    if len(out) > CHILD_OUTPUT_LIMIT:
+                        return "no_output", None
+    finally:
+        selector.close()
+    try:
+        proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except Exception:  # subprocess.TimeoutExpired
+        return "child_timeout", None
+    return None, bytes(out)
 
 
 def _conforms(answer, schema):
@@ -1028,6 +1114,9 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=()):
         return fail("length")
     if not quote or not _quote_found(quote, typed_prompt):
         return fail("quote")
+    normalized = _normalized(quote)
+    if len(normalized.split()) < MIN_QUOTE_WORDS or len(normalized) < MIN_QUOTE_CHARS:
+        return fail("quote_short")
     fields = (trigger, action, why, quote) if with_rule else (quote,)
     if any(contains_secret(value, secrets) for value in fields):
         return fail("secret")
@@ -1046,6 +1135,10 @@ DELIVERED, DROPPED, KEEP = "delivered", "dropped", "keep"
 OUTBOX_MAX_ENTRIES = 50
 OUTBOX_MAX_AGE = 14 * 86400
 OUTBOX_LOCK_WAIT = 5.0
+DRAIN_ENTRIES = 5
+DRAIN_SECONDS = 120
+# Answers that say "not now" (token rejected, timeout, rate limit): the entry stays queued.
+KEEP_STATUSES = (401, 403, 408, 429)
 
 
 def outbox_dir(env):
@@ -1065,33 +1158,49 @@ class Outbox:
     so that an entry put while it runs survives.
     """
 
-    def __init__(self, directory):
+    def __init__(self, directory, drop=None):
         self.dir = directory
         self.path = os.path.join(directory, "outbox.jsonl")
+        self.drop = drop  # called with "dropped_expired" / "dropped_evicted" for each entry lost
 
-    def entries(self):
+    def _load(self):
+        """(entries still valid, number of expired ones)."""
         try:
             with open(self.path, encoding="utf-8") as f:
                 lines = f.readlines()
         except OSError:
-            return []
-        now, out = time.time(), []
+            return [], 0
+        now, out, expired = time.time(), [], 0
         for line in lines:
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if (isinstance(entry, dict) and isinstance(entry.get("id"), str)
-                    and isinstance(entry.get("queued_at"), (int, float))
-                    and 0 <= now - entry["queued_at"] < OUTBOX_MAX_AGE):
+            if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)
+                    and isinstance(entry.get("queued_at"), (int, float))):
+                continue
+            if 0 <= now - entry["queued_at"] < OUTBOX_MAX_AGE:
                 out.append(entry)
-        return out
+            else:
+                expired += 1
+        return out, expired
+
+    def entries(self):
+        return self._load()[0]
 
     def _rewrite(self, change):
         _private_dir(self.dir)
         with _locked(os.path.join(self.dir, "outbox.lock"), OUTBOX_LOCK_WAIT):
-            entries = change(self.entries())[-OUTBOX_MAX_ENTRIES:]
+            entries, expired = self._load()
+            entries = change(entries)
+            evicted = max(0, len(entries) - OUTBOX_MAX_ENTRIES)
+            entries = entries[evicted:]
             _atomic_write(self.path, "".join(json.dumps(e) + "\n" for e in entries))
+        # Counted after the lock is released; a rewrite removes what it counts, so each loss counts once.
+        if self.drop is not None:
+            for reason, n in (("dropped_expired", expired), ("dropped_evicted", evicted)):
+                for _ in range(n):
+                    self.drop(reason)
 
     def put(self, entry):
         fresh = dict(entry, id=os.urandom(8).hex(), queued_at=time.time())
@@ -1099,15 +1208,17 @@ class Outbox:
 
     def drain(self, deliver):
         """Hands each entry, oldest first, to deliver; removes it unless deliver returns KEEP, and
-        stops at the first KEEP (the server or the model is not available)."""
+        stops at the first KEEP (the server or the model is not available). One drain handles at
+        most DRAIN_ENTRIES entries and starts none after DRAIN_SECONDS; the rest waits."""
         if not os.path.exists(self.path):
             return
         finished = set()
+        deadline = time.monotonic() + DRAIN_SECONDS
         try:
             with _locked(os.path.join(self.dir, "outbox.drain.lock"), 0):
                 try:
-                    for entry in self.entries():
-                        if deliver(entry) == KEEP:
+                    for entry in self.entries()[:DRAIN_ENTRIES]:
+                        if time.monotonic() >= deadline or deliver(entry) == KEEP:
                             break
                         finished.add(entry["id"])
                 finally:
@@ -1121,7 +1232,7 @@ def _server_outcome(ctx, status, health):
     """None for a 2xx answer, else what to do with the observation."""
     if 200 <= status < 300:
         return None
-    if status == 0 or status >= 500:
+    if status == 0 or status >= 500 or status in KEEP_STATUSES:
         return KEEP
     if status in (404, 405):
         Breaker(ctx.dir, FEATURE_BREAKER).trip()  # the server has no instincts: stop asking for a while
@@ -1129,10 +1240,10 @@ def _server_outcome(ctx, status, health):
     return DROPPED
 
 
-def _judged(ctx, rule, project, health):
+def _judged(ctx, rule, project, health, tally):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates."""
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
-                           ctx.env, ctx.breaker)
+                           ctx.env, ctx.capture_breaker)
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome, None, None
@@ -1140,9 +1251,12 @@ def _judged(ctx, rule, project, health):
     items = [i for i in (items if isinstance(items, list) else []) if _valid_rule(i)][:MAX_CANDIDATES]
     if not items:
         return None, "new", None
-    answer = run_child(JUDGE_SYSTEM, JUDGE_SCHEMA, judge_input(items, rule), ctx.env)
-    if not _conforms(answer, JUDGE_SCHEMA):
-        health.child_failed(_child["error"] if answer is None else "no_output")
+    if Breaker(ctx.dir, CHILD_BREAKER).open():
+        return KEEP, None, None
+    answer = _ask(JUDGE_SYSTEM, JUDGE_SCHEMA, judge_input(items, rule, ctx.secrets), ctx, tally)
+    if answer is None:
+        if tally is None:  # a drained entry, not a prompt: its failure counts on its own
+            health.child_failed(_child["error"] or "no_output")
         return KEEP, None, None
     instinct_id = _id_for_label(answer["id"], items)
     if answer["relation"] == "new" or instinct_id is None:
@@ -1166,24 +1280,30 @@ def _valid_entry(entry):
             and (doubted is None or isinstance(doubted, str)))
 
 
-def deliver(ctx, entry):
-    """Sends one distilled observation; DELIVERED, DROPPED (counted, never retried) or KEEP."""
+def deliver(ctx, entry, tally=None):
+    """Sends one distilled observation; DELIVERED, DROPPED (counted, never retried) or KEEP.
+
+    tally collects the outcome of the model calls of the prompt being captured; None in a drain.
+    While the main or the capture breaker is open, nothing is sent: the entry is kept.
+    """
     health = Health(ctx.dir)
     if not _valid_entry(entry):
         health.bump("dropped_corrupt")
         return DROPPED
+    if ctx.breaker.open() or ctx.capture_breaker.open():
+        return KEEP
     body = {k: entry.get(k) for k in ("quote", "session_id", "machine", "project_key", "project_label",
                                        "observed_at")}
     rule = entry.get("rule")
     if rule is None:
         body.update(kind="doubt", doubted_id=entry.get("doubted_id"))
     else:
-        outcome, relation, instinct_id = _judged(ctx, rule, entry.get("project_key"), health)
+        outcome, relation, instinct_id = _judged(ctx, rule, entry.get("project_key"), health, tally)
         if outcome is not None:
             return outcome
         body.update(rule, kind="support", relation=relation, instinct_id=instinct_id, marker=bool(entry.get("marker")),
                     source="user_rule", doubted_id=entry.get("doubted_id"))
-    status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.breaker)
+    status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker)
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome
@@ -1194,7 +1314,7 @@ def deliver(ctx, entry):
 
 
 def drain_outbox(ctx):
-    Outbox(outbox_dir(ctx.env)).drain(lambda entry: deliver(ctx, entry))
+    Outbox(outbox_dir(ctx.env), drop=Health(ctx.dir).bump).drain(lambda entry: deliver(ctx, entry))
 
 
 # --------------------------------------------------------------------------------------------
@@ -1213,6 +1333,7 @@ class Context:
         self.dir = state_dir(env)
         self.state = State(self.dir)
         self.breaker = Breaker(self.dir)
+        self.capture_breaker = Breaker(self.dir, CAPTURE_BREAKER)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
 
 
@@ -1271,7 +1392,12 @@ def cmd_session_start(ctx):
         payload = _with_project(ctx, {
             "session_id": ctx.session_id, "cwd": ctx.input.get("cwd"), "source": ctx.input.get("source"),
             "machine": socket.gethostname(), "health": health_snapshot(ctx.dir)})
-        answer = post("/hooks/instincts/digest", payload, ctx.env, ctx.breaker)
+        status, answer = request("/hooks/instincts/digest", payload, ctx.env, ctx.breaker)
+        if status in (401, 403):
+            # The one deliberate output on failure: a rejected token switches everything off silently.
+            _print_answer(ctx, {"systemMessage": "HiveMem: hook token rejected (%d) \u2014 context and instincts "
+                                                 "are off on this machine" % status})
+            return
         if answer is None:
             return
         _print_answer(ctx, answer)
@@ -1304,17 +1430,32 @@ def _raise_prompt_seq(data):
     data["prompt_seq"] += 1
 
 
-def _ask(system, schema, message, ctx, health):
-    """One child call whose answer has the schema's shape, or None (counted as a child failure)."""
+def _ask(system, schema, message, ctx, tally):
+    """One child call whose answer has the schema's shape, or None. The outcome goes into tally
+    ({"ok": any call succeeded, "error": class of the last failure}) when one is given."""
     _child["error"] = None
     answer = run_child(system, schema, message, ctx.env)
     if not _conforms(answer, schema):
-        health.child_failed(_child["error"] if answer is None else "no_output")
+        if answer is not None:
+            _child["error"] = "no_output"
+        if tally is not None:
+            tally["error"] = _child["error"] or "no_output"
         return None
+    if tally is not None:
+        tally["ok"] = True
     return answer
 
 
-def _distil(ctx, prompt, data, marker, health):
+def _settle(health, tally):
+    """A prompt counts as one success only when every model call it needed succeeded, and as one
+    failure (the run goes on, last_ok_at stays) when any of them failed."""
+    if tally["error"] is not None:
+        health.child_failed(tally["error"])
+    elif tally["ok"]:
+        health.child_ok()
+
+
+def _distil(ctx, prompt, data, marker, health, tally):
     """The model calls and the checks on their answers: the distilled observation, or None.
 
     Step 1, the classifier, sees the session rules and the assistant's message, which may carry
@@ -1325,10 +1466,9 @@ def _distil(ctx, prompt, data, marker, health):
     """
     decision = {"kind": "rule", "rule_id": "", "content_from": "user"}  # the user marked it: always a rule
     if not marker:
-        decision = _ask(CLASSIFY_SYSTEM, CLASSIFY_SCHEMA, classifier_input(prompt, data, ctx.secrets), ctx, health)
+        decision = _ask(CLASSIFY_SYSTEM, CLASSIFY_SCHEMA, classifier_input(prompt, data, ctx.secrets), ctx, tally)
         if decision is None:
             return None
-        health.child_ok()
         if decision["kind"] == "none":
             return None
         if decision["kind"] == "doubt" and not decision["action"].strip():
@@ -1341,11 +1481,9 @@ def _distil(ctx, prompt, data, marker, health):
         if decision["kind"] == "doubt" and _id_for_label(decision["rule_id"], data["rules"]) is None:
             health.bump("dropped_rule_id")
             return None
-    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(prompt, ctx.secrets), ctx, health)
+    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(prompt, ctx.secrets), ctx, tally)
     if rule is None:
         return None
-    if marker:
-        health.child_ok()
     answer = dict(rule, kind=decision["kind"], rule_id=decision["rule_id"], content_from=decision["content_from"])
     return check_result(answer, prompt, data["rules"], health.bump, ctx.secrets)
 
@@ -1364,18 +1502,31 @@ def cmd_capture(ctx):
     if not ok or Breaker(ctx.dir, FEATURE_BREAKER).open():
         return
     health.bump("eligible")
-    found = _distil(ctx, prompt, data, marker, health)
-    if found is None:
+    if Breaker(ctx.dir, CHILD_BREAKER).open():
+        health.child_failed(None)  # the model is known to fail: no call, one more failure in the run
         return
-    health.bump("doubts" if found["kind"] == "doubt" else "rules")
+    tally = {"ok": False, "error": None}
+    try:
+        found = _distil(ctx, prompt, data, marker, health, tally)
+        if found is not None:
+            _store(ctx, found, marker, health, tally)
+    finally:
+        _settle(health, tally)
 
+
+def _store(ctx, found, marker, health, tally):
+    """Counts a distilled observation and sends it, or queues it when the server cannot take it now."""
     import socket
 
+    health.bump("doubts" if found["kind"] == "doubt" else "rules")
     key, label = project_key(ctx.input.get("cwd"), ctx.dir)
     entry = dict(found, marker=marker, session_id=ctx.session_id, machine=socket.gethostname(),
                  project_key=key, project_label=label, observed_at=_now_iso())
-    if deliver(ctx, entry) == KEEP:
-        Outbox(outbox_dir(ctx.env)).put(entry)
+    if deliver(ctx, entry, tally) == KEEP:
+        try:
+            Outbox(outbox_dir(ctx.env), drop=health.bump).put(entry)
+        except OSError:  # the outbox lock was not to be had in time
+            health.bump("dropped_unqueued")
 
 
 def cmd_flush(ctx):

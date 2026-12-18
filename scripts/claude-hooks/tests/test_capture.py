@@ -500,9 +500,8 @@ class TwoStepTest(CaptureCase):
                 self.assertEqual(self.instance.requests, [])
                 self.assertEqual(hi.Outbox(self.outbox_dir).entries(), [])
         snapshot = self.health.snapshot()
-        # Each capture's step 1 succeeded before its step 2 failed, so the run of failures is 1 long.
         self.assertEqual((snapshot["today"]["failed"], snapshot["consecutive_failures"], snapshot["last_error"]),
-                         (2, 1, "no_output"))
+                         (2, 2, "no_output"))
         self.assertEqual(snapshot["today"]["rules"], 0)
 
     def test_step_two_quote_must_be_in_the_typed_text(self):
@@ -511,6 +510,130 @@ class TwoStepTest(CaptureCase):
         self.capture()
         self.assertEqual(self.observed(), [])
         self.assertEqual(self.health.reasons().get("dropped_quote"), 1)
+
+
+class PromptAccountingTest(CaptureCase):
+    """A prompt counts as a success only when every model call it needed succeeded."""
+
+    def succeed_once(self):
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(kind="none", quote=""))):
+            self.seed(prompt_seq=1)
+            self.capture()
+        return self.health.snapshot()["last_ok_at"]
+
+    def fail_five(self, child):
+        stamps = []
+        for _ in range(5):
+            with mock.patch.object(hi, "run_child", child):
+                self.seed(prompt_seq=1)
+                self.assertEqual(self.capture(), (0, ""))
+            stamps.append(self.health.snapshot()["failing_since"])
+        return stamps
+
+    def test_a_formulation_that_always_fails_builds_a_run(self):
+        last_ok = self.succeed_once()
+        stamps = self.fail_five(FakeChild(classify=classified(), formulate=None))
+        snapshot = self.health.snapshot()
+        self.assertEqual(snapshot["consecutive_failures"], 5)
+        self.assertEqual(len(set(stamps)), 1)
+        self.assertEqual(snapshot["failing_since"], stamps[0])
+        self.assertEqual(snapshot["last_ok_at"], last_ok)
+        self.assertEqual(snapshot["eligible_since_ok"], 5)
+        self.assertEqual(snapshot["today"]["classified"], 1)
+
+    def test_a_judge_that_always_fails_builds_a_run(self):
+        last_ok = self.succeed_once()
+        self.fail_five(FakeChild(classify=classified(), judge=None))
+        snapshot = self.health.snapshot()
+        self.assertEqual((snapshot["consecutive_failures"], snapshot["last_ok_at"], snapshot["eligible_since_ok"]),
+                         (5, last_ok, 5))
+        self.assertEqual(len(hi.Outbox(self.outbox_dir).entries()), 5)
+
+    def test_a_prompt_whose_calls_all_succeed_resets_the_run(self):
+        self.fail_five(FakeChild(classify=classified(), formulate=None))
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(), judge={"relation": "new", "id": ""})):
+            self.seed(prompt_seq=1)
+            self.capture()
+        snapshot = self.health.snapshot()
+        self.assertEqual((snapshot["consecutive_failures"], snapshot["failing_since"], snapshot["eligible_since_ok"]),
+                         (0, None, 0))
+        self.assertEqual(snapshot["today"]["classified"], 1)
+
+    def test_a_prompt_classified_none_is_a_success(self):
+        self.fail_five(FakeChild(classify=None))
+        self.succeed_once()
+        self.assertEqual(self.health.snapshot()["consecutive_failures"], 0)
+
+    def test_one_prompt_with_two_failing_calls_counts_once(self):
+        self.seed(prompt_seq=1)
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(), judge=None)):
+            self.capture()
+        self.assertEqual(self.health.snapshot()["today"]["failed"], 1)
+
+
+class QuoteMinimumTest(CaptureCase):
+    def test_a_quote_needs_two_words_and_eight_characters(self):
+        for quote in ("a", "formatter", "run it", "  run   it "):
+            with self.subTest(quote=quote):
+                self.instance.requests.clear()
+                with mock.patch.object(hi, "run_child", FakeChild(classify=classified(quote=quote))):
+                    self.seed(prompt_seq=1)
+                    self.capture(prompt="please run it, the formatter, before you commit")
+                self.assertEqual(self.observed(), [])
+        self.assertEqual(self.health.reasons().get("dropped_quote_short"), 4)
+        self.assertEqual(self.health.snapshot()["today"]["dropped"], 4)
+
+    def test_a_quote_of_two_words_and_eight_characters_passes(self):
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(quote="run it!!"),
+                                                          judge={"relation": "new", "id": ""})):
+            self.seed(prompt_seq=1)
+            self.capture(prompt="please run it!! before you commit")
+        self.assertEqual(len(self.observed()), 1)
+
+
+class CaptureBreakerTest(CaptureCase):
+    def test_a_failing_observe_trips_the_capture_breaker_not_the_main_one(self):
+        self.instance.routes["/hooks/instincts/observe"] = (503, {})
+        self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertFalse(hi.Breaker(self.state_dir).open())
+        self.assertTrue(hi.Breaker(self.state_dir, "capture").open())
+        self.instance.requests.clear()
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertEqual(self.instance.requests, [])
+        self.assertEqual(len(hi.Outbox(self.outbox_dir).entries()), 2)
+
+    def test_an_open_main_breaker_queues_without_a_network_attempt(self):
+        hi.Breaker(self.state_dir).trip()
+        self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertEqual(self.instance.requests, [])
+        self.assertEqual(len(hi.Outbox(self.outbox_dir).entries()), 1)
+
+    def test_a_slow_capture_call_does_not_silence_context(self):
+        self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": ITEMS}, 1.0)
+        self.instance.routes["/hooks/context"] = (200, {"hookSpecificOutput": {"additionalContext": "<ctx>"}})
+        self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        with mock.patch.object(hi, "TOTAL_TIMEOUT", 0.3):
+            self.capture()
+        code, out = self.run_hook("context", {"session_id": SID, "prompt": "hello there", "cwd": self._tmp.name})
+        self.assertIn("<ctx>", out)
+
+
+class JudgeInputTest(CaptureCase):
+    def test_the_judge_input_is_scrubbed_with_the_tokens(self):
+        self.instance.routes["/hooks/instincts/nearby"] = (
+            200, {"items": [dict(ITEMS[0], trigger="When sending " + TOKEN, action="Attach " + TOKEN + " always.")]})
+        child = self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        self.capture()
+        judge = child.messages(hi.JUDGE_SYSTEM)[0]
+        self.assertNotIn(TOKEN, judge)
+        self.assertIn("R01: When sending [redacted] -> Attach [redacted] always.", judge)
 
 
 TAGS = ("active_rules", "assistant_previous_message", "user_message", "existing_rules", "new_rule")
@@ -549,6 +672,12 @@ class NeutralisationTest(CaptureCase):
         self.assert_structure(judge, ("existing_rules", "new_rule"))
         self.assertIn("&lt;/existing_rules>", judge)
         self.assertIn("When writing &lt;/new_rule> docs", judge)
+
+    def test_whitespace_variants_are_caught(self):
+        for variant in ("< /user_message>", "</ user_message>", "<user_message >", "<  /  NEW_RULE>",
+                        "<\tactive_rules>"):
+            with self.subTest(variant=variant):
+                self.assertEqual(hi._neutral(variant), "&lt;" + variant[1:])
 
     def test_nothing_else_changes(self):
         self.assertEqual(hi._neutral("a < b, <user_messages>? <user_message <b>x</b> &lt;"),
@@ -645,6 +774,13 @@ class ConcurrentCaptureTest(CaptureCase):
         self.assertEqual((today["prompts_seen"], today["classified"]), (2, 2))
 
 
+def clear_child_breaker(directory):
+    try:
+        os.unlink(os.path.join(directory, "breaker-child"))
+    except FileNotFoundError:
+        pass
+
+
 def gone(pid, wait=3.0):
     """True when the process has ended (a zombie counts as ended)."""
     deadline = time.monotonic() + wait
@@ -668,13 +804,22 @@ record = {{"argv": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid(),
 if mode == "noread":
     # Never reads its input; leaves a grandchild in its process group.
     record["grandchild"] = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]).pid
+elif mode == "escape":
+    # A grandchild that leaves the process group and keeps stdout open.
+    record["escaped"] = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                         start_new_session=True).pid
+    sys.stdin.read()
 else:
     record["stdin"] = sys.stdin.read()
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps(record) + "\n")
 if mode == "exit1":
     sys.exit(1)
-if mode in ("sleep", "noread"):
+if mode in ("sleep", "noread", "escape"):
+    time.sleep(30)
+if mode == "flood":
+    sys.stdout.write("x" * (2 << 20))
+    sys.stdout.flush()
     time.sleep(30)
 answer = {{"type": "result", "is_error": mode == "is_error"}}
 if mode in ("ok", "is_error"):
@@ -743,6 +888,7 @@ class RealChildTest(CaptureCase):
                      ("sleep", bin_dir, "child_timeout"), ("noread", bin_dir, "child_timeout")]
             for n, (mode, path, error) in enumerate(cases, start=1):
                 with self.subTest(mode=mode, path=path):
+                    clear_child_breaker(self.state_dir)
                     started = time.monotonic()
                     snapshot = run(mode, path)
                     self.assertLess(time.monotonic() - started, 5)
@@ -761,6 +907,75 @@ class RealChildTest(CaptureCase):
         self.assertGreaterEqual(len([r for r in records if "grandchild" in r]), 2)
         for pid in pids:
             self.assertTrue(gone(pid), pid)
+
+
+class ChildBoundsTest(CaptureCase):
+    """More runs of the fake claude executable: the bounds of run_child and the child breaker."""
+
+    def setUp(self):
+        super().setUp()
+        bin_dir = os.path.join(self._tmp.name, "bin")
+        os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "claude"), "w") as f:
+            f.write(FAKE_CLAUDE.format(python=sys.executable))
+        os.chmod(os.path.join(bin_dir, "claude"), 0o755)
+        self.bin_dir = bin_dir
+        self.log = os.path.join(self._tmp.name, "claude.log")
+        patcher = mock.patch.object(hi, "CHILD_TIMEOUT", 0.5)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def child_env(self, mode):
+        return self.env(PATH=self.bin_dir, FAKE_MODE=mode, FAKE_LOG=self.log)
+
+    def records(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as f:
+            return [json.loads(line) for line in f]
+
+    def test_an_escaped_grandchild_holding_stdout_does_not_hold_the_call(self):
+        started = time.monotonic()
+        self.assertIsNone(hi.run_child(hi.CLASSIFY_SYSTEM, hi.CLASSIFY_SCHEMA, "x", self.child_env("escape")))
+        self.assertLess(time.monotonic() - started, 3.5)
+        self.assertEqual(hi._child["error"], "child_timeout")
+        escaped = self.records()[0]["escaped"]
+        os.kill(escaped, 9)
+        self.assertTrue(gone(escaped))
+
+    def test_output_over_one_mebibyte_is_no_output(self):
+        started = time.monotonic()
+        self.assertIsNone(hi.run_child(hi.CLASSIFY_SYSTEM, hi.CLASSIFY_SCHEMA, "x", self.child_env("flood")))
+        self.assertEqual(hi._child["error"], "no_output")
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_after_a_timeout_the_next_prompts_start_no_child(self):
+        env = self.child_env("sleep")
+        self.seed(prompt_seq=1)
+        self.capture(env=env)
+        self.assertTrue(hi.Breaker(self.state_dir, "child").open())
+        self.assertEqual(len(self.records()), 1)
+        for n in range(2, 5):
+            self.seed(prompt_seq=1)
+            started = time.monotonic()
+            self.assertEqual(self.capture(env=env), (0, ""))
+            self.assertLess(time.monotonic() - started, 0.4)
+            snapshot = self.health.snapshot()
+            self.assertEqual((snapshot["consecutive_failures"], snapshot["last_error"], snapshot["eligible_since_ok"]),
+                             (n, "child_timeout", n))
+        self.assertEqual(len(self.records()), 1)
+
+    def test_a_missing_claude_trips_the_child_breaker(self):
+        env = self.env(PATH=os.path.join(self._tmp.name, "nowhere"))
+        self.seed(prompt_seq=1)
+        self.capture(env=env)
+        self.assertTrue(hi.Breaker(self.state_dir, "child").open())
+        self.assertEqual(self.health.snapshot()["last_error"], "child_missing")
+
+    def test_other_failures_do_not_trip_the_child_breaker(self):
+        self.seed(prompt_seq=1)
+        self.capture(env=self.child_env("exit1"))
+        self.assertFalse(hi.Breaker(self.state_dir, "child").open())
 
 
 if __name__ == "__main__":
