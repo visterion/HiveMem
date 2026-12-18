@@ -117,6 +117,29 @@ class ScrubTest(unittest.TestCase):
     def test_a_long_password_in_a_url_is_redacted_in_full(self):
         self.assert_fully_redacted("postgres" + "://user:" + self.run_of(600) + "@host/db")
 
+    def test_a_key_name_inside_a_digit_free_value_is_still_found(self):
+        real = "abcd1234efgh5678"
+        shapes = [
+            "password=my-secret-token: " + real,
+            "api_key=some-long-token=" + real,
+            'secret="my-long-password: ' + real + '"',
+            "pwd=the-secret-token-password: " + real,
+            "token: my-password-secret: other-secret-token: " + real,
+        ]
+        for text in shapes:
+            with self.subTest(text=text):
+                self.assertTrue(hi.contains_secret(text))
+                out = hi.scrub(text)
+                for i in range(len(real) - 7):
+                    self.assertNotIn(real[i:i + 8], out)
+
+    def test_prose_with_key_names_stays_intact(self):
+        for text in ("token: please rotate the secret every month", "password=my-secret-token: rotate it",
+                     "the secret token password policy"):
+            with self.subTest(text=text):
+                self.assertFalse(hi.contains_secret(text))
+                self.assertEqual(hi.scrub(text), text)
+
     def test_a_digit_free_value_is_not_a_secret_however_long(self):
         text = "password=" + "a" * 5000
         self.assertFalse(hi.contains_secret(text))
@@ -127,7 +150,9 @@ class ScrubTest(unittest.TestCase):
         for unit in units:
             text = unit * (200000 // len(unit))
             self.check_fast(unit, text)
-        for name, text in (("eyJ run", "eyJ" + "a" * 200000), ("bearer run", "bearer " + "a" * 200000),
+        for name, text in (("nested keys then a value", "secret=" * 28000 + "abcd1234efgh5678"),
+                           ("hyphenated keys then a value", "token-" * 33000 + ": abcd1234efgh5678"),
+                           ("eyJ run", "eyJ" + "a" * 200000), ("bearer run", "bearer " + "a" * 200000),
                            ("sk run", "sk-" + "a" * 200000), ("url run", "x://a:b" + "c" * 200000),
                            ("key run", "password=" + "a" * 200000)):
             self.check_fast(name, text)

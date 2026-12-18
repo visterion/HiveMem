@@ -16,6 +16,7 @@ class EntryPointTest(HookTestCase):
 
     def child_env(self, instance=True):
         env = {"PATH": os.environ.get("PATH", ""), "HOME": self._tmp.name,
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
                "HIVEMEM_URL": self.instance.url if instance else "http://127.0.0.1:9",
                "HIVEMEM_HOOK_TOKEN": "hook-token", "HIVEMEM_INSTINCT_STATE_DIR": self.state_dir}
         return env

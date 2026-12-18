@@ -135,6 +135,16 @@ class StateTest(HookTestCase):
         self.state.sweep()
         self.assertTrue(os.path.exists(lock))
 
+    def test_sweep_removes_an_old_orphan_lock_but_not_a_fresh_one(self):
+        os.makedirs(self.state_dir)
+        old, fresh = (os.path.join(self.state_dir, n) for n in ("session-old.lock", "session-new.lock"))
+        for path in (old, fresh):
+            open(path, "w").close()
+        past = time.time() - 100 * 3600
+        os.utime(old, (past, past))
+        self.state.sweep()
+        self.assertEqual(os.listdir(self.state_dir), ["session-new.lock"])
+
     def test_sweep_removes_the_lock_together_with_an_old_session_file(self):
         self.state.update(SID, lambda d: d.update(prompt_seq=1))
         past = time.time() - 100 * 3600

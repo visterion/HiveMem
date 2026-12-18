@@ -1,3 +1,4 @@
+import os
 import re
 import unittest
 
@@ -49,10 +50,27 @@ class ProjectKeyTest(HookTestCase):
         self.assertEqual(hi.project_key(os.path.join(outside, "missing")), (None, None))
         self.assertEqual(hi.project_key(None), (None, None))
 
+    def old_git_on_path(self):
+        """Puts a git first on PATH that refuses --path-format (added in git 2.31), like an old git."""
+        import shutil
+        import stat
+        from unittest import mock
+
+        real = shutil.which("git")
+        wrapper_dir = os.path.join(self._tmp.name, "oldgit")
+        os.makedirs(wrapper_dir)
+        wrapper = os.path.join(wrapper_dir, "git")
+        with open(wrapper, "w") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do case "$a" in --path-format*) echo "unknown option" >&2; exit 129;; esac; done\nexec %s "$@"\n' % real)
+        os.chmod(wrapper, os.stat(wrapper).st_mode | stat.S_IXUSR)
+        patcher = mock.patch.dict(os.environ, {"PATH": wrapper_dir + os.pathsep + os.environ["PATH"]})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_a_linked_worktree_without_origin_has_the_key_of_the_main_repository(self):
-        import os
         import subprocess
 
+        self.old_git_on_path()
         repo = self.make_repo("main-repo")
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
         subprocess.run(["git", "-C", repo, *identity, "commit", "-q", "--allow-empty", "-m", "x"], check=True)

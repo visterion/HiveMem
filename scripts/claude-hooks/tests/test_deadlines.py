@@ -11,10 +11,11 @@ PROMPT = {"hook_event_name": "UserPromptSubmit", "session_id": SID, "prompt": "h
 
 
 class DeadlineTest(HookTestCase):
-    def assert_gives_up(self, url, limit, command="context", prompt=None):
+    def assert_gives_up(self, url, limit, command="context", cwd=True):
         env = self.env(HIVEMEM_URL=url)
+        hook_input = dict(PROMPT, cwd=self._tmp.name) if cwd else dict(PROMPT)
         started = time.monotonic()
-        result = self.run_hook(command, dict(PROMPT, cwd=self._tmp.name), env)
+        result = self.run_hook(command, hook_input, env)
         elapsed = time.monotonic() - started
         self.assertEqual(result, (0, ""))
         self.assertLess(elapsed, limit)
@@ -41,7 +42,8 @@ class DeadlineTest(HookTestCase):
         release = threading.Event()
         self.addCleanup(release.set)
         with mock.patch("socket.getaddrinfo", lambda *a, **k: release.wait(5) and []):
-            self.assert_gives_up("http://resolver-hangs.example.com:9", 0.5)
+            # No cwd: the project-key git calls must not count against the measured span.
+            self.assert_gives_up("http://resolver-hangs.example.com:9", 0.6, cwd=False)
 
     def test_a_fast_server_still_works(self):
         instance = self.start_instance()

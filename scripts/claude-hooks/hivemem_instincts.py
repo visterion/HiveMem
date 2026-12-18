@@ -43,7 +43,6 @@ SESSION_DEFAULTS = {"prompt_seq": 0, "tail": "", "tail_seq": 0, "tail_ok": False
 # --------------------------------------------------------------------------------------------
 
 _compiled = None
-_DIGITS = frozenset("0123456789")
 
 
 def _patterns():
@@ -69,13 +68,13 @@ def _patterns():
                 re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s:/@]+:[^\s@/]+@", flags),
                 re.compile(r"\bbearer\s{1,16}" + token + r"{20,}", flags | re.IGNORECASE),
             ),
-            # The value must contain a digit; that is checked on the matched value (_assignments),
-            # which keeps the match linear and equals a look-ahead over the whole value.
+            # Only the part up to the value; _assignments measures the value and checks its digit.
             "assign": re.compile(
                 r"(?<![a-z0-9])(?:[a-z0-9]+[_-]){0,8}"
                 r"(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|pwd)"
-                r"\s{0,16}[=:]\s{0,16}[\"']?(" + token + r"{12,})",
+                r"\s{0,16}[=:]\s{0,16}[\"']?",
                 flags | re.IGNORECASE),
+            "token_run": re.compile(token + "+", flags),
             "pem": re.compile(r"-----BEGIN ([A-Z0-9 ]{1,64})-----", flags),
             "jwt_start": re.compile(r"(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]{5,}", flags),
             "jwt_run": re.compile(r"[A-Za-z0-9_-]{5,}", flags),
@@ -113,10 +112,30 @@ def _jwt_spans(text, patterns):
 
 
 def _assignments(text, patterns):
-    """Matches of key=value whose value contains a digit."""
-    for m in patterns["assign"].finditer(text):
-        if not _DIGITS.isdisjoint(m.group(1)):
-            yield m
+    """(start, end) of every key=value whose value is 12 or more token characters with a digit.
+
+    Equivalent to the Java pattern with its look-ahead: a candidate without a digit in its value is
+    not a match at that start, and the search goes on one character later, so that a key name
+    inside the rejected value is tried too. The extent of the value run and its last digit are
+    remembered, so that the many candidates inside one long run cost nothing each: linear.
+    """
+    search, token_run = patterns["assign"].search, patterns["token_run"]
+    pos = 0
+    run_start = run_end = last_digit = 0
+    while True:
+        m = search(text, pos)
+        if m is None:
+            return
+        value = m.end()
+        if not run_start <= value < run_end:
+            run = token_run.match(text, value)
+            run_start, run_end = value, (run.end() if run else value)
+            last_digit = max(text.rfind(d, value, run_end) for d in "0123456789") if run_end > value else -1
+        if run_end - value >= 12 and last_digit >= value:
+            yield m.start(), run_end
+            pos = run_end
+        else:
+            pos = m.start() + 1
 
 
 def _extra_secrets(extra):
@@ -170,7 +189,7 @@ def scrub(text, extra=()):
     out = _replace_spans(out, list(_jwt_spans(out, patterns)))
     for pattern in patterns["plain"]:
         out = pattern.sub(REDACTED, out)
-    return _replace_spans(out, [m.span() for m in _assignments(out, patterns)])
+    return _replace_spans(out, list(_assignments(out, patterns)))
 
 
 def contains_secret(text, extra=()):
@@ -342,8 +361,10 @@ class State:
             return 0
         name_set = set(names)
         for name in names:
-            if not name.startswith("session-") or name.endswith(".lock"):
+            if not name.startswith("session-"):
                 continue
+            if name.endswith(".lock") and name[:-5] + ".json" in name_set:
+                continue  # a live session's lock is never judged by its own age
             path = os.path.join(self.dir, name)
             try:
                 if os.stat(path).st_mtime < limit:
