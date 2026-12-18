@@ -176,7 +176,7 @@ class ModelEvalTest(unittest.TestCase):
         self.assertEqual(6, len(listed))
         self.assertEqual(1, sum("situation e" in line for line in listed.values()))
 
-    def test_the_judge_gets_the_rule_as_the_client_sends_it(self):
+    def test_the_judge_gets_the_rule_as_the_client_shows_it(self):
         """An invented "in this project" is gone before the judge, as in the client."""
         def invented(message):
             return dict(formulate(message), trigger="When merging in this project")
