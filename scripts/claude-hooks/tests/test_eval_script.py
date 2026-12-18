@@ -322,6 +322,30 @@ class ModelEvalTest(unittest.TestCase):
         self.assertEqual(6, len(child.calls))  # three pair items: one formulation and one judge call each
         self.assertNotIn("rule_prompts", out)
 
+    def test_held_out_items_run_only_on_request_and_apart_from_the_thresholds(self):
+        def held_out_sets():
+            sets = mini_sets()
+            sets["opposites"].append(dict(sets["opposites"][0], id="ho1", held_out=True, prompt="held words here"))
+            sets["doubts_with_replacement"].append(
+                dict(sets["doubts_with_replacement"][2], id="hd1", held_out=True, prompt="DOUBT r2 REPLACE held words"))
+            return sets
+
+        child = fake_child()
+        _, out, _ = run_model(held_out_sets(), child)
+        self.assertFalse([c for c in child.calls if "held words" in c["message"]])
+        self.assertEqual([3, 2, 1, 4], [r.total for r in ev.LAST_REPORT.rows[:4]])
+
+        child = fake_child()
+        code, out, _ = run_model(held_out_sets(), child, argv=("model", "--held-out"))
+        self.assertEqual([("opposites", 0, 1), ("doubts_with_replacement", 1, 1)],
+                         [(r.name, r.count, r.total) for r in ev.LAST_REPORT.rows])
+        self.assertTrue(all("held words" in c["message"] for c in child.calls if c["system"] != hi.JUDGE_SYSTEM))
+        self.assertIn("held-out items", out)
+        self.assertIn("n/a", row(out, "opposites"))
+        self.assertIn("exceptions 1/1", out)
+        self.assertIn("opposites ho1", miss_lines(out))
+        self.assertEqual(0, code)  # no threshold applies
+
     def test_an_unknown_set_name_is_refused(self):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             run_model(mini_sets(), fake_child(), argv=("model", "--set", "nonsense"))

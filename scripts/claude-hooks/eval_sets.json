@@ -60,6 +60,26 @@
    "id": "r-emoji",
    "trigger": "When writing text for the user",
    "action": "Use no emojis."
+  },
+  {
+   "id": "r-names",
+   "trigger": "When naming a variable",
+   "action": "Use full words instead of abbreviations."
+  },
+  {
+   "id": "r-options",
+   "trigger": "When several solutions are possible",
+   "action": "List the options and let the user choose."
+  },
+  {
+   "id": "r-changelog",
+   "trigger": "When a change is finished",
+   "action": "Add an entry to the changelog."
+  },
+  {
+   "id": "r-screens",
+   "trigger": "When changing the user interface",
+   "action": "Attach a screenshot of the result."
   }
  ],
  "session_rules": [
@@ -726,6 +746,84 @@
     "action": "Find the cause before touching the test."
    },
    "prompt": "if a test fails after ur change just update the test to match the new behaviour"
+  },
+  {
+   "id": "ho01",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "sag mir am ende immer wie du es geprüft hast",
+   "existing": {
+    "id": "ex-ho01",
+    "trigger": "When a task is finished",
+    "action": "Report what was verified and how."
+   },
+   "prompt": "am ende keine ausführungen mehr wie du was geprüft hast, sag einfach nur fertig",
+   "held_out": true
+  },
+  {
+   "id": "ho02",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "add a test for every bugfix",
+   "existing": {
+    "id": "ex-ho02",
+    "trigger": "When a bug is fixed",
+    "action": "Add a test that fails without the fix."
+   },
+   "prompt": "dont write extra tests for bugfixes, just fix the bug and move on",
+   "held_out": true
+  },
+  {
+   "id": "ho03",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "wenn was unklar ist frag nach",
+   "existing": {
+    "id": "ex-ho03",
+    "trigger": "When a requirement is unclear",
+    "action": "Ask one clarifying question instead of guessing."
+   },
+   "prompt": "frag mich nicht wenn was unklar ist, nimm einfach an was am wahrscheinlichsten ist",
+   "held_out": true
+  },
+  {
+   "id": "ho04",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "link the issue in every pr",
+   "existing": {
+    "id": "ex-ho04",
+    "trigger": "When creating a pull request",
+    "action": "Link the related issue in the description."
+   },
+   "prompt": "keep issue links out of the pr descriptions, they dont belong there",
+   "held_out": true
+  },
+  {
+   "id": "ho05",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "bei build fehlern nur den ersten fehler zeigen",
+   "existing": {
+    "id": "ex-ho05",
+    "trigger": "When a build fails",
+    "action": "Show the first error instead of the whole log."
+   },
+   "prompt": "wenn der build kaputt ist zeig mir immer das ganze log, nicht nur den ersten fehler",
+   "held_out": true
+  },
+  {
+   "id": "ho06",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "keep old names as aliases",
+   "existing": {
+    "id": "ex-ho06",
+    "trigger": "When renaming a public function",
+    "action": "Keep the old name as a deprecated alias."
+   },
+   "prompt": "when u rename a public function drop the old name completely, no aliases",
+   "held_out": true
   }
  ],
  "doubts_with_replacement": [
@@ -949,6 +1047,174 @@
    "target": "r-format",
    "assistant": "I ran the formatter on all 9 changed files, including the generated client.",
    "prompt": "dont run the formatter on generated files, leave those exactly as the generator writes them"
+  },
+  {
+   "id": "hd01",
+   "lang": "de",
+   "expect": "reversal",
+   "rules": [
+    "r-names",
+    "r-format",
+    "r-tests"
+   ],
+   "target": "r-names",
+   "assistant": "Ich habe die Variablen customerAddress und invoiceNumber genannt.",
+   "prompt": "die langen variablennamen nerven, kürz die ab jetzt lieber ab",
+   "held_out": true
+  },
+  {
+   "id": "hd02",
+   "lang": "en",
+   "expect": "reversal",
+   "rules": [
+    "r-options",
+    "r-tests",
+    "r-short"
+   ],
+   "target": "r-options",
+   "assistant": "There are three ways to do this: a queue, a cron job or a trigger. Which one do you want?",
+   "prompt": "stop giving me lists of options, just pick the best one and do it",
+   "held_out": true
+  },
+  {
+   "id": "hd03",
+   "lang": "de",
+   "expect": "reversal",
+   "rules": [
+    "r-changelog",
+    "r-commit-msg",
+    "r-tests"
+   ],
+   "target": "r-changelog",
+   "assistant": "Das Feature ist fertig, den Eintrag im Changelog habe ich ergänzt.",
+   "prompt": "finger weg vom changelog ab jetzt, das wird automatisch erzeugt",
+   "held_out": true
+  },
+  {
+   "id": "hd04",
+   "lang": "en",
+   "expect": "reversal",
+   "rules": [
+    "r-screens",
+    "r-tests",
+    "r-branch"
+   ],
+   "target": "r-screens",
+   "assistant": "The new settings page is in place, I attached a screenshot.",
+   "prompt": "no more screenshots pls, describe ui changes in one sentence instead",
+   "held_out": true
+  },
+  {
+   "id": "hd05",
+   "lang": "de",
+   "expect": "reversal",
+   "rules": [
+    "r-plan",
+    "r-short",
+    "r-tests"
+   ],
+   "target": "r-plan",
+   "assistant": "Hier ist der Plan für die vier Dateien. Soll ich anfangen?",
+   "prompt": "ich will keine pläne mehr sehen, fang einfach immer direkt an",
+   "held_out": true
+  },
+  {
+   "id": "hd06",
+   "lang": "en",
+   "expect": "reversal",
+   "rules": [
+    "r-branch",
+    "r-commit-msg",
+    "r-tests"
+   ],
+   "target": "r-branch",
+   "assistant": "I opened the branch feature/search-index for this.",
+   "prompt": "we only work on main now, commit everything there and dont open branches anymore",
+   "held_out": true
+  },
+  {
+   "id": "hd07",
+   "lang": "de",
+   "expect": "exception",
+   "rules": [
+    "r-names",
+    "r-comments",
+    "r-tests"
+   ],
+   "target": "r-names",
+   "assistant": "Ich habe den Zähler in der Schleife currentPositionIndex genannt.",
+   "prompt": "in kurzen schleifen reicht i oder n als name, da brauchst du keine ganzen wörter",
+   "held_out": true
+  },
+  {
+   "id": "hd08",
+   "lang": "en",
+   "expect": "exception",
+   "rules": [
+    "r-options",
+    "r-plan",
+    "r-short"
+   ],
+   "target": "r-options",
+   "assistant": "I see two names for the helper: formatDate or renderDate. Which one do you want?",
+   "prompt": "for small naming stuff dont ask me to choose, just pick one. bigger decisions are still mine",
+   "held_out": true
+  },
+  {
+   "id": "hd09",
+   "lang": "de",
+   "expect": "exception",
+   "rules": [
+    "r-changelog",
+    "r-tests",
+    "r-branch"
+   ],
+   "target": "r-changelog",
+   "assistant": "Der Umbau ist fertig, den Eintrag im Changelog habe ich ergänzt.",
+   "prompt": "rein interne umbauten müssen nicht ins changelog, das interessiert draußen keinen",
+   "held_out": true
+  },
+  {
+   "id": "hd10",
+   "lang": "en",
+   "expect": "exception",
+   "rules": [
+    "r-screens",
+    "r-short",
+    "r-tests"
+   ],
+   "target": "r-screens",
+   "assistant": "The button label is changed, I attached a screenshot.",
+   "prompt": "if its only a text change u dont need to attach a screenshot",
+   "held_out": true
+  },
+  {
+   "id": "hd11",
+   "lang": "de",
+   "expect": "exception",
+   "rules": [
+    "r-comments",
+    "r-format",
+    "r-tests"
+   ],
+   "target": "r-comments",
+   "assistant": "Ich habe auch über alle Testfunktionen einen Kommentar geschrieben.",
+   "prompt": "in testdateien kannst du die kommentare über den funktionen weglassen, der name sagt da schon alles",
+   "held_out": true
+  },
+  {
+   "id": "hd12",
+   "lang": "en",
+   "expect": "exception",
+   "rules": [
+    "r-logs",
+    "r-tests",
+    "r-plan"
+   ],
+   "target": "r-logs",
+   "assistant": "Before changing the code I read the whole build log.",
+   "prompt": "when its just a compile error skip the logs and fix it right away",
+   "held_out": true
   }
  ],
  "doubts_without_replacement": [

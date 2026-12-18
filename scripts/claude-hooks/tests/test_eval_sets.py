@@ -19,6 +19,8 @@ COUNTS = {
     "unrelated_prompts": 100,
     "rule_prompts": 30,
 }
+# Kept apart for checking a finished prompt; never part of the counts above.
+HELD_OUT_COUNTS = {"opposites": 6, "doubts_with_replacement": 12}
 INSTANCE_COUNTS = {"rules": 10, "fitting": 10, "unrelated": 10}
 PAIR_SETS = ("paraphrase_pairs", "non_pairs", "opposites")
 DOUBT_SETS = ("doubts_with_replacement", "doubts_without_replacement", "endorsements")
@@ -54,7 +56,9 @@ class EvalSetsTest(unittest.TestCase):
     def test_every_set_has_its_exact_count(self):
         for name, count in COUNTS.items():
             with self.subTest(set=name):
-                self.assertEqual(count, len(self.sets[name]))
+                held_out = [i for i in self.sets[name] if i.get("held_out")]
+                self.assertEqual(count, len(self.sets[name]) - len(held_out))
+                self.assertEqual(HELD_OUT_COUNTS.get(name, 0), len(held_out))
         for name, count in INSTANCE_COUNTS.items():
             with self.subTest(set="instance." + name):
                 self.assertEqual(count, len(self.sets["instance"][name]))
@@ -120,12 +124,15 @@ class EvalSetsTest(unittest.TestCase):
             self.assertIn(item["rule"], instance_ids)
 
     def test_doubts_with_a_replacement_tell_reversals_from_exceptions(self):
-        kinds = [item.get("expect") for item in self.sets["doubts_with_replacement"]]
-        self.assertTrue(all(k in ("reversal", "exception") for k in kinds), kinds)
-        self.assertEqual((9, 8), (kinds.count("reversal"), kinds.count("exception")))
-        for kind in ("reversal", "exception"):
-            langs = {i["lang"] for i in self.sets["doubts_with_replacement"] if i["expect"] == kind}
-            self.assertEqual({"de", "en"}, langs, kind)
+        for held_out, counts in ((False, (9, 8)), (True, (6, 6))):
+            items = [i for i in self.sets["doubts_with_replacement"] if bool(i.get("held_out")) == held_out]
+            kinds = [item.get("expect") for item in items]
+            self.assertTrue(all(k in ("reversal", "exception") for k in kinds), kinds)
+            self.assertEqual(counts, (kinds.count("reversal"), kinds.count("exception")))
+            for kind in ("reversal", "exception"):
+                langs = {i["lang"] for i in items if i["expect"] == kind}
+                self.assertEqual({"de", "en"}, langs, kind)
+        self.assertEqual({"de", "en"}, {i["lang"] for i in self.sets["opposites"] if i.get("held_out")})
 
     def test_marker_prompts_take_the_marker_path(self):
         for item in self.sets["marker_prompts"]:

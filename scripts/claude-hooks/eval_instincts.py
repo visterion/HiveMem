@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Measures the instinct pipeline: the model part on hand-written sets, and the injection of a server.
 
-    python3 eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N]
+    python3 eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N] [--held-out]
     HIVEMEM_ADMIN_TOKEN=... python3 eval_instincts.py instance [--url https://hivemem.example.com]
 
 `model` runs the client's own model calls (classifier, formulation, judge) and checks, taken from
 hivemem_instincts.py next to this file, on the sets in eval_sets.json through the `claude` CLI.
 It never calls a server and keeps its state in a temporary directory. Each set is counted against
 its threshold; the exit code is 1 when one is missed, 2 when more than five model calls failed.
+Items marked "held_out" are left out: they are for checking a prompt
+that is final, with --held-out, which runs them alone and applies no threshold. Never change a
+prompt after looking at their result; write new ones first.
 
 `instance` posts ten test rules to a running server under a project key no real repository can
 have, checks which of them `/hooks/context` injects for ten fitting and ten unrelated prompts, and
@@ -145,8 +148,9 @@ class ModelEval:
     """Runs every set through the client's functions with a worker pool. runner has the signature
     of hivemem_instincts.run_child; the real one starts `claude -p`."""
 
-    def __init__(self, sets, runner, env, limit=None, workers=WORKERS, names=None):
+    def __init__(self, sets, runner, env, limit=None, workers=WORKERS, names=None, held_out=False):
         self.sets = sets
+        self.held_out = held_out
         self.names = set(names or ())
         self.local = threading.local()
         self.runner = runner
@@ -359,8 +363,11 @@ class ModelEval:
         for spec in SPECS:
             if self.names and spec.name not in self.names:
                 continue
-            items = self.sets[spec.name][:self.limit] if self.limit else self.sets[spec.name]
-            row = Row(spec, len(items), self.limit is not None)
+            items = [i for i in self.sets[spec.name] if bool(i.get("held_out")) == self.held_out]
+            if self.held_out and not items:
+                continue
+            items = items[:self.limit] if self.limit else items
+            row = Row(spec, len(items), self.limit is not None or self.held_out)
             if spec.name == "unrelated_prompts":
                 row.extra["labelled rule"] = 0
             if spec.name == "rule_prompts":
@@ -457,8 +464,8 @@ def eval_env(env, state):
     return out
 
 
-def format_report(report, limited, title=None):
-    head = "model: %s%s" % (report.model, "   (--limit: thresholds not applied)" if limited else "")
+def format_report(report, note=None, title=None):
+    head = "model: %s%s" % (report.model, "   (%s: thresholds not applied)" % note if note else "")
     lines = [(title + "   " if title else "") + head, "",
              "%-28s %-34s %8s %7s  %-12s %s" % ("set", "counted", "result", "failed", "threshold", "verdict")]
     for row in report.rows:
@@ -505,11 +512,12 @@ def format_repeat(reports):
 def cmd_model(args, stdout, env, runner, sets):
     global LAST_REPORT, LAST_REPORTS
     reports = []
+    note = "held-out items" if args.held_out else "--limit" if args.limit is not None else None
     state = tempfile.mkdtemp(prefix="instinct-eval-")
     try:
         for number in range(1, args.repeat + 1):
             evaluation = ModelEval(sets, runner or _REAL_RUN_CHILD, eval_env(env, state), args.limit,
-                                   names=args.set)
+                                   names=args.set, held_out=args.held_out)
             evaluation.report.model = env.get("HIVEMEM_INSTINCT_MODEL") or "haiku"
             if runner is None:
                 with _CostMeter(evaluation.report, evaluation.lock):
@@ -518,7 +526,7 @@ def cmd_model(args, stdout, env, runner, sets):
                 report = evaluation.run()
             reports.append(report)
             title = "run %d of %d" % (number, args.repeat) if args.repeat > 1 else None
-            stdout.write(format_report(report, args.limit is not None, title))
+            stdout.write(format_report(report, note, title))
             stdout.flush()
             if report.aborted:
                 break
@@ -746,6 +754,8 @@ def _parser():
                        help="run only this set (repeatable); one of: " + ", ".join(SET_NAMES))
     model.add_argument("--repeat", type=int, default=1, metavar="N",
                        help="run the selected sets N times and list the items that did not count every time")
+    model.add_argument("--held-out", action="store_true",
+                       help="run only the held-out items, for a prompt that is final; no threshold applied")
     instance = sub.add_parser("instance", help="injection on a running server; the admin token is read from "
                                               "HIVEMEM_ADMIN_TOKEN")
     instance.add_argument("--url", help="the server, e.g. https://hivemem.example.com (default: HIVEMEM_URL)")
