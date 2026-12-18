@@ -13,6 +13,8 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -84,6 +86,43 @@ public class InstinctService {
         return repository.nearest(vector, embeddingClient.dimension(), properties.getNearbyLimit());
     }
 
+    /** Instance API tokens are 32 random bytes, base64url encoded: 43 characters. */
+    private static final Pattern TOKEN_RUN = Pattern.compile("(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,128}(?![A-Za-z0-9_-])");
+    private static final int MAX_TOKEN_CANDIDATES = 16;
+
+    /**
+     * Whether any text holds an API token of this instance, revoked or expired ones included: runs of
+     * 32 to 128 base64url characters are hashed like the authentication does and looked up in one
+     * query. More than 16 runs are refused without a lookup; no run means no lookup. Nothing of the
+     * texts is logged.
+     */
+    private boolean containsInstanceToken(String... texts) {
+        Set<String> hashes = new java.util.LinkedHashSet<>();
+        for (String text : texts) {
+            if (text == null) {
+                continue;
+            }
+            Matcher m = TOKEN_RUN.matcher(text);
+            while (m.find()) {
+                hashes.add(sha256Hex(m.group()));
+                if (hashes.size() > MAX_TOKEN_CANDIDATES) {
+                    return true;
+                }
+            }
+        }
+        return !hashes.isEmpty() && repository.anyApiTokenHash(hashes);
+    }
+
+    /** The hash {@code api_tokens.token_hash} stores: SHA-256 as lower-case hex. */
+    private static String sha256Hex(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
+    }
+
     private static boolean contains(String text, String token) {
         return text != null && text.contains(token);
     }
@@ -105,6 +144,10 @@ public class InstinctService {
         if (SecretPatterns.containsSecret(req.trigger()) || SecretPatterns.containsSecret(req.action())
                 || SecretPatterns.containsSecret(req.why()) || SecretPatterns.containsSecret(req.quote())) {
             log.info("instinct observe refused: secret_detected");
+            return ObserveResult.refused("secret_detected");
+        }
+        if (containsInstanceToken(req.trigger(), req.action(), req.why(), req.quote())) {
+            log.info("instinct observe refused: secret_detected (instance token)");
             return ObserveResult.refused("secret_detected");
         }
 
@@ -156,7 +199,8 @@ public class InstinctService {
                 .thenComparing(Comparator.comparing(Standing::newestSupportAt,
                         Comparator.nullsLast(Comparator.<OffsetDateTime>naturalOrder().reversed())))
                 .thenComparing(s -> s.state().instinct().id());
-        return repository.findInScope(projectKey).stream()
+        Boolean retired = "retired".equals(wanted) ? Boolean.TRUE : "all".equals(wanted) ? null : Boolean.FALSE;
+        return repository.findInScope(projectKey, retired).stream()
                 .map(i -> standing(i, now))
                 .filter(s -> matches(s.state(), wanted))
                 .sorted(order)
@@ -236,6 +280,10 @@ public class InstinctService {
             log.info("instinct edit refused: secret_detected id={}", id);
             throw new IllegalArgumentException("secret_detected");
         }
+        if (containsInstanceToken(trigger, action, why)) {
+            log.info("instinct edit refused: secret_detected (instance token) id={}", id);
+            throw new IllegalArgumentException("secret_detected");
+        }
         Instinct stored = repository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("instinct " + id));
         // Embed before taking the instance-wide lock: the call is a network call.
@@ -248,6 +296,15 @@ public class InstinctService {
                     .orElseThrow(() -> new NoSuchElementException("instinct " + id));
             if ("project".equals(scopeKind) && blank(current.projectKey())) {
                 throw new IllegalArgumentException("scope_kind project needs an instinct with a project key");
+            }
+            String effectiveScope = scopeKind != null ? scopeKind : current.scopeKind();
+            String effectiveKey = "project".equals(effectiveScope) ? current.projectKey() : null;
+            Optional<Instinct> twin = repository.findOtherByNormalizedText(id, effectiveScope, effectiveKey,
+                    trigger != null ? trigger : current.triggerText(),
+                    action != null ? action : current.actionText());
+            if (twin.isPresent()) {
+                throw new IllegalArgumentException("Another instinct of this scope already has this text: "
+                        + twin.get().id());
             }
             repository.updateText(id, trigger, action, why, scopeKind, vector);
             return null;

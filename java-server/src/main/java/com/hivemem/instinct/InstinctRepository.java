@@ -204,12 +204,11 @@ public class InstinctRepository {
     }
 
     /**
-     * Retires an instinct by hand: sets the reason {@code manual}, keeping the time of an earlier
-     * retirement. An instinct already retired by hand is left as it is.
+     * Retires an instinct by hand: sets the reason {@code manual}, at the current time. An instinct already retired by hand is left as it is.
      */
     public void retireByHand(UUID id) {
         dsl.execute("""
-                UPDATE instincts SET retired_at = COALESCE(retired_at, now()), retired_reason = 'manual'
+                UPDATE instincts SET retired_at = now(), retired_reason = 'manual'
                 WHERE id = ? AND (retired_at IS NULL OR retired_reason IS DISTINCT FROM 'manual')
                 """, id);
     }
@@ -218,12 +217,44 @@ public class InstinctRepository {
      * Every instinct that is global or, with a {@code projectKey}, carries that key; all of them
      * without one. Unordered: the caller ranks them by computed strength.
      */
-    public List<Instinct> findInScope(String projectKey) {
-        if (projectKey == null || projectKey.isBlank()) {
-            return dsl.fetch("SELECT " + INSTINCT_COLUMNS + " FROM instincts").map(InstinctRepository::map);
+    public List<Instinct> findInScope(String projectKey, Boolean retired) {
+        List<String> conditions = new ArrayList<>();
+        List<Object> params = new ArrayList<>();
+        if (retired != null) {
+            conditions.add(retired ? "retired_at IS NOT NULL" : "retired_at IS NULL");
         }
-        return dsl.fetch("SELECT " + INSTINCT_COLUMNS + " FROM instincts WHERE scope_kind = 'global' "
-                + "OR (scope_kind = 'project' AND project_key = ?)", projectKey).map(InstinctRepository::map);
+        if (projectKey != null && !projectKey.isBlank()) {
+            conditions.add("(scope_kind = 'global' OR (scope_kind = 'project' AND project_key = ?))");
+            params.add(projectKey);
+        }
+        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+        return dsl.fetch("SELECT " + INSTINCT_COLUMNS + " FROM instincts" + where, params.toArray())
+                .map(InstinctRepository::map);
+    }
+
+    /**
+     * Another instinct (not {@code excludeId}) of the same scope whose normalised trigger and action
+     * equal the given ones.
+     */
+    public Optional<Instinct> findOtherByNormalizedText(UUID excludeId, String scopeKind, String projectKey,
+                                                        String trigger, String action) {
+        boolean global = "global".equals(scopeKind);
+        String sql = "SELECT " + INSTINCT_COLUMNS + " FROM instincts WHERE id <> ? AND "
+                + (global ? "scope_kind = 'global'" : "scope_kind = 'project' AND project_key = ?") + """
+
+                AND lower(btrim(regexp_replace(trigger_text, '\\s+', ' ', 'g'))) = ?
+                AND lower(btrim(regexp_replace(action_text, '\\s+', ' ', 'g'))) = ?
+                ORDER BY created_at, id LIMIT 1""";
+        Record r = global
+                ? dsl.fetchOne(sql, excludeId, normalise(trigger), normalise(action))
+                : dsl.fetchOne(sql, excludeId, projectKey, normalise(trigger), normalise(action));
+        return Optional.ofNullable(r).map(InstinctRepository::map);
+    }
+
+    /** Whether any of the given hex SHA-256 hashes is the hash of a token in {@code api_tokens}. */
+    public boolean anyApiTokenHash(Collection<String> hashes) {
+        return dsl.fetchOne("SELECT EXISTS (SELECT 1 FROM api_tokens WHERE token_hash = ANY(?::text[])) AS found",
+                (Object) hashes.toArray(String[]::new)).get("found", Boolean.class);
     }
 
     /** One row of the evidence of an instinct, as shown to a reader. */

@@ -21,6 +21,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.mockito.Mockito;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -37,7 +39,7 @@ class InstinctToolsIntegrationTest extends InstinctTestSupport {
 
     @LocalServerPort int port;
     @Autowired ObjectMapper mapper;
-    @Autowired InstinctRepository repository;
+    @MockitoSpyBean InstinctRepository repository;
     @Autowired InstinctService service;
     @Autowired RateLimiter rateLimiter;
 
@@ -177,7 +179,10 @@ class InstinctToolsIntegrationTest extends InstinctTestSupport {
 
         update(id, "retire", "");
         assertThat(reason(id)).isEqualTo("manual");
-        assertThat(retiredAt(id)).isEqualTo(first);
+        assertThat(retiredAt(id)).isAfter(first);
+        OffsetDateTime manual = retiredAt(id);
+        update(id, "retire", "");
+        assertThat(retiredAt(id)).isEqualTo(manual);
     }
 
     @Test
@@ -308,6 +313,162 @@ class InstinctToolsIntegrationTest extends InstinctTestSupport {
         update(id, "restore", "");
         list("{}");
         assertThat(instinctTestDsl.fetchCount(org.jooq.impl.DSL.table("ops_log"))).isEqualTo(before);
+    }
+
+    // ---- instance tokens in rule text ----
+
+    private String tokenPlaintext(boolean revoked, boolean stored) {
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        String plaintext = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        if (stored) {
+            try {
+                String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(plaintext.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                instinctTestDsl.execute("INSERT INTO api_tokens (token_hash, name, role, revoked_at) "
+                        + "VALUES (?, ?, 'reader', ?::timestamptz)", hash, "it-" + UUID.randomUUID(),
+                        revoked ? OffsetDateTime.now().minusDays(1) : null);
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return plaintext;
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void removeTokenRows() {
+        instinctTestDsl.execute("DELETE FROM api_tokens WHERE name LIKE 'it-%'");
+    }
+
+    @Test
+    void editRefusesAnInstanceTokenInAnyTextAndChangesNothing() throws Exception {
+        UUID id = rule("plain rule", "plain act", "proj-a");
+        String plain = tokenPlaintext(false, true);
+        int calls = recordingEmbeddingClient.calls.get();
+        for (String field : List.of("trigger", "action", "why")) {
+            JsonNode response = call("admin-token", "instinct_update", "{\"id\":\"" + id
+                    + "\",\"decision\":\"edit\",\"" + field + "\":\"see " + plain + " here\"}");
+            assertThat(response.path("error").path("code").asInt()).as(field).isEqualTo(-32602);
+            assertThat(response.path("error").path("message").asText()).as(field).isEqualTo("secret_detected");
+        }
+        assertThat(recordingEmbeddingClient.calls.get()).isEqualTo(calls);
+        var row = instinctTestDsl.fetchOne("SELECT trigger_text, action_text, why FROM instincts WHERE id = ?", id);
+        assertThat(row.get("trigger_text", String.class)).isEqualTo("plain rule");
+        assertThat(row.get("action_text", String.class)).isEqualTo("plain act");
+        assertThat(row.get("why", String.class)).isEmpty();
+    }
+
+    @Test
+    void editRefusesARevokedInstanceTokenToo() throws Exception {
+        UUID id = rule("plain rule", "plain act", "proj-a");
+        String plain = tokenPlaintext(true, true);
+        JsonNode response = call("admin-token", "instinct_update", "{\"id\":\"" + id
+                + "\",\"decision\":\"edit\",\"why\":\"" + plain + "\"}");
+        assertThat(response.path("error").path("message").asText()).isEqualTo("secret_detected");
+    }
+
+    @Test
+    void editAcceptsALongRandomStringThatIsNoTokenOfTheInstance() throws Exception {
+        UUID id = rule("plain rule", "plain act", "proj-a");
+        String other = tokenPlaintext(false, false);
+        JsonNode result = update(id, "edit", "\"why\":\"id " + other + "\"");
+        assertThat(result.path("why").asText()).isEqualTo("id " + other);
+    }
+
+    @Test
+    void observeRefusesAnInstanceTokenInEveryTextFieldAndStoresNothing() {
+        String plain = tokenPlaintext(false, true);
+        String revoked = tokenPlaintext(true, true);
+        int calls = recordingEmbeddingClient.calls.get();
+        for (String token : List.of(plain, revoked)) {
+            for (String field : List.of("trigger", "action", "why", "quote")) {
+                String t = "trigger".equals(field) ? "t " + token : "t";
+                String a = "action".equals(field) ? "a " + token : "a";
+                String w = "why".equals(field) ? "w " + token : "w";
+                String q = "quote".equals(field) ? "q " + token : "q";
+                ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                        null, "s-1", "box-1", null, null, "global", t, a, w, q, null, null), "some-other-bearer");
+                assertThat(r.accepted()).as(field).isFalse();
+                assertThat(r.reason()).as(field).isEqualTo("secret_detected");
+            }
+        }
+        assertThat(recordingEmbeddingClient.calls.get()).isEqualTo(calls);
+        assertThat(instinctTestDsl.fetchCount(org.jooq.impl.DSL.table("instincts"))).isZero();
+    }
+
+    @Test
+    void moreThanSixteenCandidateRunsAreRefusedAndNoneMeansNoLookup() {
+        String[] parts = new String[3];
+        int[] counts = {6, 9, 3};
+        for (int p = 0; p < parts.length; p++) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < counts[p]; i++) {
+                sb.append(tokenPlaintext(false, false)).append(' ');
+            }
+            parts[p] = sb.toString();
+        }
+        ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false, null,
+                "s-1", "box-1", null, null, "global", parts[0], parts[1], parts[2], "q", null, null), "other");
+        assertThat(r.reason()).isEqualTo("secret_detected");
+
+        Mockito.clearInvocations(repository);
+        ObserveResult ok = service.observe(principal, new ObserveRequest("support", null, "new", null, false, null,
+                "s-2", "box-1", null, null, "global", "short words only", "plain action", "", "q", null, null),
+                "other");
+        assertThat(ok.accepted()).isTrue();
+        Mockito.verify(repository, Mockito.never()).anyApiTokenHash(Mockito.any());
+
+        ObserveResult withRun = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                null, "s-3", "box-1", null, null, "global", "has " + tokenPlaintext(false, false), "act2", "", "q",
+                null, null), "other");
+        assertThat(withRun.accepted()).isTrue();
+        Mockito.verify(repository, Mockito.times(1)).anyApiTokenHash(Mockito.any());
+    }
+
+    // ---- listing bounds and edit duplicates ----
+
+    @Test
+    void anOnListingDoesNotComputeTheStateOfARetiredInstinct() throws Exception {
+        UUID live = rule("live rule", "live act", "proj-a");
+        UUID retired = rule("retired rule", "retired act", "proj-a");
+        repository.retire(retired, "manual");
+        Mockito.clearInvocations(repository);
+
+        assertThat(ids(list("{\"status\":\"on\"}"))).containsExactly(live);
+        Mockito.verify(repository, Mockito.never()).counts(Mockito.eq(retired), Mockito.any(), Mockito.anyInt());
+        assertThat(ids(list("{\"status\":\"off\"}"))).isEmpty();
+        Mockito.verify(repository, Mockito.never()).counts(Mockito.eq(retired), Mockito.any(), Mockito.anyInt());
+        assertThat(ids(list("{\"status\":\"retired\"}"))).containsExactly(retired);
+    }
+
+    @Test
+    void editRefusesATextThatDuplicatesAnotherInstinctOfTheSameScope() throws Exception {
+        UUID older = rule("shared trigger", "shared action", "proj-a");
+        UUID newer = rule("other trigger", "other action", "proj-a");
+
+        JsonNode response = call("admin-token", "instinct_update", "{\"id\":\"" + newer
+                + "\",\"decision\":\"edit\",\"trigger\":\"Shared  Trigger\",\"action\":\"shared action\"}");
+        assertThat(response.path("error").path("code").asInt()).isEqualTo(-32602);
+        assertThat(response.path("error").path("message").asText()).contains(older.toString());
+        // the older twin is refused as well when it is edited towards the newer one
+        response = call("admin-token", "instinct_update", "{\"id\":\"" + older
+                + "\",\"decision\":\"edit\",\"trigger\":\"other trigger\",\"action\":\"other action\"}");
+        assertThat(response.path("error").path("message").asText()).contains(newer.toString());
+        assertThat(instinctTestDsl.fetchOne("SELECT trigger_text FROM instincts WHERE id = ?", newer).get(0))
+                .isEqualTo("other trigger");
+    }
+
+    @Test
+    void editRefusesAScopeChangeThatDuplicatesAGlobalInstinct() throws Exception {
+        UUID global = rule("same words", "same act", null);
+        UUID project = rule("same words", "same act", "proj-a");
+
+        JsonNode response = call("admin-token", "instinct_update", "{\"id\":\"" + project
+                + "\",\"decision\":\"edit\",\"scope_kind\":\"global\"}");
+        assertThat(response.path("error").path("code").asInt()).isEqualTo(-32602);
+        assertThat(response.path("error").path("message").asText()).contains(global.toString());
+        assertThat(instinctTestDsl.fetchOne("SELECT scope_kind FROM instincts WHERE id = ?", project).get(0))
+                .isEqualTo("project");
     }
 
     // ---- permissions ----
