@@ -124,7 +124,8 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   calls the new rule the opposite of the same stored rule, the old rule is **replaced**
   (superseded) by the new one at once. When the two do not name the same rule, the doubted rule gets
   a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
-  two linked opposites only the one stated more recently is injected. If the judge calls a reversal
+  two linked opposites only the one stated more recently is injected (an import is no statement: a
+  rule known only from imports gives way to its stated opposite). If the judge calls a reversal
   new or an exception, the old rule is not replaced: it gets one doubt and stays beside the new
   rule until further doubts switch it off or you retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask

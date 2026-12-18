@@ -467,8 +467,10 @@ public class InstinctRepository {
     /**
      * For each of {@code ids}, the instincts linked to it as opposites (an evidence row of one names
      * the other in {@code opposed_by}, either way round) that were stated later: whose newest support
-     * row is newer (ties broken by id). Only linked instincts that are in scope and not marked off,
-     * superseded or retired are returned; whether they are on by strength is the caller's check.
+     * row that is not an import's is newer (ties broken by id). An import is a note written earlier, not
+     * a statement: a rule without any other support row counts as never stated. Only linked instincts
+     * that are in scope and not marked off, superseded or retired are returned; whether they are on by
+     * strength is the caller's check.
      */
     public Map<UUID, List<UUID>> newerOpponents(Collection<UUID> ids, String projectKey, String cwdLabel) {
         if (ids.isEmpty()) {
@@ -489,6 +491,7 @@ public class InstinctRepository {
                     SELECT i.id, COALESCE(max(s.observed_at), '-infinity'::timestamptz) AS at
                     FROM instincts i
                     LEFT JOIN instinct_evidence s ON s.instinct_id = i.id AND s.kind = 'support'
+                                                 AND s.session_id NOT LIKE 'import:%'
                     WHERE i.id IN (SELECT candidate FROM links UNION SELECT opponent FROM links)
                     GROUP BY i.id
                 )

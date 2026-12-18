@@ -312,6 +312,42 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void anImportDoesNotCountAsStatedLast() throws Exception {
+        UUID doubted = rule("global", null, null, TRIGGER, "Tag from the main branch.", "", vector(1f, 0f, 0f));
+        UUID stated = rule("global", null, null, TRIGGER, "Tag from the release branch.", "",
+                vector(1f, 0.3f, 0f));
+        OffsetDateTime now = OffsetDateTime.now();
+        support(doubted, "s-older", now.minusDays(3));
+        support(stated, "s-newer", now.minusDays(2));
+        oppose(doubted, stated, now.minusDays(2));
+        // A note written down earlier is imported onto the older rule; nobody stated the rule again.
+        support(doubted, "import:box-1:-work-demo/tagging.md", now.minusDays(1));
+
+        assertThat(sessionRuleIds(context(session(), PROMPT, null, null))).containsExactly(stated.toString());
+        assertThat(sessionRuleIds(digest(Map.of("session_id", session()), "hook-token")))
+                .containsExactly(stated.toString());
+    }
+
+    @Test
+    void aRuleKnownOnlyFromAnImportGivesWayToItsStatedOpposite() throws Exception {
+        UUID imported = rule("global", null, null, TRIGGER, "Tag from the main branch.", "", vector(1f, 0f, 0f));
+        UUID stated = rule("global", null, null, TRIGGER, "Tag from the release branch.", "",
+                vector(1f, 0.3f, 0f));
+        OffsetDateTime now = OffsetDateTime.now();
+        support(stated, "s-newer", now.minusDays(2));
+        oppose(imported, stated, now.minusDays(2));
+        support(imported, "import:box-1:-work-demo/tagging.md", now.minusDays(1));
+
+        assertThat(sessionRuleIds(context(session(), PROMPT, null, null))).containsExactly(stated.toString());
+    }
+
+    /** The judge called the statement behind {@code statedId} the opposite of {@code doubtedId}. */
+    private void oppose(UUID doubtedId, UUID statedId, OffsetDateTime at) {
+        repository.upsertEvidence(doubtedId, "doubt", "s-newer", at.toLocalDate(), at.plusNanos(1_000_000), "box-1",
+                null, "rather this", statedId, "it");
+    }
+
+    @Test
     void switchedOffSupersededAndRetiredRulesAreNotInjected() throws Exception {
         UUID off = rule("global", null, null, TRIGGER, "Switched off action.", "", vector(1f, 0f, 0f));
         repository.setOffSince(off, OffsetDateTime.now());
