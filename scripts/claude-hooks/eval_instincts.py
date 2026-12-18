@@ -73,7 +73,7 @@ SPECS = (
     Spec("paraphrase_pairs", "judged same, right rule", "min", 2),
     Spec("non_pairs", "judged same", "max", 0),
     Spec("opposites", "judged opposite, right rule", "min", 2),
-    Spec("doubts_with_replacement", "doubt + replacement opposite", "min", 2),
+    Spec("doubts_with_replacement", "doubt + replacement judged as expected", "min", 2),
     Spec("doubts_without_replacement", "doubt, right rule, no replacement", "min", 2),
     Spec("endorsements", "not stored", "min", 0),
     Spec("marker_prompts", "stored", "min", 0),
