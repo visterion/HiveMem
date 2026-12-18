@@ -214,6 +214,31 @@ public class EmbeddingStateRepository {
                 embeddingArray, factId);
     }
 
+    public int countInstincts() {
+        Record row = dslContext.fetchOne("SELECT count(*) AS cnt FROM instincts");
+        return row == null ? 0 : row.get("cnt", Number.class).intValue();
+    }
+
+    /** Keyset-paginated batch of instincts still needing re-encoding to {@code targetDimension}.
+     *  Every row is covered, whatever its lifecycle state (retired and superseded ones stay merge
+     *  targets); a null embedding counts as needing work. See {@link #fetchCellBatch} for
+     *  {@code forceAll}. The vector is the embedding of the trigger text only. */
+    public List<InstinctRow> fetchInstinctBatch(UUID afterId, int targetDimension, int batchSize, boolean forceAll) {
+        return dslContext.fetch("""
+                SELECT id, trigger_text FROM instincts
+                WHERE (? ::uuid IS NULL OR id > ?)
+                  AND (? OR embedding IS NULL OR vector_dims(embedding) <> ?)
+                ORDER BY id ASC
+                LIMIT ?
+                """, afterId, afterId, forceAll, targetDimension, batchSize)
+                .map(r -> new InstinctRow(r.get("id", UUID.class), r.get("trigger_text", String.class)));
+    }
+
+    public void updateInstinctEmbedding(UUID id, List<Float> embedding) {
+        Float[] embeddingArray = embedding.toArray(Float[]::new);
+        dslContext.execute("UPDATE instincts SET embedding = ?::vector WHERE id = ?", embeddingArray, id);
+    }
+
     /** Drops every hnsw/ivfflat index on <table>.embedding, whatever it is called.
      *  These are expression indexes (indkey = 0), so the column name lives only in
      *  indexprs — a pg_attribute join finds nothing. Production carries a stale
@@ -396,5 +421,8 @@ public class EmbeddingStateRepository {
     }
 
     public record FactRow(UUID id, String subject, String predicate, String object) {
+    }
+
+    public record InstinctRow(UUID id, String trigger) {
     }
 }

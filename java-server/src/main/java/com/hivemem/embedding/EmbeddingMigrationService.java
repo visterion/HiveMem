@@ -289,6 +289,30 @@ public class EmbeddingMigrationService implements ApplicationRunner {
             stateRepository.createFactsEmbeddingIndex(to.dimension());
             log.info("Recreated facts HNSW index");
 
+            // Instincts carry one vector per rule (the trigger text) and have no vector index, so
+            // there is nothing to drop or rebuild. Queries filter on vector_dims, so a row left at
+            // the old dimension would silently stop matching. Done whether or not the feature is
+            // enabled: the stored vectors must be usable when it is switched on later.
+            int totalInstincts = stateRepository.countInstincts();
+            log.info("Reencoding {} instincts: {} → {}", totalInstincts, from.model(), to.model());
+
+            int doneInstincts = 0;
+            java.util.UUID afterInstinctId = null;
+            while (true) {
+                List<EmbeddingStateRepository.InstinctRow> batch =
+                        stateRepository.fetchInstinctBatch(afterInstinctId, to.dimension(), BATCH_SIZE, forceAll);
+                if (batch.isEmpty()) {
+                    break;
+                }
+                for (EmbeddingStateRepository.InstinctRow row : batch) {
+                    List<Float> embedding = embeddingClient.encodeDocument(row.trigger());
+                    stateRepository.updateInstinctEmbedding(row.id(), embedding);
+                }
+                doneInstincts += batch.size();
+                afterInstinctId = batch.get(batch.size() - 1).id();
+                log.info("Reencoding instincts progress: {}/{}", doneInstincts, totalInstincts);
+            }
+
             ensureRankedSearchFunction(to.dimension());
 
             stateRepository.saveInfo(to);
