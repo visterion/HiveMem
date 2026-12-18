@@ -153,6 +153,21 @@ hivemem-token revoke <name>
 hivemem-token info <name>
 ```
 
+### Going back to a server image without the `hook` role
+
+An image from before the `hook` role does not know the value. While a `hook` row that is not revoked
+is in `api_tokens`, such an image fails with a server error on each request that carries this token and
+on the whole token list (`GET /admin/tokens`), an expired row included. Remove the rows before you
+start the older image:
+
+```sql
+DELETE FROM api_tokens WHERE role = 'hook';
+```
+
+`hivemem-token revoke` takes a row out of these two queries only; the row stays and still breaks any
+lookup that reads revoked tokens too, so delete it. A hook client needs a `reader` token on the older
+image. Going forward again, create new `hook` tokens.
+
 ### Realm-scoped tokens
 
 Every token can carry two optional, independent realm sets: `read_realms` and
