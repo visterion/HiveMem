@@ -74,7 +74,10 @@ Then up to three small model calls run through `claude -p` (default model `haiku
    Claude proposed. The marker path skips this step.
 2. **Formulation.** It sees **only the typed text** and writes the rule: a trigger ("When …"), an
    action, the reason you gave (*why*), a scope (project or global) and a verbatim quote of your
-   words. The rule's wording is never taken from Claude's message or from pasted text.
+   words. The rule's wording is never taken from Claude's message or from pasted text. The model
+   often adds "in this project" on its own; the client cuts such a phrase out of trigger and action
+   when your text has no word for a project or a place (project, repo, codebase, "here", "hier" and
+   their inflections) and the sentence stays sound without it.
 3. **Judge.** The client asks the server for the stored rules nearest to the new trigger
    (`/hooks/instincts/nearby`). If there are any, the judge gives one of four answers: the new rule
    is the **same** as one of them, the **opposite** of one (it takes that rule's place), an
@@ -128,7 +131,9 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   rule again brings it back.
 - **Reversal.** When you reject a session rule as a whole and say what to do instead, and the judge
   calls the new rule the opposite of the same stored rule, the old rule is **replaced**
-  (superseded) by the new one at once. When the two do not name the same rule, the doubted rule gets
+  (superseded) by the new one at once. When the old rule is global and you named no project, the new
+  one is stored as global too, whatever scope the model chose, so that no project is left with
+  neither. When the two do not name the same rule, the doubted rule gets
   a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
   two linked opposites only the one stated more recently is injected (an import is no statement: a
   rule known only from imports gives way to its stated opposite). If the judge calls a reversal
@@ -376,7 +381,8 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   (`projects.json`) and the breakers (the one for a refused token holds a hash of it, not the token).
 - `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/` (`HIVEMEM_INSTINCT_OUTBOX_DIR` overrides
   it): `outbox.jsonl` with the observations that could not be sent yet, each with the rule, your
-  quote, the session id, the time, the machine name and the project key and label. An entry expires
+  quote, the session id, the time, the machine name, the project key and label and whether your text
+  named a project. An entry expires
   after 14 days and is removed from the file by the next hook that runs after that (with
   `HIVEMEM_URL` and the token set), whichever it is and whether or not the server answers; without
   any hook run the file stays as it is. Also there: `imported.json` with the path, size and time of
@@ -598,6 +604,9 @@ up on the server, and no client can see the others' attempts. To drop the pause 
 - "Yes, always do it like that" after Claude's proposal is not learned. State the rule yourself, or
   use the marker.
 - A short paste that Claude Code passes on without marking it as pasted counts as typed text.
+- A rule meant for one project needs a word that says so ("in this project", "here"). The name of the
+  project alone is not taken for one, nor is a word such as "app" or "module": if the model then
+  writes "in this project", the phrase is cut out, and such a rule can replace a global one.
 - A quote needs at least 2 words and 8 characters, so a very short rule is dropped unless you use
   the marker (`new rule …`), whose quote falls back to the start of your prompt.
 - Languages written without spaces between words fit the word-count rules badly.

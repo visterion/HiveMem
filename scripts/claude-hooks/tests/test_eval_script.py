@@ -176,6 +176,20 @@ class ModelEvalTest(unittest.TestCase):
         self.assertEqual(6, len(listed))
         self.assertEqual(1, sum("situation e" in line for line in listed.values()))
 
+    def test_the_judge_gets_the_rule_as_the_client_sends_it(self):
+        """An invented "in this project" is gone before the judge, as in the client."""
+        def invented(message):
+            return dict(formulate(message), trigger="When merging in this project")
+
+        sets = mini_sets()
+        for item in sets["paraphrase_pairs"]:
+            item["prompt"] = item["prompt"].replace(" here", "")
+        child = FakeChild(classify=classify, judge=judge, formulate=invented)
+        run_model(sets, child, ("model", "--set", "paraphrase_pairs", "--set", "doubts_with_replacement"))
+        self.assertTrue(child.messages(hi.JUDGE_SYSTEM))
+        for message in child.messages(hi.JUDGE_SYSTEM):
+            self.assertIn("\nWhen merging -> Do it.\n", message)
+
     def test_passes_with_exit_zero_when_every_threshold_holds(self):
         sets = mini_sets()
         sets["non_pairs"] = sets["non_pairs"][:1]

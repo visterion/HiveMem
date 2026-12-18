@@ -1326,6 +1326,95 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
 
 
 # --------------------------------------------------------------------------------------------
+# Capture: a project that the formulation added
+# --------------------------------------------------------------------------------------------
+
+# Words with which a user names a project or a place, German and English, as parts of words so that
+# inflections and compounds count ("Projekten", "monorepo", "hierfür"). `repo` is not the start of
+# "report", `hier` not of "Hierarchie". One word too many only keeps a phrase that could have gone.
+PROJECT_WORDS = r"proje[ck]t|codebas|code[ -]bas(?:e|is)\b|repo(?!r)|\bhier(?!arch)|\bheres?\b"
+
+# What the formulation adds. Only "this" and "the current": "in the repository" can be the user's "in git".
+PROJECT_PHRASE = (r"\b(?:in|for|within|inside|across|throughout|(?<=\bworking )on)\s+(?:this|the\s+current)\s+"
+                  r"(?:(?:specific|particular)\s+)?(?:project|repository|repo|codebase|code\s+base)\b")
+
+# The phrase stays when cutting it could leave a broken sentence. It belongs to the word before it
+# (PHRASE_BOUND), or what follows is none of the words that start a new part of the sentence
+# (PHRASE_FOLLOW: "in this project directory"), or joins something else to it (PHRASE_JOINED: "in
+# this project and its tests").
+PHRASE_BOUND = (r"(?:^|[^\w'’-])(?:and|or|but|nor|when|whenever|while|if|unless|where|that|which|who|is|are|was|were|be"
+                r"|been|being|not|only|except|than|as|to|with|without|by|from|of|in|on|at|for|into|outside|the|a|an|this"
+                r"|both|either|neither|including|especially|specifically|particularly|even|also|just|specific|used|found"
+                r"|located|defined|contained|stored|kept|established)$")
+PHRASE_FOLLOW = (r"\s*(?:$|[.,;:!?)])|\s+(?:[(–—]|-\s|(?:for|to|with|without|when|whenever|before|after|by|using|unless"
+                 r"|if|instead|until|while|and|or|but|as|from|at|on|in|across|via|is|are|was|were|has|have|must|should|so"
+                 r"|because|rather|during|even|that|which|anymore|again|too|any longer|always|never)\b)")
+PHRASE_JOINED = (r"\s+(?:and|or)\s+(?:its|their|the|this|that|these|those|others?|another|any|all|every|each|an?"
+                 r"|elsewhere|everywhere|related|similar)\b")
+# At the start of a sentence: "In this project, use …" or "In this project always use …".
+PHRASE_LEADS = r"\s*[,:]\s*(?=\S)|\s+(?=(?:always|never|do|don['’]t|use|avoid)\b)"
+
+
+def names_project(typed_prompt):
+    """Whether the typed text, pasted blocks aside, has a word for a project or a place."""
+    import re
+
+    return re.search(PROJECT_WORDS, _replace_pasted(typed_prompt, " "), re.IGNORECASE) is not None
+
+
+def _cut_phrase(before, after):
+    """(start, rest) of the sentence without the phrase between before and after, or None to keep it."""
+    import re
+
+    before = before.rstrip()
+    if not before or before[-1] in ".!?":
+        lead = re.match(PHRASE_LEADS, after, re.IGNORECASE)
+        if lead is None:
+            return None
+        rest = after[lead.end():]
+        return before + " " if before else "", rest[0].upper() + rest[1:]
+    if before[-1] == "(" and after.startswith(")"):
+        before, after = before[:-1].rstrip(), after[1:]
+        return (before, after) if before else None
+    enclosed = before[-1] == "," and after.startswith(",")
+    if before[-1] == ",":
+        before = before[:-1].rstrip()
+    if re.search(PHRASE_BOUND, before, re.IGNORECASE):
+        return (before, after[1:]) if enclosed else None
+    if (not before or not (before[-1].isalnum() or before[-1] in "\"'`’”)%*")
+            or not re.match(PHRASE_FOLLOW, after, re.IGNORECASE) or re.match(PHRASE_JOINED, after, re.IGNORECASE)):
+        return None
+    return before, after
+
+
+def _without_project_phrase(text):
+    import re
+
+    if len(text) > MAX_ACTION:
+        return text  # check_result drops it; the loop below is not linear
+    phrase, pos = re.compile(PROJECT_PHRASE, re.IGNORECASE), 0
+    while True:
+        m = phrase.search(text, pos)
+        if m is None:
+            return text
+        cut = _cut_phrase(text[:m.start()], text[m.end():])
+        if cut is None:
+            pos = m.end()
+        else:
+            text, pos = cut[0] + cut[1], len(cut[0])
+
+
+def without_invented_project(rule, typed_prompt):
+    """The formulated rule without "in this project" and the like in trigger and action when the
+    user named no project. The formulation often adds the phrase, and the judge then takes a
+    reversal for an exception, so that the old rule stays on. Where a sentence would not survive the
+    cut, it stays as it is."""
+    if names_project(typed_prompt):
+        return rule
+    return dict(rule, trigger=_without_project_phrase(rule["trigger"]), action=_without_project_phrase(rule["action"]))
+
+
+# --------------------------------------------------------------------------------------------
 # Capture: delivery (nearby -> judge -> observe) and the outbox
 # --------------------------------------------------------------------------------------------
 
@@ -1450,7 +1539,9 @@ def _server_outcome(ctx, status, health):
 
 
 def _judged(ctx, rule, project, health, tally):
-    """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates."""
+    """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates.
+    ctx.judged_scope is the scope of the rule the judge named, as nearby gave it."""
+    ctx.judged_scope = None
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
                            ctx.env, ctx.capture_breaker, ctx.rejected)
     ctx.nearby_status = status
@@ -1472,6 +1563,7 @@ def _judged(ctx, rule, project, health, tally):
     # An exception leaves the rule it was carved out of in place: for the server it is a new rule.
     if answer["relation"] in ("new", "exception") or instinct_id is None:
         return None, "new", None
+    ctx.judged_scope = next(i.get("scope_kind") for i in items if i["id"] == instinct_id)
     return None, answer["relation"], instinct_id
 
 
@@ -1513,6 +1605,11 @@ def deliver(ctx, entry, tally=None):
         outcome, relation, instinct_id = _judged(ctx, rule, entry.get("project_key"), health, tally)
         if outcome is not None:
             return outcome
+        if (relation == "opposite" and instinct_id == entry.get("doubted_id") and ctx.judged_scope == "global"
+                and entry.get("project_named") is False):
+            # The server replaces the old rule. A replacement for one project only, which the user did
+            # not ask for, would leave every other project with neither rule.
+            rule = dict(rule, scope="global")
         body.update(rule, kind="support", relation=relation, instinct_id=instinct_id, marker=bool(entry.get("marker")),
                     source="user_rule", doubted_id=entry.get("doubted_id"))
     status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker,
@@ -1554,6 +1651,7 @@ class Context:
         self.rejected = Rejected(self.dir, env)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
         self.nearby_status = None
+        self.judged_scope = None
 
 
 def _answer_object(answer):
@@ -1686,6 +1784,12 @@ def _settle(health, tally):
         health.child_ok()
 
 
+def _formulate(ctx, typed_prompt, tally):
+    """Step 2, the formulation: trigger, action, why, scope and quote from the typed text, or None."""
+    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(typed_prompt, ctx.secrets), ctx, tally)
+    return None if rule is None else without_invented_project(rule, typed_prompt)
+
+
 def _distil(ctx, prompt, data, marker, health, tally):
     """The model calls and the checks on their answers: the distilled observation, or None.
 
@@ -1693,7 +1797,8 @@ def _distil(ctx, prompt, data, marker, health, tally):
     text from a tool result or a web page. It only decides: kind, the doubted rule, content_from,
     and whether a doubt states a replacement. Rule text is never taken from it. Step 2, the
     formulation prompt, sees only the typed text and writes trigger, action, why, scope and quote
-    whenever a rule is to be stored. The marker path is step 2 alone.
+    whenever a rule is to be stored; a project it added on its own is cut out. The marker path is
+    step 2 alone.
     """
     decision = {"kind": "rule", "rule_id": "", "content_from": "user"}  # the user marked it: always a rule
     if not marker:
@@ -1712,7 +1817,7 @@ def _distil(ctx, prompt, data, marker, health, tally):
         if decision["kind"] == "doubt" and _id_for_label(decision["rule_id"], data["rules"]) is None:
             health.bump("dropped_rule_id")
             return None
-    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(prompt, ctx.secrets), ctx, tally)
+    rule = _formulate(ctx, prompt, tally)
     if rule is None:
         return None
     answer = dict(rule, kind=decision["kind"], rule_id=decision["rule_id"], content_from=decision["content_from"])
@@ -1752,7 +1857,8 @@ def _store(ctx, found, marker, health, tally):
     health.bump("doubts" if found["kind"] == "doubt" else "rules")
     key, label = project_key(ctx.input.get("cwd"), ctx.dir)
     entry = dict(found, marker=marker, session_id=ctx.session_id, machine=socket.gethostname(),
-                 project_key=key, project_label=label, observed_at=_now_iso())
+                 project_key=key, project_label=label, observed_at=_now_iso(),
+                 project_named=names_project(ctx.input["prompt"]))  # for deliver, never sent
     if deliver(ctx, entry, tally) == KEEP:
         try:
             Outbox(outbox_dir(ctx.env), drop=health.bump).put(entry)
@@ -2017,7 +2123,7 @@ def import_observation(ctx, project, path, body, info):
     if not key:
         return None, NOT_FOUND
     tally = {"ok": False, "error": None}
-    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(body, ctx.secrets), ctx, tally)
+    rule = _formulate(ctx, body, tally)
     if rule is None:
         raise _ImportStop("the model call failed (%s)" % (tally["error"] or "no_output"))
     dropped = []

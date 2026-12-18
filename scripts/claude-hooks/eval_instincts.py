@@ -196,11 +196,12 @@ class ModelEval:
         return self.call(hi.CLASSIFY_SYSTEM, hi.CLASSIFY_SCHEMA, hi.classifier_input(prompt, state))
 
     def formulate(self, prompt):
-        """The rule the formulation prompt writes for a typed prompt, or a stage: FAILED when the
-        call failed, NO_RULE when the answer holds no trigger or action."""
+        """The rule the client makes of the formulation prompt's answer for a typed prompt, or a
+        stage: FAILED when the call failed, NO_RULE when the answer holds no trigger or action."""
         answer = self.call(hi.FORMULATE_SYSTEM, hi.FORMULATE_SCHEMA, hi.formulation_input(prompt))
         if answer is None:
             return FAILED
+        answer = hi.without_invented_project(answer, prompt)
         rule = {"trigger": answer["trigger"].strip(), "action": answer["action"].strip()}
         return rule if rule["trigger"] and rule["action"] else NO_RULE
 
