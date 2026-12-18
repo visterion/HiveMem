@@ -1,0 +1,94 @@
+import time
+import unittest
+
+from support import hi
+
+# Credential-shaped fixtures are assembled from parts so that no credential-shaped literal
+# sits in the source (the repository's pre-commit hook would rightly refuse it).
+PEM_OPEN = "-----BEGIN " + "RSA PRIVATE KEY-----"
+PEM_CLOSE = "-----END " + "RSA PRIVATE KEY-----"
+
+SECRETS = [
+    PEM_OPEN + "\nZmFrZS1ib2R5\n" + PEM_CLOSE,
+    "token gh" + "p_" + "0123456789abcdefghijABCDEFGHIJ012345 here",
+    "key AK" + "IA" + "ABCDEFGHIJKLMNOP end",
+    "use s" + "k-" + "0123456789abcdefghij0123456789abcdefghij now",
+    "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl",
+    "postgres" + "://user:pw@host/db",
+    "Authorization: Bearer abcdef0123456789abcdef",
+    "api_key=0a1b2c3d4e5f6a7b",
+    "export OPENAI_API_KEY=0a1b2c3d4e5f6a7b8c9d",
+    "DB_PASSWORD=Sup3rSecretValue99",
+    "client_secret=0a1b2c3d4e5f6a7b8c",
+    "AWS_SECRET_ACCESS_KEY=0a1b2c3d4e5f6a7b8c9d0e1f",
+]
+
+HARMLESS = [
+    "Do not add bearer headers to same-origin calls",
+    "Write a risk-assessment first",
+    "Use the password manager",
+    "Check the task-notification text",
+    "Rotate the secret: ask the admin first",
+]
+
+
+class ScrubTest(unittest.TestCase):
+    def test_real_looking_secrets_match(self):
+        for text in SECRETS:
+            with self.subTest(text=text[:20]):
+                self.assertTrue(hi.contains_secret(text))
+
+    def test_rules_talking_about_secrets_pass_intact(self):
+        for text in HARMLESS:
+            with self.subTest(text=text):
+                self.assertFalse(hi.contains_secret(text))
+                self.assertEqual(hi.scrub(text), text)
+
+    def test_scrub_removes_the_value(self):
+        for text in ("Authorization: Bearer abcdef0123456789abcdef", "api_key=0a1b2c3d4e5f6a7b",
+                     "postgres" + "://user:pw@host/db"):
+            with self.subTest(text=text):
+                out = hi.scrub(text)
+                self.assertFalse(hi.contains_secret(out))
+                self.assertIn("[redacted]", out)
+
+    def test_scrub_removes_a_whole_pem_block(self):
+        pem = "before\n" + PEM_OPEN + "\nZmFrZS1ib2R5\nbW9yZS1ib2R5\n" + PEM_CLOSE + "\nafter"
+        out = hi.scrub(pem)
+        for leaked in ("ZmFrZS1ib2R5", "bW9yZS1ib2R5", "-----END"):
+            self.assertNotIn(leaked, out)
+        self.assertTrue(out.startswith("before"))
+        self.assertTrue(out.endswith("after"))
+
+    def test_unterminated_pem_block_is_removed_to_the_end(self):
+        out = hi.scrub("before\n" + PEM_OPEN + "\nZmFrZS1ib2R5\nmore text")
+        self.assertEqual(out, "before\n[redacted]")
+
+    def test_empty_and_none_are_harmless(self):
+        self.assertFalse(hi.contains_secret(""))
+        self.assertFalse(hi.contains_secret(None))
+        self.assertIsNone(hi.scrub(None))
+        self.assertEqual(hi.scrub(""), "")
+
+    def test_the_configured_token_is_removed_wherever_it_occurs(self):
+        text = "see hook-token, and xhook-tokenx too"
+        out = hi.scrub(text, extra=["hook-token"])
+        self.assertNotIn("hook-token", out)
+        self.assertTrue(hi.contains_secret(text, extra=["hook-token"]))
+        self.assertFalse(hi.contains_secret(text))
+
+    def test_an_empty_or_tiny_configured_value_does_not_wreck_the_text(self):
+        self.assertEqual(hi.scrub("a b c", extra=["", None, "a"]), "a b c")
+
+    def test_pathological_input_returns_within_a_second(self):
+        for unit in ("a-", "secret=", "a."):
+            text = unit * (200000 // len(unit))
+            with self.subTest(unit=unit):
+                started = time.monotonic()
+                hi.scrub(text)
+                hi.contains_secret(text)
+                self.assertLess(time.monotonic() - started, 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

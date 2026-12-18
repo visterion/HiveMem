@@ -1,0 +1,101 @@
+"""Shared helpers: the module under test, a local fake instance and a runner for main()."""
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import hivemem_instincts as hi  # noqa: E402
+
+TOKEN = "hook-token"
+
+
+class FakeInstance:
+    """A local HTTP server on an ephemeral port that records every request it gets."""
+
+    def __init__(self):
+        self.requests = []
+        self.routes = {}
+        self.default = (200, {})
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length)
+                try:
+                    body = json.loads(raw)
+                except ValueError:
+                    body = None
+                outer.requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
+                route = outer.routes.get(self.path.split("?")[0], outer.default)
+                status, payload = route[0], route[1]
+                delay = route[2] if len(route) > 2 else 0
+                if delay:
+                    threading.Event().wait(delay)
+                data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02})
+        self.thread.start()
+        self.url = "http://127.0.0.1:%d" % self.server.server_address[1]
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+class HookTestCase(unittest.TestCase):
+    """A temporary state directory per test and a way to run one subcommand."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = os.path.join(self._tmp.name, "state")
+        self.instance = None
+
+    def start_instance(self):
+        self.instance = FakeInstance()
+        self.addCleanup(self.instance.close)
+        return self.instance
+
+    def env(self, **extra):
+        env = {"HIVEMEM_URL": self.instance.url if self.instance else "http://127.0.0.1:9",
+               "HIVEMEM_HOOK_TOKEN": TOKEN, "HIVEMEM_INSTINCT_STATE_DIR": self.state_dir,
+               "HOME": self._tmp.name}
+        env.update(extra)
+        return env
+
+    def run_hook(self, command, hook_input, env=None, raw_stdin=None):
+        stdin = io.StringIO(raw_stdin if raw_stdin is not None else json.dumps(hook_input))
+        stdout = io.StringIO()
+        code = hi.main([command], stdin, stdout, env if env is not None else self.env())
+        return code, stdout.getvalue()
+
+    def make_repo(self, name, remote=None):
+        import subprocess
+
+        path = os.path.join(self._tmp.name, name)
+        os.makedirs(path)
+        subprocess.run(["git", "init", "-q", path], check=True)
+        if remote:
+            subprocess.run(["git", "-C", path, "remote", "add", "origin", remote], check=True)
+        return path
