@@ -400,9 +400,10 @@ public class InstinctService {
                 && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
             repository.makeGlobal(id);
         }
-        // A statement switches its rule on again; only the marker path lifts a retirement by hand.
+        // A statement switches its rule on again; only the marker path lifts a retirement by hand. An
+        // import never does: a rule the user retired must not come back from a file written earlier.
         UUID liftedReplacement = current.supersededBy();
-        if (req.marker()) {
+        if (req.marker() && !"import".equals(obs.source())) {
             repository.restore(id);
         } else {
             repository.clearOff(id);

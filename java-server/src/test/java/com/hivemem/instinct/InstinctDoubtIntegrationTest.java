@@ -452,6 +452,27 @@ class InstinctDoubtIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void anImportWithMarkerNeverLiftsAManualRetirement() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+        repository.retire(o, "manual");
+
+        ObserveResult imported = service.observe(principal, new ObserveRequest("support", o, "same", null, true,
+                daysAgo(2), "import:box-1:proj/rule.md", "box-1", "proj-a", "Project A", "project", null, null, "",
+                "as written down", "import", "rule.md"));
+
+        assertThat(imported.accepted()).isTrue();
+        assertThat(imported.on()).isFalse();
+        assertThat(rows(o, "support")).isEqualTo(2);
+        assertThat(instinct(o).get("retired_at", OffsetDateTime.class)).isNotNull();
+        assertThat(instinct(o).get("retired_reason", String.class)).isEqualTo("manual");
+
+        ObserveResult marked = restate(o, daysAgo(1), "s3", true);
+
+        assertThat(marked.on()).isTrue();
+        assertThat(instinct(o).get("retired_reason", String.class)).isNull();
+    }
+
+    @Test
     void doubtOnAnUnknownIdIsRefused() {
         ObserveResult r = doubt(UUID.randomUUID(), daysAgo(1), "s1");
 
