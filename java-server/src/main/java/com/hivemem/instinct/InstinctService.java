@@ -1,6 +1,7 @@
 package com.hivemem.instinct;
 
 import com.hivemem.auth.AuthPrincipal;
+import com.hivemem.auth.AuthRole;
 import com.hivemem.embedding.EmbeddingClient;
 import com.hivemem.oauth.TokenHasher;
 import java.time.Duration;
@@ -36,7 +37,7 @@ public class InstinctService {
 
     /** One validated request with the values every write of it shares. */
     private record Observation(ObserveRequest req, String relation, String source, OffsetDateTime observedAt,
-                               OffsetDateTime now, String createdBy) {
+                               OffsetDateTime now, String createdBy, boolean capExempt) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(InstinctService.class);
@@ -164,8 +165,11 @@ public class InstinctService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
+        // The one-time import of rules already written down is run by hand with an admin token; it
+        // may create more than the day's cap. Every other caller and source stays capped.
+        boolean capExempt = principal.role() == AuthRole.ADMIN && "import".equals(source);
         Observation obs = new Observation(req, relation, source, clamp(req.observedAt(), now), now,
-                principal.name());
+                principal.name(), capExempt);
 
         // Embed before taking the instance-wide lock: the call is a network call. A failure
         // propagates and nothing is stored. Only a statement that may create an instinct needs it.
@@ -375,7 +379,8 @@ public class InstinctService {
         if (target.isPresent()) {
             id = target.get().id();
         } else {
-            if (repository.countCreatedOn(obs.now().toLocalDate()) >= properties.getMaxNewPerDay()) {
+            if (!obs.capExempt()
+                    && repository.countCreatedOn(obs.now().toLocalDate()) >= properties.getMaxNewPerDay()) {
                 log.info("instinct observe refused: daily_cap");
                 return ObserveResult.refused("daily_cap");
             }

@@ -149,6 +149,57 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
         assertThat(mergedByText.created()).isFalse();
     }
 
+    private static ObserveRequest withSource(String source, String trigger) {
+        return new ObserveRequest("support", null, "new", null, true, OffsetDateTime.now(), "import:box-1:p/" + trigger,
+                "box-1", "proj-a", "Project A", "global", trigger, ACTION, "", "q", source, "file.md");
+    }
+
+    private void fillTodaysCap() {
+        for (int i = 0; i < properties.getMaxNewPerDay(); i++) {
+            assertThat(service.observe(principal, support("new", null, OffsetDateTime.now(), "s1",
+                    "When case " + i + " happens", ACTION, "q")).accepted()).isTrue();
+        }
+    }
+
+    @Test
+    void anAdminImportIsNotHeldByTheDailyCap() {
+        fillTodaysCap();
+        int cap = properties.getMaxNewPerDay();
+
+        ObserveResult eleventh = service.observe(principal, withSource("import", "When imported case one happens"));
+        ObserveResult twelfth = service.observe(principal, withSource("import", "When imported case two happens"));
+
+        assertThat(eleventh.accepted()).isTrue();
+        assertThat(eleventh.created()).isTrue();
+        assertThat(twelfth.accepted()).isTrue();
+        assertThat(twelfth.created()).isTrue();
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(cap + 2);
+    }
+
+    @Test
+    void aHookImportIsHeldByTheDailyCap() {
+        fillTodaysCap();
+        AuthPrincipal hook = new AuthPrincipal("hook-only", AuthRole.HOOK);
+
+        ObserveResult r = service.observe(hook, withSource("import", "When imported case one happens"));
+
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("daily_cap");
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(properties.getMaxNewPerDay());
+    }
+
+    @Test
+    void anAdminRuleThatIsNoImportIsHeldByTheDailyCap() {
+        fillTodaysCap();
+
+        for (String source : new String[] {"user_rule", "tool_fix", null}) {
+            ObserveResult r = service.observe(principal, withSource(source, "When admin case " + source + " happens"));
+            assertThat(r.accepted()).as("source %s", source).isFalse();
+            assertThat(r.reason()).isEqualTo("daily_cap");
+        }
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(properties.getMaxNewPerDay());
+    }
+
     @Test
     void secretInQuoteIsRefusedAndNothingStored() {
         ObserveResult r = service.observe(principal, support("new", null, OffsetDateTime.now(), "s1", TRIGGER,
