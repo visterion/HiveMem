@@ -337,6 +337,8 @@ class InstinctToolsIntegrationTest extends InstinctTestSupport {
 
     @org.junit.jupiter.api.AfterEach
     void removeTokenRows() {
+        instinctTestDsl.execute("DELETE FROM oauth_tokens WHERE client_id LIKE 'it-client-%'");
+        instinctTestDsl.execute("DELETE FROM oauth_clients WHERE client_id LIKE 'it-client-%'");
         instinctTestDsl.execute("DELETE FROM api_tokens WHERE name LIKE 'it-%'");
     }
 
@@ -397,32 +399,88 @@ class InstinctToolsIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
-    void moreThanSixteenCandidateRunsAreRefusedAndNoneMeansNoLookup() {
-        String[] parts = new String[3];
-        int[] counts = {6, 9, 3};
-        for (int p = 0; p < parts.length; p++) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < counts[p]; i++) {
-                sb.append(tokenPlaintext(false, false)).append(' ');
-            }
-            parts[p] = sb.toString();
-        }
-        ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false, null,
-                "s-1", "box-1", null, null, "global", parts[0], parts[1], parts[2], "q", null, null), "other");
-        assertThat(r.reason()).isEqualTo("secret_detected");
-
+    void aTextWithoutAnyLongRunPerformsNoLookup() {
         Mockito.clearInvocations(repository);
         ObserveResult ok = service.observe(principal, new ObserveRequest("support", null, "new", null, false, null,
                 "s-2", "box-1", null, null, "global", "short words only", "plain action", "", "q", null, null),
                 "other");
         assertThat(ok.accepted()).isTrue();
         Mockito.verify(repository, Mockito.never()).anyApiTokenHash(Mockito.any());
+        Mockito.verify(repository, Mockito.never()).anyOauthTokenHash(Mockito.any());
 
         ObserveResult withRun = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
                 null, "s-3", "box-1", null, null, "global", "has " + tokenPlaintext(false, false), "act2", "", "q",
                 null, null), "other");
         assertThat(withRun.accepted()).isTrue();
         Mockito.verify(repository, Mockito.times(1)).anyApiTokenHash(Mockito.any());
+        Mockito.verify(repository, Mockito.times(1)).anyOauthTokenHash(Mockito.any());
+    }
+
+    private String randomRun(int length) {
+        byte[] bytes = new byte[length];
+        new java.security.SecureRandom().nextBytes(bytes);
+        String run = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return run.substring(0, length);
+    }
+
+    /** A token of kind access or refresh of the OAuth subsystem, stored with the hash the instance uses. */
+    private String oauthPlaintext(String kind) {
+        String plaintext = randomRun(43);
+        UUID user = instinctTestDsl.fetchOne("INSERT INTO api_tokens (token_hash, name, role) "
+                + "VALUES (?, ?, 'reader') RETURNING id", randomRun(43), "it-" + UUID.randomUUID()).get(0, UUID.class);
+        String client = "it-client-" + UUID.randomUUID();
+        instinctTestDsl.execute("INSERT INTO oauth_clients (client_id, client_name, redirect_uris) "
+                + "VALUES (?, 'it', ARRAY['https://example.com/cb'])", client);
+        instinctTestDsl.execute("INSERT INTO oauth_tokens (kind, token_hash, client_id, user_token_id, scope, "
+                + "expires_at) VALUES (?, ?, ?, ?, 'read', now() + interval '1 hour')", kind,
+                com.hivemem.oauth.TokenHasher.sha256(plaintext), client, user);
+        return plaintext;
+    }
+
+    private List<String> variantsOf(String token) {
+        return List.of(token, "pre-" + token, token + "_suf", token + "-" + randomRun(43),
+                randomRun(130) + token + randomRun(127));
+    }
+
+    private void assertEditAndObserveRefuse(String token) throws Exception {
+        UUID id = rule("variant rule", "variant act", "proj-a");
+        for (String text : variantsOf(token)) {
+            JsonNode response = call("admin-token", "instinct_update", "{\"id\":\"" + id
+                    + "\",\"decision\":\"edit\",\"why\":\"" + text + "\"}");
+            assertThat(response.path("error").path("message").asText()).as("edit " + text.length())
+                    .isEqualTo("secret_detected");
+            ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                    null, "s-v", "box-1", null, null, "global", "t", "a", text, "q", null, null), "other");
+            assertThat(r.accepted()).as("observe " + text.length()).isFalse();
+            assertThat(r.reason()).isEqualTo("secret_detected");
+        }
+        assertThat(instinctTestDsl.fetchOne("SELECT why FROM instincts WHERE id = ?", id).get(0)).isEqualTo("");
+        assertThat(instinctTestDsl.fetchCount(org.jooq.impl.DSL.table("instincts"))).isEqualTo(1);
+    }
+
+    @Test
+    void anApiTokenIsFoundInsideLongerRunsAndNextToOtherTokens() throws Exception {
+        assertEditAndObserveRefuse(tokenPlaintext(false, true));
+    }
+
+    @Test
+    void oauthAccessAndRefreshTokensAreRefusedLikeApiTokens() throws Exception {
+        assertEditAndObserveRefuse(oauthPlaintext("access"));
+        assertEditAndObserveRefuse(oauthPlaintext("refresh"));
+    }
+
+    @Test
+    void sameShapedRandomStringsThatAreNoTokensAreAccepted() throws Exception {
+        UUID id = rule("variant rule", "variant act", "proj-a");
+        int n = 0;
+        for (String text : variantsOf(randomRun(43))) {
+            JsonNode result = update(id, "edit", "\"why\":\"" + text + "\"");
+            assertThat(result.path("why").asText()).isEqualTo(text);
+            ObserveResult r = service.observe(principal, new ObserveRequest("support", null, "new", null, false,
+                    null, "s-r" + n, "box-1", null, null, "global", "t" + n, "a", text, "q", null, null), "other");
+            assertThat(r.accepted()).isTrue();
+            n++;
+        }
     }
 
     // ---- listing bounds and edit duplicates ----

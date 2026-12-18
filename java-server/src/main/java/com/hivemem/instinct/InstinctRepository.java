@@ -257,6 +257,15 @@ public class InstinctRepository {
                 (Object) hashes.toArray(String[]::new)).get("found", Boolean.class);
     }
 
+    /** Whether any hash (base64url SHA-256) is that of a stored OAuth token or authorization code. */
+    public boolean anyOauthTokenHash(Collection<String> hashes) {
+        return dsl.fetchOne("""
+                SELECT EXISTS (SELECT 1 FROM oauth_tokens WHERE token_hash = ANY(?::text[]))
+                    OR EXISTS (SELECT 1 FROM oauth_authorization_codes WHERE code_hash = ANY(?::text[])) AS found
+                """, (Object) hashes.toArray(String[]::new), (Object) hashes.toArray(String[]::new))
+                .get("found", Boolean.class);
+    }
+
     /** One row of the evidence of an instinct, as shown to a reader. */
     public record EvidenceRow(String kind, LocalDate observedOn, String quote) {
     }

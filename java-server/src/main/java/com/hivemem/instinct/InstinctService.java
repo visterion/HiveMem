@@ -2,6 +2,7 @@ package com.hivemem.instinct;
 
 import com.hivemem.auth.AuthPrincipal;
 import com.hivemem.embedding.EmbeddingClient;
+import com.hivemem.oauth.TokenHasher;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -86,32 +87,43 @@ public class InstinctService {
         return repository.nearest(vector, embeddingClient.dimension(), properties.getNearbyLimit());
     }
 
-    /** Instance API tokens are 32 random bytes, base64url encoded: 43 characters. */
-    private static final Pattern TOKEN_RUN = Pattern.compile("(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,128}(?![A-Za-z0-9_-])");
-    private static final int MAX_TOKEN_CANDIDATES = 16;
+    /**
+     * The length of every bearer value the instance issues: 32 random bytes, base64url encoded without
+     * padding (API tokens from {@code DbTokenService} and {@code hivemem-token}; OAuth access and refresh
+     * tokens and authorization codes).
+     */
+    private static final int ISSUED_TOKEN_LENGTH = 43;
 
     /**
-     * Whether any text holds an API token of this instance, revoked or expired ones included: runs of
-     * 32 to 128 base64url characters are hashed like the authentication does and looked up in one
-     * query. More than 16 runs are refused without a lookup; no run means no lookup. Nothing of the
-     * texts is logged.
+     * Whether any text holds a credential of this instance, revoked or expired ones included: every
+     * window of the issued length inside a run of base64url characters is hashed like the
+     * authentication does (hex SHA-256 for {@code api_tokens}, base64url SHA-256 for the OAuth tables)
+     * and looked up with one query per table, so neighbouring characters do not hide a token. The
+     * texts are length-capped before this runs, which bounds the number of windows. Without a run of
+     * the issued length nothing is looked up. Nothing of the texts is logged.
      */
     private boolean containsInstanceToken(String... texts) {
-        Set<String> hashes = new java.util.LinkedHashSet<>();
+        Set<String> apiHashes = new java.util.LinkedHashSet<>();
+        Set<String> oauthHashes = new java.util.LinkedHashSet<>();
         for (String text : texts) {
             if (text == null) {
                 continue;
             }
             Matcher m = TOKEN_RUN.matcher(text);
             while (m.find()) {
-                hashes.add(sha256Hex(m.group()));
-                if (hashes.size() > MAX_TOKEN_CANDIDATES) {
-                    return true;
+                String run = m.group();
+                for (int i = 0; i + ISSUED_TOKEN_LENGTH <= run.length(); i++) {
+                    String window = run.substring(i, i + ISSUED_TOKEN_LENGTH);
+                    apiHashes.add(sha256Hex(window));
+                    oauthHashes.add(TokenHasher.sha256(window));
                 }
             }
         }
-        return !hashes.isEmpty() && repository.anyApiTokenHash(hashes);
+        return !apiHashes.isEmpty()
+                && (repository.anyApiTokenHash(apiHashes) || repository.anyOauthTokenHash(oauthHashes));
     }
+
+    private static final Pattern TOKEN_RUN = Pattern.compile("[A-Za-z0-9_-]{" + ISSUED_TOKEN_LENGTH + ",}");
 
     /** The hash {@code api_tokens.token_hash} stores: SHA-256 as lower-case hex. */
     private static String sha256Hex(String value) {
