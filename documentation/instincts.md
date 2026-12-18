@@ -311,7 +311,8 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
 - **Hard deadlines:** a sync subcommand gives up after 0.3 s without a connection or 2 s in total
   and then prints nothing. After a failed connect, a timeout or a 5xx answer it does not touch the
   network for 5 minutes (the *breaker*), so a server that is down costs at most 0.3 s once per
-  5 minutes.
+  5 minutes. A refused token or address pauses the hooks in the same way (see
+  [A refused token](#a-refused-token)).
 - **Recognition:** runs in the background (`async`), so it adds no wait to a prompt. A prompt that
   is not eligible costs nothing. An eligible prompt costs one model call; one that states a rule
   costs one to three (classifier, formulation, judge); a marker prompt one or two. These calls run
@@ -359,7 +360,7 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   counter, the last 1,200 characters of Claude's latest message (scrubbed) and the text of up to 12
   listed rules, removed when the session ends or, at a later session start, after 48 hours; also the
   capture counters (`health.json`), the project keys of the directories you worked in
-  (`projects.json`) and the breakers.
+  (`projects.json`) and the breakers (the one for a refused token holds a hash of it, not the token).
 - `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/` (`HIVEMEM_INSTINCT_OUTBOX_DIR` overrides
   it): `outbox.jsonl` with the observations that could not be sent yet, each with the rule, your
   quote, the session id, the time, the machine name and the project key and label, for at most 14
@@ -517,25 +518,50 @@ prompts were eligible.
 
 | Symptom | Meaning |
 |---|---|
-| `HiveMem: hook token rejected (401) — context and instincts are off on this machine` at session start (or 403) | The token is wrong, revoked or of a role that the instinct endpoints refuse. |
+| `HiveMem: hook token rejected (401) — context and instincts are off on this machine` at session start | The token is wrong, expired or revoked. See [A refused token](#a-refused-token). |
+| The same line with `(403)` | The server knows the token, but its role may not use the instinct endpoints (a `reader` token, for example). Instincts are off; the cell context of `/hooks/context` goes on, unless the server refuses that too (a realm-scoped token). |
+| `HiveMem: the server is refusing this address for now (429) — context and instincts pause; …` at session start | Too many requests with a wrong token came from this address (for 15 minutes after the last of them). Look for a session, a machine or another client behind the same address that still uses an old token. |
 | No rules, no notices, `status` shows nothing failing | The instinct endpoints answer 404 or 405: the feature is off on the server. The client stays quiet, and recognition pauses for 5 minutes at a time. |
 | `last_error: child_missing` | No `claude` on the `PATH` of the hook process. |
 | `last_error: child_timeout` | A model call took longer than 60 s. |
 
-**Breakers.** Four switches pause work for 5 minutes after a failure:
+**Breakers.** Five switches pause work for a while after a failure, the first four for 5 minutes:
 
 - `server`: the server was unreachable, timed out or answered 5xx for `context` or `session-start`;
 - `capture`: the same for recognition's own server calls;
 - `feature`: the instinct endpoints answered recognition with 404 or 405; no prompt is classified
   meanwhile;
 - `child`: a model call timed out or `claude` was not found; meanwhile each eligible prompt counts
-  as a failure.
+  as a failure;
+- `rejected`: the server refused the token or the address, see [below](#a-refused-token).
 
 **The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403,
 408, 429, or a failed judge call) waits in `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`:
 at most 50 entries (the oldest is dropped) and 14 days. Other 4xx answers and refusals drop it.
 Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
 entries per run) and by `flush`.
+
+### A refused token
+
+A 401, 403 or 429 pauses **all** hooks of **all** sessions on the machine that use the same token, not
+only the hook that got the answer. The server bans an address for 15 minutes at its fifth 401 and
+counts on as long as less than 15 minutes pass between them, so the client asks rarely:
+
+- After a refusal no hook sends anything for 5 minutes; then one of them tries again. Within a pause
+  one session start may try, so that a corrected server is noticed. A success ends the pause.
+- After the third 401 in such a row the pause lasts 16 minutes, for a session start too; the server
+  has then forgotten the count. So one machine with one wrong token does not get its address banned.
+- A session start prints the line of the last refusal even when it sent nothing.
+- Recognised rules stay in the outbox meanwhile (see above).
+- A 403 from an instinct endpoint stops only those; `/hooks/context` goes on.
+- A token the machine has not seen refused is sent at once: after you corrected it, new sessions work
+  without waiting, unless the server has already banned the address.
+
+**When you replace a token, close the old sessions first.** A running session keeps the token it was
+started with and goes on being refused with it, beside the new ones. Create the new token, put it into
+`settings.json`, close the sessions, then revoke the old token. Several machines behind one address add
+up on the server, and no client can see the others' attempts. To drop the pause by hand, delete
+`breaker-rejected` in the state directory.
 
 ## Limits
 

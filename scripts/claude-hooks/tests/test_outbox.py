@@ -109,6 +109,10 @@ class OutboxTest(CaptureCase):
                     self.capture_rule()
                     self.assertEqual(len(self.outbox.entries()), 1)
                     self.instance.routes[path] = (200, ACCEPTED if path.endswith("observe") else {"items": ITEMS})
+                    if status != 408:
+                        self.flush()
+                        self.assertEqual(len(self.outbox.entries()), 1, "a refused token pauses the drain too")
+                        os.unlink(os.path.join(self.state_dir, "breaker-rejected"))
                     self.flush()
                     self.assertEqual(self.outbox.entries(), [])
         self.assertEqual(self.health.snapshot()["today"]["dropped"], 0)

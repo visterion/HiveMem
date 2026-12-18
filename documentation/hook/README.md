@@ -28,9 +28,11 @@ There are two ways to connect Claude Code. Both call the same `POST /hooks/conte
   (standard library only) that Claude Code starts for each hook event. It sends the context request
   with hard deadlines (0.3 s to connect, 2 s in total) and a breaker: after a failed connect, a
   timeout or a 5xx answer it leaves the network alone for 5 minutes, so a server that is down costs
-  at most 0.3 s once per 5 minutes. It also carries [instincts](../instincts.md): working rules you
-  state are recognised, stored and brought back in later sessions. The full setup, with the
-  `settings.json` snippet, is in [Instincts → Setup](../instincts.md#setup).
+  at most 0.3 s once per 5 minutes. When the server refuses the token or the address (401, 403, 429)
+  all sessions of the machine [pause together](../instincts.md#a-refused-token). It also carries
+  [instincts](../instincts.md): working rules you state are recognised, stored and brought back in
+  later sessions. The full setup, with the `settings.json` snippet, is in [Instincts →
+  Setup](../instincts.md#setup).
 - **Minimal: the `http` hook** below. Memory cells only, no instincts. Use one of the two, not
   both: with both, every prompt reaches the server twice.
 
@@ -44,7 +46,7 @@ There are two ways to connect Claude Code. Both call the same `POST /hooks/conte
    A `hook` token reaches the `/hooks` endpoints only (see [Authentication](../auth.md#roles)). A
    `reader` token suits only this `http` hook: it works for `/hooks/context`, but the instinct
    endpoints refuse it, so on a server with instincts enabled the command hooks greet every session
-   with `HiveMem: hook token rejected (403)`.
+   with `HiveMem: hook token rejected (403)`; the memory cells still arrive.
 
 2. Export it where Claude Code can read it:
 

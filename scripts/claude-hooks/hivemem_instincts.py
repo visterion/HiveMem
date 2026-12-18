@@ -26,6 +26,11 @@ CONNECT_TIMEOUT = 0.3
 TOTAL_TIMEOUT = 2.0
 CONNECT_SLACK = 0.05
 BREAKER_SECONDS = 300
+# The server bans an address for 900 s at the fifth 401, and counts on while the gaps between them
+# stay below 900 s. After the third in such a run the next attempt waits until the count is gone.
+REJECTED_LONG_SECONDS = 960
+REJECTED_LONG_AFTER = 3
+REJECTED_MAX_FAILURES = 4
 MAX_RESPONSE_BYTES = 1 << 20
 MAX_SESSION_RULES = 12
 TAIL_CHARS = 1200
@@ -392,6 +397,147 @@ def _valid_rule(rule):
             and isinstance(rule.get("trigger"), str) and isinstance(rule.get("action"), str))
 
 
+class Rejected:
+    """What a server that refuses the token (401, 403) or the address (429) still gets asked.
+
+    One record, shared by every hook of every session on the machine, so that a wrong token does not
+    send a request with each prompt of each session: the server counts 401s per address and bans it.
+    It holds, per token (as a hash), the refusal and the time to wait for, and the times of the 401s
+    the server still counts. A refused token pauses for BREAKER_SECONDS, longer once the server's
+    count gets close to a ban; a session start may ask once within a pause. After a pause one hook
+    takes the next attempt and the others go on waiting. A token without an entry of its own, such as
+    a corrected one, is sent at once. A 403 from an instinct endpoint only means that the token may
+    not use those: /hooks/context goes on.
+    """
+
+    INSTINCTS = "/hooks/instincts/"
+
+    def __init__(self, directory, env, clock=time.time):
+        self.dir = directory
+        self.path = os.path.join(directory, "breaker-rejected")
+        self.env = env
+        self.clock = clock
+        self._key = None
+
+    def _token_key(self):
+        if self._key is None:
+            self._key = _digest("%s\n%s" % (self.env.get("HIVEMEM_URL"), self.env.get("HIVEMEM_HOOK_TOKEN")))
+        return self._key
+
+    def _load(self):
+        """{"failures": [times], "tokens": {key: entry}}, or None without a usable record."""
+        data = _read_json(self.path)
+        if not isinstance(data, dict) or not isinstance(data.get("tokens"), dict):
+            return None
+        now = self.clock()
+        failures = data.get("failures")
+        failures = [t for t in (failures if isinstance(failures, list) else [])
+                    if isinstance(t, (int, float)) and t <= now]
+        if failures and now - failures[-1] >= REJECTED_LONG_SECONDS:
+            failures = []
+        tokens = {key: own for key, own in data["tokens"].items()
+                  if isinstance(own, dict) and isinstance(own.get("until"), (int, float))}
+        return {"failures": failures, "tokens": tokens}
+
+    def _save(self, data):
+        _private_dir(self.dir)
+        _atomic_write(self.path, json.dumps(data))
+
+    def _waiting(self, own):
+        now = self.clock()
+        # A clock that went backwards must not keep the pause for longer than it lasts.
+        return now < own["until"] <= now + REJECTED_LONG_SECONDS
+
+    def _applies(self, own, path):
+        return own.get("scope") != "instincts" or path.startswith(self.INSTINCTS)
+
+    def _verdict(self, data, path, probe):
+        """"yes", "no", or "claim": yes, after taking the attempt from the other hooks."""
+        if data is None:
+            return "yes"
+        failures, own = len(data["failures"]), data["tokens"].get(self._token_key())
+        if own is not None and not self._applies(own, path):
+            return "yes"
+        if failures >= REJECTED_MAX_FAILURES:
+            return "no"
+        if own is None:
+            return "yes"
+        if self._waiting(own) and (not probe or own.get("probed")
+                                   or (own.get("status") == 401 and failures >= REJECTED_LONG_AFTER)):
+            return "no"
+        return "claim"
+
+    def allow(self, path, probe=False):
+        """Whether a request to path may be sent now; probe is a session start."""
+        verdict = self._verdict(self._load(), path, probe)
+        if verdict != "claim":
+            return verdict == "yes"
+        try:
+            with _locked(self.path + ".lock"):
+                data = self._load()
+                verdict = self._verdict(data, path, probe)
+                if verdict == "claim":
+                    own = data["tokens"][self._token_key()]
+                    own["probed"] = self._waiting(own)
+                    own["until"] = self.clock() + BREAKER_SECONDS
+                    self._save(data)
+        except OSError:  # another hook is taking the attempt
+            return False
+        return verdict != "no"
+
+    def refusal(self, path):
+        """The status of the refusal that keeps path waiting, or None. Changes nothing."""
+        data = self._load()
+        if self._verdict(data, path, False) != "no":
+            return None
+        own = data["tokens"].get(self._token_key())
+        return own.get("status") if own else 401
+
+    def settle(self, path, status):
+        """Records what the server answered: a refusal starts a pause, any other answer ends it. No
+        answer and a 5xx say nothing about the token."""
+        if status in (401, 403, 429):
+            change = self._refused
+        elif 200 <= status < 500 and os.path.exists(self.path):
+            change = self._accepted
+            if not change(self._load() or {"failures": [], "tokens": {}}, path, status):
+                return
+        else:
+            return
+        try:
+            _private_dir(self.dir)
+            with _locked(self.path + ".lock"):
+                data = self._load() or {"failures": [], "tokens": {}}
+                if change(data, path, status):
+                    self._save(data)
+        except OSError:
+            pass
+
+    def _refused(self, data, path, status):
+        now = self.clock()
+        if status == 401:
+            data["failures"].append(now)
+        long = status == 401 and len(data["failures"]) >= REJECTED_LONG_AFTER
+        own = data["tokens"].get(self._token_key()) or {}
+        narrow = status == 403 and path.startswith(self.INSTINCTS) and own.get("scope") != "all"
+        # Entries of tokens long out of use are not kept.
+        data["tokens"] = {key: other for key, other in data["tokens"].items() if now - other["until"] < 86400}
+        data["tokens"][self._token_key()] = {
+            "status": status, "scope": "instincts" if narrow else "all", "probed": bool(own.get("probed")),
+            "until": now + (REJECTED_LONG_SECONDS if long else BREAKER_SECONDS)}
+        return True
+
+    def _accepted(self, data, path, status):
+        """The server took the token, which also clears its count of 401s for the address."""
+        own = data["tokens"].get(self._token_key())
+        ended = own is not None and self._applies(own, path)
+        if ended:
+            del data["tokens"][self._token_key()]
+        changed = ended or bool(data["failures"])
+        data["failures"] = []
+        return changed
+
+
 class _locked:
     """An exclusive flock on a file, waited for at most `wait` seconds (0: try once)."""
 
@@ -520,12 +666,14 @@ def project_key(cwd, cache_dir=None):
 # --------------------------------------------------------------------------------------------
 
 
-def request(path, payload, env, breaker=None):
+def request(path, payload, env, breaker=None, rejected=None, probe=False):
     """POSTs payload as JSON to HIVEMEM_URL + path. Returns (status, data).
 
     status 0 means no answer (not configured, breaker open, refused, timed out, malformed);
     data is the decoded JSON object of a 2xx answer, else None. A refused or timed-out connect,
     a read timeout, a missed deadline and any 5xx answer trip the breaker; a 4xx answer does not.
+    rejected (a Rejected record) is asked before the request and told the answer; while it refuses,
+    nothing is sent. probe marks the request of a session start, which may ask once within a pause.
 
     The exchange runs in a daemon worker thread. This thread waits on hard deadlines measured on
     a monotonic clock: name resolved and connected within CONNECT_TIMEOUT plus a little slack, the
@@ -546,6 +694,8 @@ def request(path, payload, env, breaker=None):
         return 0, None
     host, _, prefix = rest.partition("/")
     target = ("/" + prefix.strip("/") if prefix.strip("/") else "") + path
+    if rejected is not None and not rejected.allow(path, probe):
+        return 0, None
     body = json.dumps(payload).encode("utf-8")
     headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
                "Content-Length": str(len(body))}
@@ -575,6 +725,8 @@ def request(path, payload, env, breaker=None):
     status, data, trip = shared["result"]
     if trip and breaker is not None:
         breaker.trip()
+    if rejected is not None:
+        rejected.settle(path, status)
     return status, data
 
 
@@ -645,9 +797,9 @@ def _bound(conn, deadline):
         conn.sock.settimeout(remaining)
 
 
-def post(path, payload, env, breaker=None):
+def post(path, payload, env, breaker=None, rejected=None):
     """The decoded answer of a successful POST, or None."""
-    return request(path, payload, env, breaker)[1]
+    return request(path, payload, env, breaker, rejected)[1]
 
 
 # --------------------------------------------------------------------------------------------
@@ -1272,7 +1424,7 @@ def _server_outcome(ctx, status, health):
 def _judged(ctx, rule, project, health, tally):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates."""
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
-                           ctx.env, ctx.capture_breaker)
+                           ctx.env, ctx.capture_breaker, ctx.rejected)
     ctx.nearby_status = status
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
@@ -1315,7 +1467,8 @@ def deliver(ctx, entry, tally=None):
     """Sends one distilled observation; DELIVERED, DROPPED (counted, never retried) or KEEP.
 
     tally collects the outcome of the model calls of the prompt being captured; None in a drain.
-    While the main or the capture breaker is open, nothing is sent: the entry is kept.
+    While the main or the capture breaker is open, or the server's refusal of the token or the
+    address is remembered, nothing is sent: the entry is kept.
     """
     health = Health(ctx.dir)
     if not _valid_entry(entry):
@@ -1334,7 +1487,8 @@ def deliver(ctx, entry, tally=None):
             return outcome
         body.update(rule, kind="support", relation=relation, instinct_id=instinct_id, marker=bool(entry.get("marker")),
                     source="user_rule", doubted_id=entry.get("doubted_id"))
-    status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker)
+    status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker,
+                           ctx.rejected)
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome
@@ -1365,6 +1519,7 @@ class Context:
         self.state = State(self.dir)
         self.breaker = Breaker(self.dir)
         self.capture_breaker = Breaker(self.dir, CAPTURE_BREAKER)
+        self.rejected = Rejected(self.dir, env)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
         self.nearby_status = None
 
@@ -1408,14 +1563,22 @@ def cmd_context(ctx):
     params = (ctx.env.get("HIVEMEM_HOOK_CONTEXT_PARAMS") or "").lstrip("?")
     if params:
         path += "?" + params
-    answer = post(path, _with_project(ctx, dict(ctx.input)), ctx.env, ctx.breaker)
+    answer = post(path, _with_project(ctx, dict(ctx.input)), ctx.env, ctx.breaker, ctx.rejected)
     if answer is None:
         return
     _print_answer(ctx, answer)
     ctx.state.merge_rules(ctx.session_id, answer.get("sessionRules"))
 
 
+def _rejected_line(status):
+    if status == 429:
+        return ("HiveMem: the server is refusing this address for now (429) \u2014 context and instincts pause; "
+                "a rejected hook token is the usual cause")
+    return "HiveMem: hook token rejected (%d) \u2014 context and instincts are off on this machine" % status
+
+
 def cmd_session_start(ctx):
+    path = "/hooks/instincts/digest"
     try:
         if ctx.breaker.open():
             return
@@ -1424,11 +1587,12 @@ def cmd_session_start(ctx):
         payload = _with_project(ctx, {
             "session_id": ctx.session_id, "cwd": ctx.input.get("cwd"), "source": ctx.input.get("source"),
             "machine": socket.gethostname(), "health": health_snapshot(ctx.dir)})
-        status, answer = request("/hooks/instincts/digest", payload, ctx.env, ctx.breaker)
-        if status in (401, 403):
-            # The one deliberate output on failure: a rejected token switches everything off silently.
-            _print_answer(ctx, {"systemMessage": "HiveMem: hook token rejected (%d) \u2014 context and instincts "
-                                                 "are off on this machine" % status})
+        status, answer = request(path, payload, ctx.env, ctx.breaker, ctx.rejected, probe=True)
+        if status == 0 and not ctx.breaker.open():
+            status = ctx.rejected.refusal(path)  # nothing was sent while the last refusal stands
+        if status in (401, 403, 429):
+            # The one deliberate output on failure: a refusal switches everything off silently.
+            _print_answer(ctx, {"systemMessage": _rejected_line(status)})
             return
         if answer is None:
             return
@@ -1935,6 +2099,7 @@ def cmd_import_memories(argv, env, stdout, stderr):
     # Both configured tokens stay secrets, taken from the unchanged environment.
     ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
     ctx.capture_breaker = ctx.breaker = _NoBreaker()
+    ctx.rejected = None
     ctx.trip_child_breaker = False
     if Breaker(ctx.dir, CHILD_BREAKER).open():
         warn("the model failed recently (timeout or no claude on PATH); try again in a few minutes")
