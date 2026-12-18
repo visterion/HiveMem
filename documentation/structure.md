@@ -79,6 +79,7 @@ graph TB
 | **Tunnel** | Passage connecting two cells | `builds_on`, `related_to`, `contradicts`, `refines` |
 | **Fact** | Atomic knowledge triple in the knowledge graph | "HiveMem → uses → PostgreSQL" with temporal validity |
 | **Blueprint** | Narrative overview of a realm | How signals, topics, and key cells in a realm connect |
+| **Instinct** | A standing working rule you stated to Claude Code, kept with its evidence (outside the realm hierarchy; optional) | "When writing a commit message: write it in English." See [Instincts](instincts.md) |
 
 ## How It Works
 
@@ -87,3 +88,10 @@ graph TB
 3. **Search** -- 6-signal ranked search finds cells by meaning, keywords, recency, importance, popularity, and graph proximity
 4. **Traverse** -- Follow tunnels to discover hidden connections; use time machine to see what was known at any point
 5. **Wake up** -- Each session starts with identity context and critical facts, like navigating back to your knowledge and remembering where everything is
+
+## Where instincts live in the code
+
+Instincts are not cells and sit outside the hierarchy above. The server side is the package
+`java-server/src/main/java/com/hivemem/instinct/` (tables `instincts`, `instinct_evidence` and
+`instinct_clients`); the Claude Code hook client, its tests, the evaluation script with its sets
+and the `/instincts` command file are in `scripts/claude-hooks/`. See [Instincts](instincts.md).

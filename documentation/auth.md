@@ -61,14 +61,14 @@ mapping is created (`hivemem-token set-email`).
 
 A denied browser request logs a `WARN` naming the method, path, status and whether the Access
 header was present, before the response is sent — no behavior change, purely diagnostic. Combined
-with `AccessJwtResolver`'s own log lines, the three possible causes each have one distinguishable
-signature:
+with `AccessJwtResolver`'s own log lines, the possible causes leave these signatures:
 
 | Log lines seen | Cause |
 |---|---|
 | `Human auth denied: ... (access-jwt header absent)` only | no Access session reached the origin |
 | `Human auth denied: ...` + `Rejected Access JWT: ...` | JWT invalid (signature / `aud` / issuer / expiry) |
 | `Human auth denied: ...` + `Access JWT verified for ... but no live api_tokens row maps it` | JWT valid, identity not mapped |
+| `Human auth denied: ... (access-jwt header present)` only | JWT valid and mapped, but to a `hook` token, which never yields a human principal (or the JWT carries no `email` claim) |
 
 The identity in the third line is a **masked** email — first and last character of the local
 part and the domain intact, the middle replaced with a fixed `***` — never the full address: a
@@ -80,8 +80,8 @@ itself, query strings, or other headers.
 A realm-scoped principal denied outside `/api/tools/call` (see "Which paths use which
 authentication" below) logs its own, differently-worded `Human auth denied: ... (realm-scoped
 principal confined to /api/tools/call)` line with no access-jwt-header discriminator — that
-request authenticated successfully and was denied on authorization, not on any of the three
-causes above, so it is not a fourth row in that table.
+request authenticated successfully and was denied on authorization, not on any of the
+causes above, so it is not a row in that table.
 
 ## Which paths use which authentication
 
@@ -131,7 +131,7 @@ With `hivemem.instincts.enabled=true`, `instincts` joins the read tools (so `rea
 
 The `agent` role is the key constraint: agents can add knowledge, but every write goes into a pending queue. Only an admin can approve or reject it. This prevents any agent from writing and self-approving in the same session.
 
-A `hook` token is a bearer credential for the `/hooks` paths only. It is refused (403) on every other bearer path, cannot sign in at `/login` (treated like an invalid token), yields no principal from a session, and cannot authorize or back an OAuth client.
+A `hook` token is a bearer credential for the `/hooks` paths only. It is refused (403) on every other bearer path, cannot sign in at `/login` (treated like an invalid token), yields no principal from a session, and cannot authorize or back an OAuth client. Within `/hooks`, `/hooks/context` accepts every role that is not realm-scoped, while the instinct endpoints under `/hooks/instincts` (present only with `hivemem.instincts.enabled=true`) accept only `hook` and `admin` and answer 403 to the others. See [Instincts](instincts.md#http-contract).
 
 `created_by` is set automatically from the token name. Clients can't override it.
 

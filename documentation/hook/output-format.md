@@ -23,8 +23,10 @@ Internal failures (DB down, search error) also collapse to an empty `additionalC
 With `hivemem.instincts.enabled=true`, the answer can also carry working rules the user stated in
 earlier sessions. Without the setting the answer is exactly as described above.
 
-Rules whose trigger is similar to the prompt (at most two per prompt, each at most once an hour per
-session, at most ten different ones per session) follow the cell block, separated by a newline:
+Rules whose trigger is similar to the prompt follow the cell block, separated by a newline. By
+default at most two per prompt, each at most once an hour per session and at most ten different
+ones per session (`hivemem.instincts.max-per-prompt`, `session-repeat-minutes`, `max-per-session`;
+see [configuration](configuration.md#instincts)):
 
 ```xml
 <hivemem_instincts>
@@ -46,8 +48,8 @@ Two top-level fields appear only when they have content:
   the hook client.
 
 At session start, `POST /hooks/instincts/digest` (hook and admin tokens only) answers with
-`hookEventName` `SessionStart`, an `additionalContext` holding up to five of the strongest rules in
-scope inside `<hivemem_instincts_digest>` (one line each: the action, then the trigger in
-parentheses; at most 1,200 characters of rules), and the same two fields. Its `systemMessage` can
+`hookEventName` `SessionStart`, an `additionalContext` holding the strongest rules in scope inside
+`<hivemem_instincts_digest>` (by default up to five, `digest-size`; one line each: the action, then
+the trigger in parentheses; at most 1,200 characters of rules), and the same two fields. Its `systemMessage` can
 also warn that capture is failing on a machine, computed from the `health` counters the client
-sends.
+sends. See [Instincts](../instincts.md) for the whole feature.

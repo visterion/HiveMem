@@ -42,3 +42,37 @@ hivemem:
 ```
 POST /hooks/context?threshold=0.70&maxCells=5
 ```
+
+## Instincts
+
+All properties under `hivemem.instincts.*` (see [Instincts](../instincts.md); defaults from
+`InstinctProperties`). The first two have environment variables in `application.yml`; the others
+can be set in `application.yml` or through Spring Boot's usual environment binding (for example
+`HIVEMEM_INSTINCTS_MAXPERPROMPT`).
+
+| Property | Default | Environment variable | Description |
+|---|---|---|---|
+| `enabled` | `false` | `HIVEMEM_INSTINCTS_ENABLED` | Feature switch. Off: the instinct endpoints, the two MCP tools and the daily sweep do not exist, and hook answers are unchanged. The tables exist either way. |
+| `relevance-min-similarity` | `0.45` | `HIVEMEM_INSTINCTS_RELEVANCE_MIN_SIMILARITY` | Minimum cosine similarity between a prompt and a rule's trigger for the rule to be injected. Depends on the embedding model; tune it with the `INSTINCT_MATCH` log lines. |
+| `max-per-prompt` | `2` | — | Rules injected per prompt |
+| `max-per-session` | `10` | — | Different rules injected by relevance per session |
+| `session-repeat-minutes` | `60` | — | Minutes before the same rule may be injected again in a session |
+| `digest-size` | `5` | — | Lines of the session-start digest |
+| `digest-line-max-chars` | `240` | — | Maximum characters of one digest line (the trigger is cut, never the action) |
+| `base-strength` | `60` | — | Strength of a rule with one support row |
+| `support-step` | `20` | — | Strength added per further support row (capped at 100) |
+| `decay-per-week` | `2` | — | Strength lost per whole week without a support row or an injection |
+| `decay-floor` | `45` | — | Time alone never takes the strength below this |
+| `doubt-penalty` | `15` | — | Strength lost per counted doubt |
+| `on-threshold` | `30` | — | A rule is on at or above this strength |
+| `doubt-lapse-days` | `60` | — | Days after which a doubt stops counting (while the rule is on) |
+| `dormant-retire-days` | `180` | — | Days a rule stays switched off before the sweep retires it as dormant |
+| `max-new-per-day` | `10` | — | New rules accepted per day (server time zone); an import with an admin token is exempt |
+| `nearby-limit` | `8` | — | Rules returned by `/hooks/instincts/nearby` |
+| `notice-language` | `en` | — | Language of the notices: `en` or `de` |
+| `sweep-initial-delay` | `1m` | — | Delay before the first daily sweep after start-up |
+| `sweep-interval` | `24h` | — | Interval of the sweep (switch-off marking and dormant retirement) |
+
+Fixed in code, not configurable: at most five notice lines per answer, 1,200 characters for all
+digest lines together, and the capture warning after five failed model calls in a row or three
+days without a classification.

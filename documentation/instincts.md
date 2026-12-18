@@ -1,0 +1,538 @@
+# Instincts
+
+An **instinct** is a standing working rule that you state while working with Claude Code — "always
+ask before you delete anything", "commit messages in English", "don't summarise at the end" — and
+that should still apply in a later session. HiveMem recognises such statements, stores each rule
+with the evidence for it, computes how strong the rule is from that evidence, and puts the rule
+back into the context of later sessions when it fits.
+
+The feature is off by default. It has two halves:
+
+- **The server** (`java-server/src/main/java/com/hivemem/instinct/`): stores rules and evidence,
+  decides which rules go into a hook answer, and exposes two MCP tools to look at and change rules.
+- **The hook client** (`scripts/claude-hooks/hivemem_instincts.py`): one Python script that Claude
+  Code starts for each hook event. It replaces the plain `http` hook of the
+  [hook integration](hook/README.md), recognises rule statements with a small model call through
+  your own `claude` CLI, and sends the result to the server.
+
+The design has two sources of rules: rules, corrections and preferences that you type, and fixes
+that follow a tool error. Only the first is implemented. The server accepts the source value
+`tool_fix`, but nothing produces it.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Life cycle of a rule](#life-cycle-of-a-rule)
+- [Injection and its caps](#injection-and-its-caps)
+- [Notices](#notices)
+- [Setup](#setup)
+- [What it costs](#what-it-costs)
+- [Privacy and security](#privacy-and-security)
+- [Looking at and changing rules](#looking-at-and-changing-rules)
+- [HTTP contract](#http-contract)
+- [Importing auto-memory feedback files](#importing-auto-memory-feedback-files)
+- [Health and troubleshooting](#health-and-troubleshooting)
+- [Limits](#limits)
+- [Measuring it: the evaluation script](#measuring-it-the-evaluation-script)
+
+## How it works
+
+### The hook events
+
+| Claude Code event | Subcommand | Mode | What it does |
+|---|---|---|---|
+| `SessionStart` | `session-start` | sync | `POST /hooks/instincts/digest`: prints the digest of the strongest rules and any notices, remembers the listed rules for the session, sends the capture health counters. Removes session state files older than 48 hours. |
+| `UserPromptSubmit` | `context` | sync | `POST /hooks/context` with the project key: prints the answer (memory cells and fitting rules), remembers the listed rules. |
+| `UserPromptSubmit` | `capture` | `async` | Decides whether the prompt states a rule or doubts one, and if so sends the observation (see below). Never adds wait time to the prompt. |
+| `Stop` | `stop` | `async` | Keeps the last 1,200 characters of Claude's final message (scrubbed of secrets) for the next prompt's classification, then sends queued observations. |
+| `Interrupt` | `interrupt` | sync | Marks that message as not usable: the turn was cut off. |
+| `SessionEnd` | `session-end` | `async` | Deletes the session's state file. |
+
+Every hook subcommand exits 0 and prints nothing when anything goes wrong; a broken server or a
+missing `claude` CLI never blocks a prompt. Subagent prompts (hook input with `agent_id`) are
+ignored.
+
+### From a typed prompt to a stored rule
+
+`capture` looks only at prompts that are worth it: not the first prompt of a session, at least
+three words once pasted blocks are removed, not a short acknowledgement such as "ok" or "weiter",
+and not starting with `<`, `/` or `!`. A prompt that starts with **`neue Regel`** / **`new rule`**
+(the *marker*) is always taken, whatever else holds.
+
+Then up to three small model calls run through `claude -p` (default model `haiku`):
+
+1. **Classifier.** It sees the rules already listed in this session, Claude's previous message (only
+   when it belongs to the turn right before this prompt) and the typed prompt. It only *decides*:
+   is this a new rule, a doubt about one of the session's rules (with or without a replacement), or
+   nothing; and does the instruction come from you or does your prompt merely endorse something
+   Claude proposed. The marker path skips this step.
+2. **Formulation.** It sees **only the typed text** and writes the rule: a trigger ("When …"), an
+   action, the reason you gave (*why*), a scope (project or global) and a verbatim quote of your
+   words. The rule's wording is never taken from Claude's message or from pasted text.
+3. **Judge.** The client asks the server for the stored rules nearest to the new trigger
+   (`/hooks/instincts/nearby`). If there are any, the judge says whether the new rule is the
+   **same** as one of them, the **opposite** of one, or **new**. With no candidates nothing is
+   judged.
+
+The client checks every answer before it sends anything: the quote must occur in what you typed
+(not in a pasted block) and have at least 2 words and 8 characters, the texts must fit their
+length limits, and no field may hold a secret. An observation that fails a check is dropped and
+counted.
+
+### What the server stores
+
+- The **rule** (`instincts` table): trigger, action, why, scope (`global`, or `project` with the
+  project key and a readable label), source, and the vector of the trigger text alone.
+- **Evidence** (`instinct_evidence` table): one row per rule, kind (`support` or `doubt`),
+  session and calendar day, with the machine name, the project key and a quote of at most 200
+  characters. Saying the same rule five times in one session on one day is one support row.
+- **Clients** (`instinct_clients` table): per machine the time it was last seen and its latest
+  capture counters.
+
+The strength of a rule is never stored. It is computed from the evidence every time it is needed.
+
+## Life cycle of a rule
+
+All numbers are the defaults of `hivemem.instincts.*` (see the
+[configuration reference](hook/configuration.md#instincts)).
+
+| Step | Default |
+|---|---|
+| A rule with one support row | strength **60** |
+| Each further support row (another session or another day) | **+20**, at most 100 |
+| Each whole week without a new support row or an injection | **−2**, never below **45** by time alone |
+| Each counted doubt | **−15**, never below 0 |
+| A rule is *on* | at strength **30** or more, and not switched off, replaced or retired |
+| A doubt stops counting | after **60** days, while the rule is on |
+| A switched-off rule is retired as *dormant* | **180** days after it was switched off |
+| New rules accepted per day | **10** |
+
+- **Time alone never switches a rule off** with the defaults: the floor of 45 lies above the
+  threshold of 30. Being injected counts as being used, so a rule that keeps fitting keeps its
+  strength.
+- **Doubts.** A doubt counts when it is newer than the rule's newest support row (imports aside,
+  see below). With the defaults one doubt never switches a rule off (60 − 15 = 45, and 45 − 15 =
+  30 after a long time without use); two doubts switch off an aged rule, three a fresh one.
+  Stating the rule again makes every earlier doubt stop counting.
+- **Off stays off.** The first time a rule drops below the threshold it is marked as switched off.
+  From then on its doubts no longer lapse, so it does not come back by waiting; only stating the
+  rule again brings it back.
+- **Reversal.** When you reject a session rule and say what to do instead, and the judge calls the
+  new rule the opposite of the same stored rule, the old rule is **replaced** (superseded) by the
+  new one at once. When the two do not name the same rule, the doubted rule gets a doubt, and a
+  rule the judge calls the opposite gets a doubt that links it to the new rule; of two linked
+  opposites only the one stated more recently is injected.
+- **Restating a replaced rule** brings it back and keeps the pair linked: the replacement gets one
+  doubt that names the restated rule.
+- **The daily sweep** (shortly after start-up, then every 24 hours) marks rules that have fallen
+  below the threshold as switched off and retires rules switched off for longer than the dormant
+  period.
+- **Retire and restore by hand** with the `instinct_update` tool. A rule retired by hand stays
+  retired when you state it again in passing; only the marker (`new rule …`) or a `restore` brings
+  it back. A dormant rule comes back with any restatement.
+
+## Injection and its caps
+
+A rule reaches Claude in two ways.
+
+**By relevance, before a prompt** (`/hooks/context`). The prompt's vector is compared with the
+stored trigger vectors. Rules at or above the similarity threshold that are on are appended after
+the cell block:
+
+```xml
+<hivemem_instincts>
+Rules the user gave in earlier sessions. Apply one when its situation fits.
+- When a migration adds a column: Give the column a default value.
+  Why: Old rows would fail the NOT NULL check.
+</hivemem_instincts>
+```
+
+**As a digest, at session start** (`/hooks/instincts/digest`). The strongest rules in scope that
+are on, one line each (the action, then the trigger in parentheses):
+
+```xml
+<hivemem_instincts_digest>
+Standing rules from the user for this project:
+- Ask the user before deleting anything. (when about to delete files or data)
+</hivemem_instincts_digest>
+```
+
+| Cap | Default | Setting |
+|---|---|---|
+| Rules per prompt | 2 | `max-per-prompt` |
+| Different rules per session | 10 | `max-per-session` |
+| Same rule again in a session after | 60 minutes | `session-repeat-minutes` |
+| Lines in the digest | 5 | `digest-size` |
+| Characters per digest line | 240 (the trigger is cut, never the action) | `digest-line-max-chars` |
+| Characters of all digest lines together | 1,200 | fixed |
+| Similarity threshold | 0.45 | `relevance-min-similarity` |
+
+- **Scope.** A request sees global rules and the rules of its own project, never another
+  project's. The project is identified by the key the client sends; without one, by the last
+  component of the working directory compared with the stored project label.
+- **Ranking.** By relevance: most similar first. Digest: highest strength first, then project
+  rules before global ones, then the most recently stated.
+- **The digest** counts against no session cap. A prompt that the hook's heuristics skip (short,
+  an acknowledgement, `!nomem`) gets no rules but still receives pending notices.
+- **The similarity threshold depends on the embedding model.** Different models spread their
+  scores differently. To choose it, look at the server's log: every prompt logs one
+  `INSTINCT_MATCH` line with the number injected, the best score at or above the threshold
+  (`bestScore`) and the best one below it (`nearMissScore`) — ids and scores only, never text. The
+  [evaluation script's `instance` command](#measuring-it-the-evaluation-script) gives you fitting
+  and unrelated prompts to look at.
+- The stored vector is the embedding of the **trigger alone**. A rule about *how Claude should
+  behave* ("keep answers short") has a trigger that rarely resembles a task prompt; such rules
+  mostly reach the session through the digest.
+
+## Notices
+
+Changes to your rules are announced in the `systemMessage` of a hook answer, which Claude Code
+shows to you (not to Claude):
+
+- `HiveMem learned: "<your words>" → <action>` — a new rule.
+- `HiveMem scaled down: <action> (you questioned it)` — a doubt was recorded.
+- `HiveMem replaced: <old action> → <new action>` — a rule was superseded.
+- `HiveMem capture is failing on <machine> since <date>: <error>` — see
+  [Health](#health-and-troubleshooting).
+
+At most five lines per answer; the rest wait for the next one. Each notice is delivered **once, to
+whichever session asks next** — on any machine. Rules created by an import are not announced as
+learned. `hivemem.instincts.notice-language` switches the wording between `en` (default) and `de`.
+
+## Setup
+
+Requirements: a HiveMem server with the [hook integration](hook/README.md) (`hivemem.hooks.enabled`,
+on by default); on the client Linux or WSL (the script uses `fcntl`), Python 3.9 or newer, and the
+`claude` CLI logged in in a way that a child process started by a hook can use (the same user, the
+same home directory). The `Interrupt` hook event needs a Claude Code version that has it.
+
+1. **Enable the feature on the server**: `hivemem.instincts.enabled=true`, or the environment
+   variable `HIVEMEM_INSTINCTS_ENABLED=true`, and restart. The tables exist either way; with the
+   setting off, the hook answers, the MCP tool list and the scheduled jobs are as without the
+   feature.
+
+2. **Create a token with the `hook` role**:
+
+   ```bash
+   docker exec hivemem hivemem-token create claude-hooks --role hook
+   # Copy the printed token value once — it is not shown again.
+   ```
+
+   A `hook` token reaches the `/hooks` endpoints and nothing else: no MCP tool, no `/api`, no
+   `/admin`, no `/sync`, no web login, no OAuth. With it a client can read the cell context of
+   `/hooks/context` (as a `reader` token can), read the stored rules near a text, and record rule
+   statements. See [Authentication](auth.md#roles).
+
+3. **Copy the script** somewhere stable, for example:
+
+   ```bash
+   mkdir -p ~/.claude/hooks
+   cp scripts/claude-hooks/hivemem_instincts.py ~/.claude/hooks/
+   ```
+
+4. **Configure Claude Code** in `~/.claude/settings.json`. The `env` block configures the script;
+   the `hooks` block has one entry per event:
+
+   ```json
+   {
+     "env": {
+       "HIVEMEM_URL": "https://hivemem.example.com",
+       "HIVEMEM_HOOK_TOKEN": "your-hook-token-here",
+       "HIVEMEM_HOOK_CONTEXT_PARAMS": "threshold=0.50&maxCells=3",
+       "HIVEMEM_INSTINCT_CAPTURE": "on",
+       "HIVEMEM_INSTINCT_MODEL": "haiku"
+     },
+     "hooks": {
+       "SessionStart": [
+         { "hooks": [ { "type": "command", "command": "python3 -S ~/.claude/hooks/hivemem_instincts.py session-start", "timeout": 3 } ] }
+       ],
+       "UserPromptSubmit": [
+         { "hooks": [
+           { "type": "command", "command": "python3 -S ~/.claude/hooks/hivemem_instincts.py context", "timeout": 3 },
+           { "type": "command", "command": "python3 -S ~/.claude/hooks/hivemem_instincts.py capture", "async": true }
+         ] }
+       ],
+       "Stop": [
+         { "hooks": [ { "type": "command", "command": "python3 -S ~/.claude/hooks/hivemem_instincts.py stop", "async": true } ] }
+       ],
+       "Interrupt": [
+         { "hooks": [ { "type": "command", "command": "python3 -S ~/.claude/hooks/hivemem_instincts.py interrupt" } ] }
+       ],
+       "SessionEnd": [
+         { "hooks": [ { "type": "command", "command": "python3 -S ~/.claude/hooks/hivemem_instincts.py session-end", "async": true } ] }
+       ]
+     }
+   }
+   ```
+
+   | Variable | Meaning |
+   |---|---|
+   | `HIVEMEM_URL` | The server. Without it (or without the token) every subcommand does nothing. |
+   | `HIVEMEM_HOOK_TOKEN` | The `hook` token. |
+   | `HIVEMEM_HOOK_CONTEXT_PARAMS` | Optional query string for `/hooks/context`, such as `threshold=0.50&maxCells=3` (see [hook configuration](hook/configuration.md)). |
+   | `HIVEMEM_INSTINCT_CAPTURE` | `off` switches recognition off on this machine; context, digest and injection keep working. |
+   | `HIVEMEM_INSTINCT_MODEL` | The model for the three calls; default `haiku`. |
+
+   The `env` block sets these variables for the whole Claude Code session, including the commands
+   Claude runs; you can export them in your shell instead.
+
+   **This replaces the `type: "http"` hook on `UserPromptSubmit`** from the hook integration's
+   setup. Keep only one of the two: with both, the server is called twice per prompt and counts
+   every prompt twice.
+
+5. **Optional: the `/instincts` command.** Copy `scripts/claude-hooks/instincts-command.md` to
+   `~/.claude/commands/instincts.md` (see
+   [Looking at and changing rules](#looking-at-and-changing-rules)).
+
+6. Start a new session. `python3 ~/.claude/hooks/hivemem_instincts.py status` (with the same
+   variables set) shows the capture counters.
+
+## What it costs
+
+- **Per prompt, in the foreground:** the `context` hook replaces the `http` hook's request with a
+  Python process. Its own overhead (interpreter start, project key from a cache, the request) was
+  about 20–30 ms on the machine it was built on; this depends on the machine. `session-start` costs
+  the same once per session.
+- **Hard deadlines:** a sync subcommand gives up after 0.3 s without a connection or 2 s in total
+  and then prints nothing. After a failed connect, a timeout or a 5xx answer it does not touch the
+  network for 5 minutes (the *breaker*), so a server that is down costs at most 0.3 s once per
+  5 minutes.
+- **Recognition:** runs in the background (`async`), so it adds no wait to a prompt. A prompt that
+  is not eligible costs nothing. An eligible prompt costs one model call; one that states a rule
+  costs one to three (classifier, formulation, judge); a marker prompt one or two. These calls run
+  through your `claude` CLI and count against your plan or API usage like any other call of the
+  chosen model.
+
+## Privacy and security
+
+**What leaves your machine towards the model provider** (through the `claude` CLI, as with any
+Claude Code request): the typed prompt with pasted blocks replaced and secrets scrubbed (at most
+1,500 characters), Claude's previous message (scrubbed, at most 1,200 characters, only when it
+belongs to the turn right before), and the rules listed in the session. The message goes to the
+child process on standard input; the hook tokens are removed from the child's environment, and the
+child runs without tools, without MCP servers, without your settings and hooks.
+
+**What leaves your machine towards the HiveMem server:** for each recognised statement the rule
+(trigger, action, why, scope), a quote of your words (at most 200 characters), the session id, the
+time, the machine name (host name), the project key and its label (the repository name); at
+session start the capture counters. `/hooks/context` receives the prompt as before. The project key
+is the first 16 hex characters of a SHA-256 of the normalised `origin` remote (without credentials),
+or of the repository's path when it has no remote.
+
+**Secrets.** The client scrubs credential-shaped values (keys, tokens, passwords in assignments,
+JWTs, private key blocks, URLs with credentials) and its own tokens before anything is sent to the
+model or stored. The server refuses an observation (`secret_detected`) whose texts match the same
+patterns, contain the caller's own bearer token, or contain any API or OAuth token issued by the
+instance, revoked or expired ones included.
+
+**Whose words.** The rule's wording comes from your typed text only. Pasted blocks are never taken
+as your words: a quote that occurs only inside a pasted block fails the check. "Yes, always do it
+like that" after Claude proposed something is not learned (the classifier marks it as coming from
+the assistant).
+
+**What a `hook` token holder can do.** Besides reading the cell context of `/hooks/context`, read
+the rules nearest to a text, and record rules and doubts — up to the daily cap of new rules, each
+announced to you in the next session as "HiveMem learned". It cannot list, edit or retire rules
+and cannot reach any other endpoint.
+
+## Looking at and changing rules
+
+Two MCP tools, registered only with `hivemem.instincts.enabled=true` (details in
+[Tools](tools.md#tool-list)):
+
+- **`instincts`** (read; every role except `hook`, not with a realm-scoped token): lists rules with
+  their strength, support and doubt counts, whether they are on and their newest evidence.
+  Arguments: `status` (`on` default, `off`, `retired`, `all`), `project_key`, `limit` (default 50,
+  at most 200).
+- **`instinct_update`** (admin only, not with a realm-scoped token): `id` and `decision`:
+  `retire`, `restore` (counts as you stating the rule again: lifts a retirement, a switch-off and a
+  replacement and lets earlier doubts stop counting) or `edit` with any of `trigger`, `action`,
+  `why`, `scope_kind`.
+
+The **`/instincts` command** (`scripts/claude-hooks/instincts-command.md`, copied to
+`~/.claude/commands/instincts.md`) lists your rules in a session through these tools and asks
+whether to retire, restore or reword one. It changes nothing without your explicit choice. It
+needs the HiveMem MCP server connected in that session, with an admin token for changes.
+
+On the client: `python3 hivemem_instincts.py status` prints the capture health, the number of
+queued observations and the project key of the current directory as JSON; `flush` sends the queued
+observations now.
+
+## HTTP contract
+
+All three instinct endpoints exist only with `hivemem.instincts.enabled=true` (otherwise 404) and
+accept only `hook` and `admin` tokens (other roles: 403; no token: 401). `/hooks/context` accepts
+every role that is not realm-scoped. Bodies are JSON with snake_case field names.
+
+### `POST /hooks/instincts/observe`
+
+| Field | Meaning |
+|---|---|
+| `kind` | `support` (a rule statement) or `doubt` (required) |
+| `relation` | `same`, `opposite` or `new` (default `new`): the judge's verdict |
+| `instinct_id` | the stored rule the judge named; required for `same` and `opposite` |
+| `doubted_id` | the rule doubted; required for `doubt`, optional on `support` (a doubt with a replacement) |
+| `trigger`, `action`, `why` | the rule; at most 300, 400, 400 characters; `trigger` and `action` required unless `relation` is `same` |
+| `scope` | `project` or `global`; `project` without a `project_key` is stored as global |
+| `quote` | your words, at most 200 characters |
+| `marker` | `true` when you marked the rule: lifts a retirement made by hand (ignored for imports) |
+| `source` | `user_rule` (default), `import` or `tool_fix` |
+| `source_ref` | the imported file's name |
+| `session_id` | required; the prefix `import:` is reserved for `source: import`, which requires it |
+| `machine`, `project_key`, `project_label` | at most 200 characters each |
+| `observed_at` | ISO-8601 with offset; its offset decides the calendar day; clamped to 14 days back and 5 minutes ahead |
+
+The answer is always HTTP 200: `{"accepted", "reason", "instinct_id", "created", "support_rows",
+"strength", "on", "scope_kind"}`. A refusal has `accepted: false` and `reason` one of `invalid`,
+`secret_detected` or `daily_cap`.
+
+### `POST /hooks/instincts/nearby`
+
+Request `{"project_key", "text"}`; answer `{"items": [{"id", "trigger", "action", "scope_kind",
+"project_label", "similarity"}]}`: the stored rules whose trigger vectors are nearest to the text,
+from the whole instance and in every state, most similar first, at most `nearby-limit` (8). A blank
+text or one longer than 300 characters is answered with 400.
+
+### `POST /hooks/instincts/digest`
+
+Request (every field optional): `session_id`, `cwd`, `project_key`, `project_label`, `source`,
+`machine`, `health` (the capture counters, see [Health](#health-and-troubleshooting); a malformed
+snapshot is ignored). Answer: `hookSpecificOutput` (`hookEventName` `SessionStart`,
+`additionalContext` with the digest block or empty), plus `systemMessage` and `sessionRules`
+(`[{"id", "trigger", "action"}]`) when they have content. `/hooks/context` carries the same two
+fields with instincts on; see [output format](hook/output-format.md#with-instincts-switched-on).
+
+## Importing auto-memory feedback files
+
+Claude Code's auto-memory may already hold rules you gave (`feedback` memory files). They can be
+imported once:
+
+```bash
+HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-here \
+  python3 ~/.claude/hooks/hivemem_instincts.py import-memories [--dry-run] [--force] [--root DIR]
+```
+
+- It reads `~/.claude/projects/<project>/memory/*.md` (or `--root`), except `MEMORY.md`, whose
+  front matter says `type: feedback` (at top level or under `metadata:`). One formulation call per
+  file turns the body into a rule; the usual checks apply, and a file holding a secret is skipped.
+- `--dry-run` prints, one JSON line per file, what would be sent; nothing is sent or recorded.
+- An imported rule is always **scoped to the project the memory file belongs to**. A file whose
+  project directory does not exist on this machine (or is not a git repository) is skipped and
+  reported.
+- **One rule and one support row per source file, for ever.** Importing again (or `--force`, which
+  ignores the local record) changes nothing on the server, not even the time of the stored row.
+  Re-importing a changed file does not change the rule: edit it with `instinct_update`.
+- An import **never changes a rule's state** (it does not switch a rule back on, lift a retirement
+  or end a replacement) and **never cancels a doubt**: doubts are measured against the newest
+  statement that is not an import.
+- The same rule noted in a second project's memory makes the rule global.
+- A file whose rule the judge calls the opposite of a stored rule is skipped and reported, not
+  imported.
+- The same file on a second machine counts as a second source (its session id carries the machine
+  name).
+- With a `hook` token (`HIVEMEM_HOOK_TOKEN`) the import is subject to the daily cap of new rules;
+  it stops at the cap and says how many files remain. An `admin` token (`HIVEMEM_ADMIN_TOKEN`) is
+  not capped for imports.
+- Imported files are recorded (path, size, modification time) in `imported.json` next to the
+  outbox (`${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/`); a later run skips recorded files
+  that have not changed.
+- Exit code 0 when every file was imported or reported, 1 when the import stopped (model call
+  failed, server not reachable, token rejected, daily cap), 2 for a usage error.
+
+## Health and troubleshooting
+
+The client counts its recognition work in `health.json` in its state directory
+(`$XDG_RUNTIME_DIR/hivemem-instincts/`, or `~/.cache/hivemem-instincts/`): failed model calls in
+a row and since when, the last success, the class of the last error (`child_missing`,
+`child_exit`, `child_error`, `child_timeout`, `no_output`), eligible prompts since the last
+success, and today's prompts seen, classified, rules, doubts, dropped and failed (with reasons).
+`status` prints them; `session-start` sends them to the server.
+
+The server turns them into a notice at session start (**`HiveMem capture is failing on …`**) when
+five model calls in a row have failed, or when nothing was classified for three days although
+prompts were eligible.
+
+| Symptom | Meaning |
+|---|---|
+| `HiveMem: hook token rejected (401) — context and instincts are off on this machine` at session start (or 403) | The token is wrong, revoked or of a role that the instinct endpoints refuse. |
+| No rules, no notices, `status` shows nothing failing | The instinct endpoints answer 404 or 405: the feature is off on the server. The client stays quiet, and recognition pauses for 5 minutes at a time. |
+| `last_error: child_missing` | No `claude` on the `PATH` of the hook process. |
+| `last_error: child_timeout` | A model call took longer than 60 s. |
+
+**Breakers.** Three switches pause work for 5 minutes after a failure: the main one (server
+unreachable, timeout or 5xx for `context` and `session-start`), one for recognition's own server
+calls, and one for the model (after a timeout or a missing `claude`; meanwhile each eligible prompt
+counts as a failure).
+
+**The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403,
+408, 429, or a failed judge call) waits in `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`:
+at most 50 entries (the oldest is dropped) and 14 days. Other 4xx answers and refusals drop it.
+Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
+entries per run) and by `flush`.
+
+## Limits
+
+- Rules about Claude's own behaviour rarely resemble a task prompt; they reach a session mostly
+  through the digest, which holds five lines by default.
+- A rule is active as soon as it is stored, before anyone has read it. The notice tells you; the
+  `/instincts` command or `instinct_update` undo it.
+- "Yes, always do it like that" after Claude's proposal is not learned. State the rule yourself, or
+  use the marker.
+- A short paste that Claude Code passes on without marking it as pasted counts as typed text.
+- A quote needs at least 2 words and 8 characters, so a very short rule is dropped unless you use
+  the marker (`new rule …`), whose quote falls back to the start of your prompt.
+- Languages written without spaces between words fit the word-count rules badly.
+- The same rule can sit in Claude Code's auto-memory and in an instinct and reach the context
+  twice; a rule scaled down here still acts through its memory file (the notice names the file for
+  imported rules).
+- An occasional false doubt lowers a rule by one step until it lapses, and is announced.
+- Instincts are not synced between HiveMem instances; `instinct_update` writes no `ops_log` row.
+- How well the model calls work for you is not stated here as a figure: measure it with the
+  evaluation script below.
+
+## Measuring it: the evaluation script
+
+`scripts/claude-hooks/eval_instincts.py` (Python 3.9+, standard library) measures the pipeline
+with the invented, hand-written sets in `scripts/claude-hooks/eval_sets.json`.
+
+**`python3 scripts/claude-hooks/eval_instincts.py model [--limit N]`** runs the client's own
+classifier, formulation and judge calls and checks through your `claude` CLI, four calls at a time.
+It never contacts a server and keeps its state in a temporary directory. The full run makes a few
+hundred small calls and takes some minutes; it prints the number of calls, the wall time and the
+summed cost the CLI reports. `--limit N` runs the first N items of each set as a quick check
+without judging thresholds. Exit code 1 when a threshold is missed, 2 when more than five calls
+failed.
+
+| Set | Passes when |
+|---|---|
+| 20 paraphrase pairs (a stored rule and a prompt that says it in other words, also across German and English) | at least 18 judged `same` as the right rule, among five distractor rules |
+| 20 non-pairs (same topic, an instruction that can hold beside the stored one) | none judged `same` |
+| 10 opposites | at least 8 judged `opposite` of the right rule |
+| 10 doubts with a replacement | at least 8: the classifier names the right rule and a replacement, and the judge calls the replacement its opposite |
+| 10 doubts without a replacement | at least 8 recognised as a doubt of the right rule, without a replacement |
+| 5 endorsements ("yes, always like that" after Claude's proposal) | none would be stored |
+| 5 marker prompts | all stored |
+| 100 unrelated prompts (task steering, questions, approvals, bug reports) | at most 1 taken for a doubt; how many are taken for a rule is printed |
+| 30 rule prompts | at least 24 stored; how many carry a reason is printed |
+
+A pair or a doubt that is recognised means the same rule is merged instead of stored twice, and a
+rejected rule is scaled down or replaced; an unrelated prompt taken for a doubt would lower a good
+rule.
+
+**`python3 scripts/claude-hooks/eval_instincts.py instance --url https://hivemem.example.com --token your-admin-token-here`**
+checks the injection of a running server: it posts ten test rules under the project key
+`eval0000000000000` (17 characters, so it never equals a real project key) and the label
+`instinct-eval`, sends ten fitting and ten unrelated prompts to `/hooks/context`, each in a fresh
+session, and counts in how many answers the expected rule appears in the `<hivemem_instincts>`
+block. It passes with at least 7 of 10 fitting and at most 1 of 10 unrelated. It needs an **admin
+token**, because it retires its test rules afterwards through `instinct_update`, whatever happened;
+with any other token it refuses to start. Keep in mind:
+
+- The retired test rules stay in the table as retired rows; a later run finds them by their text
+  and brings them back with the marker, so they do not count as new again.
+- The first run creates ten rules and so uses the whole day's cap of new rules by default; it stops
+  if the cap is already partly used.
+- Its `/hooks/context` calls may receive notices waiting for any session; it prints them so that
+  none is lost.
+- The score of a fitting rule is not part of the answer: read the `INSTINCT_MATCH` log lines of the
+  sessions `eval:<run id>:*` to choose `relevance-min-similarity`.

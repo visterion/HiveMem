@@ -373,7 +373,7 @@ On write, `WriteToolService.kgAdd`/`reviseFact` embed `subject + " " + predicate
 
 ### Instinct vectors on a model change
 
-The same pass re-encodes the vector of every row of `instincts` (the embedding of its trigger text alone; retired, superseded and switched-off rows included; no vector index), whether or not `hivemem.instincts.enabled` is set, because instinct queries skip rows whose `vector_dims` differs from the current model's. See `EmbeddingMigrationService.reencode`.
+When the embedding model or its dimension changes, the re-encode pass of `EmbeddingMigrationService` that rebuilds the cell and fact vectors also re-encodes the vector of every row of `instincts` (the embedding of its trigger text alone; retired, superseded and switched-off rows included; no vector index), whether or not `hivemem.instincts.enabled` is set, because instinct queries skip rows whose `vector_dims` differs from the current model's. See `EmbeddingMigrationService.reencode`.
 
 ## GPU embedding backend (optional)
 

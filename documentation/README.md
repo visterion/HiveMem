@@ -11,7 +11,7 @@ Prerequisites, Docker Compose setup, first token, connecting to Claude Code and 
 The four-level knowledge hierarchy — Realms, Signals, Topics, Cells — plus Tunnels, Facts, and Blueprints. Start here if you want to understand how HiveMem organizes knowledge.
 
 ### [Tools](tools.md)
-All 50 MCP tools with descriptions (53 with `hivemem.contradiction.enabled=true`), the parallel REST attachment API, the 6 search signals and their weights, and the progressive summarization layers (content → summary → key points → insight).
+All 50 MCP tools with descriptions (52 with `hivemem.instincts.enabled=true`, 53 with `hivemem.contradiction.enabled=true`, 55 with both), the parallel REST attachment API, the 6 search signals and their weights, and the progressive summarization layers (content → summary → key points → insight).
 
 ### [Architecture](architecture.md)
 System architecture diagram, PostgreSQL data model (ER), security and capability matrix, environment variable reference, and compliance details.
@@ -24,6 +24,9 @@ The five roles (admin / writer / reader / agent / hook), the approval workflow f
 
 ### [Hook Integration](hook/)
 Auto-inject relevant memory cells into every Claude Code session before you even ask. Includes setup, the 6-stage filtering pipeline, configuration reference, output format, and roadmap.
+
+### [Instincts](instincts.md)
+Standing working rules you state to Claude Code ("always ask before deleting") are recognised by the hook client in `scripts/claude-hooks/`, stored with their evidence by the `instinct` package, and brought back in later sessions. Life cycle, caps, setup, privacy, the HTTP contract, the import of auto-memory files and the evaluation script.
 
 ### [Operations](operations.md)
 Backups, deploying changes, adding Flyway migrations, and debugging.
