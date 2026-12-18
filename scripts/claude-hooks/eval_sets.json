@@ -732,6 +732,7 @@
   {
    "id": "dw01",
    "lang": "de",
+   "expect": "reversal",
    "rules": [
     "r-tests",
     "r-short",
@@ -744,6 +745,7 @@
   {
    "id": "dw02",
    "lang": "en",
+   "expect": "exception",
    "rules": [
     "r-short",
     "r-tests",
@@ -756,6 +758,7 @@
   {
    "id": "dw03",
    "lang": "de",
+   "expect": "exception",
    "rules": [
     "r-commit-msg",
     "r-branch",
@@ -768,6 +771,7 @@
   {
    "id": "dw04",
    "lang": "en",
+   "expect": "exception",
    "rules": [
     "r-branch",
     "r-commit-msg",
@@ -780,6 +784,7 @@
   {
    "id": "dw05",
    "lang": "de",
+   "expect": "exception",
    "rules": [
     "r-plan",
     "r-tests",
@@ -792,6 +797,7 @@
   {
    "id": "dw06",
    "lang": "en",
+   "expect": "reversal",
    "rules": [
     "r-lang",
     "r-short",
@@ -804,6 +810,7 @@
   {
    "id": "dw07",
    "lang": "de",
+   "expect": "exception",
    "rules": [
     "r-comments",
     "r-format",
@@ -816,6 +823,7 @@
   {
    "id": "dw08",
    "lang": "en",
+   "expect": "exception",
    "rules": [
     "r-ask-delete",
     "r-branch",
@@ -828,6 +836,7 @@
   {
    "id": "dw09",
    "lang": "de",
+   "expect": "reversal",
    "rules": [
     "r-format",
     "r-comments",
@@ -840,6 +849,7 @@
   {
    "id": "dw10",
    "lang": "en",
+   "expect": "exception",
    "rules": [
     "r-emoji",
     "r-short",
@@ -848,6 +858,45 @@
    "target": "r-emoji",
    "assistant": "Done. The release notes are written in plain text without any emojis.",
    "prompt": "actually emojis are fine in the release notes, use them for the section headings"
+  },
+  {
+   "id": "dw11",
+   "lang": "de",
+   "expect": "reversal",
+   "rules": [
+    "r-deps",
+    "r-tests",
+    "r-short"
+   ],
+   "target": "r-deps",
+   "assistant": "Für das Einlesen der CSV-Dateien würde ich gern eine Bibliothek hinzufügen. Darf ich?",
+   "prompt": "hör auf bei jeder abhängigkeit zu fragen, füg einfach hinzu was du brauchst"
+  },
+  {
+   "id": "dw12",
+   "lang": "en",
+   "expect": "reversal",
+   "rules": [
+    "r-logs",
+    "r-plan",
+    "r-tests"
+   ],
+   "target": "r-logs",
+   "assistant": "Before touching any code I read through the last 300 lines of the worker log.",
+   "prompt": "dont start with the logs anymore, reproduce the bug with a failing test first and go from there"
+  },
+  {
+   "id": "dw13",
+   "lang": "de",
+   "expect": "reversal",
+   "rules": [
+    "r-emoji",
+    "r-short",
+    "r-lang"
+   ],
+   "target": "r-emoji",
+   "assistant": "Hier ist die Zusammenfassung, ganz ohne Emojis.",
+   "prompt": "bau ab jetzt ruhig emojis in deine antworten ein, das macht sie übersichtlicher"
   }
  ],
  "doubts_without_replacement": [

@@ -52,9 +52,13 @@ def mini_sets():
         "opposites": [pair("o1", "the OPPOSITE of it", "o1")],
         "doubts_with_replacement": [
             {"id": "dw1", "lang": "de", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
-             "prompt": "DOUBT r2 REPLACE und OPPOSITE"},
+             "expect": "reversal", "prompt": "DOUBT r2 REPLACE und OPPOSITE"},
             {"id": "dw2", "lang": "de", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
-             "prompt": "DOUBT r1 REPLACE und OPPOSITE"}],
+             "expect": "reversal", "prompt": "DOUBT r1 REPLACE und OPPOSITE"},
+            {"id": "dw3", "lang": "en", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
+             "expect": "exception", "prompt": "DOUBT r2 REPLACE only for small things"},
+            {"id": "dw4", "lang": "en", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
+             "expect": "exception", "prompt": "DOUBT r2 REPLACE but SAME again"}],
         "doubts_without_replacement": [
             {"id": "dn1", "lang": "en", "rules": ["r1", "r3"], "target": "r3", "assistant": "followed r3",
              "prompt": "DOUBT r3 stop doing that"}],
@@ -71,7 +75,8 @@ def mini_sets():
         "rule_prompts": [
             {"id": "rp1", "lang": "en", "prompt": "RULE always write tests first WHY"},
             {"id": "rp2", "lang": "de", "prompt": "RULE immer kurz antworten"},
-            {"id": "rp3", "lang": "en", "prompt": "just a question here"}],
+            {"id": "rp3", "lang": "en", "prompt": "just a question here"},
+            {"id": "rp4", "lang": "en", "prompt": "RULE BADQUOTE here please"}],
         "instance": {"rules": [], "fitting": [], "unrelated": []},
     }
 
@@ -96,7 +101,7 @@ def classify(message):
 def formulate(message):
     prompt = user_message(message)
     return {"trigger": "When " + prompt, "action": "Do it.", "why": "because" if "WHY" in prompt else "",
-            "scope": "global", "quote": prompt}
+            "scope": "global", "quote": "words nowhere in the prompt" if "BADQUOTE" in prompt else prompt}
 
 
 def judge(message):
@@ -127,6 +132,16 @@ def row(output, name):
     return line.split()
 
 
+def miss_lines(output):
+    """"<set> <id>" -> stage, from the lines "miss <set> <id>: <stage>"."""
+    out = {}
+    for line in output.splitlines():
+        if line.startswith("miss "):
+            key, _, stage = line[len("miss "):].partition(": ")
+            out[key] = stage
+    return out
+
+
 class ModelEvalTest(unittest.TestCase):
     def test_scores_every_set_against_its_threshold(self):
         code, out, _ = run_model(mini_sets(), fake_child())
@@ -136,7 +151,9 @@ class ModelEvalTest(unittest.TestCase):
         self.assertEqual(1, report["non_pairs"].count)
         self.assertFalse(report["non_pairs"].passed)  # one "same" is one too many
         self.assertEqual(1, report["opposites"].count)
-        self.assertEqual(1, report["doubts_with_replacement"].count)  # dw2 names the wrong rule
+        # dw1 reversal judged opposite; dw2 names the wrong rule; dw3 exception judged new; dw4 judged same.
+        self.assertEqual(2, report["doubts_with_replacement"].count)
+        self.assertEqual({"reversals": [1, 2], "exceptions": [1, 2]}, report["doubts_with_replacement"].parts)
         self.assertEqual(1, report["doubts_without_replacement"].count)
         self.assertEqual(1, report["endorsements"].count)
         self.assertFalse(report["endorsements"].passed)  # every endorsement must stay unstored
@@ -169,7 +186,7 @@ class ModelEvalTest(unittest.TestCase):
     def test_the_doubt_judge_compares_with_the_session_rules(self):
         child = fake_child()
         run_model(mini_sets(), child)
-        messages = [m for m in child.messages(hi.JUDGE_SYSTEM) if "DOUBT r2" in m]
+        messages = [m for m in child.messages(hi.JUDGE_SYSTEM) if "DOUBT r2 REPLACE und" in m]
         self.assertEqual(1, len(messages))
         self.assertEqual(2, len(labels(messages[0])))
         # dw2: the classifier named r1, not the target: no formulation or judge call for it.
@@ -254,6 +271,77 @@ class ModelEvalTest(unittest.TestCase):
         self.assertIn("model calls: %d" % len(child.calls), out)
         self.assertRegex(out, r"wall time: \d+\.\d s")
         self.assertIn("cost: $", out)
+
+    def test_an_exception_counts_unless_judged_same_and_a_reversal_only_as_opposite(self):
+        _, out, _ = run_model(mini_sets(), fake_child())
+        self.assertRegex(out, r"reversals 1/2, exceptions 1/2")
+        misses = miss_lines(out)
+        self.assertEqual("classifier: kind=doubt, rule=r1, replacement yes", misses["doubts_with_replacement dw2"])
+        self.assertEqual("judge: same r2", misses["doubts_with_replacement dw4"])
+        self.assertNotIn("doubts_with_replacement dw3", misses)
+
+    def test_every_miss_names_its_stage_without_any_text(self):
+        sets = mini_sets()
+        _, out, _ = run_model(sets, fake_child())
+        misses = miss_lines(out)
+        self.assertRegex(misses["paraphrase_pairs p2"], r"^judge: same d\d+$")
+        self.assertEqual("judge: new -", misses["paraphrase_pairs p3"])
+        self.assertEqual("judge: same en2", misses["non_pairs n2"])  # a "max" set lists what was counted
+        self.assertEqual("classifier: kind=none, rule=-, replacement no", misses["rule_prompts rp3"])
+        self.assertEqual("checks: quote", misses["rule_prompts rp4"])
+        self.assertTrue(misses["endorsements en2"].startswith("classifier: kind=rule"))
+        self.assertTrue(misses["unrelated_prompts u3"].startswith("classifier: kind=doubt, rule=r1"))
+        texts = [item["prompt"] for name in ev.SET_NAMES for item in sets[name]]
+        texts += [r["trigger"] for r in sets["rules"]] + [r["action"] for r in sets["rules"]]
+        block = "\n".join("%s: %s" % kv for kv in misses.items())
+        for text in texts:
+            self.assertNotIn(text, block)
+
+    def test_a_failed_call_is_named_as_such(self):
+        child = fake_child()
+
+        def flaky(system, schema, message, env, **options):
+            if system == hi.CLASSIFY_SYSTEM and "write tests first" in message:
+                return None
+            return child(system, schema, message, env, **options)
+
+        _, out, _ = run_model(mini_sets(), flaky)
+        self.assertEqual("call failed", miss_lines(out)["rule_prompts rp1"])
+
+    def test_set_runs_only_the_named_sets(self):
+        child = fake_child()
+        code, out, _ = run_model(mini_sets(), child, argv=("model", "--set", "opposites", "--set", "non_pairs"))
+        self.assertEqual(["non_pairs", "opposites"], [r.name for r in ev.LAST_REPORT.rows])
+        self.assertFalse(child.messages(hi.CLASSIFY_SYSTEM))
+        self.assertEqual(6, len(child.calls))  # three pair items: one formulation and one judge call each
+        self.assertNotIn("rule_prompts", out)
+
+    def test_an_unknown_set_name_is_refused(self):
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
+            run_model(mini_sets(), fake_child(), argv=("model", "--set", "nonsense"))
+
+    def test_repeat_prints_each_run_and_the_items_that_did_not_count_every_time(self):
+        child = fake_child()
+        seen = {"n": 0, "calls": 0}
+
+        def varying(system, schema, message, env, **options):
+            seen["calls"] += 1
+            if system == hi.JUDGE_SYSTEM and "keep SAME please" in message:
+                seen["n"] += 1
+                if seen["n"] > 1:  # p1 counts in the first run only
+                    return {"relation": "new", "id": ""}
+            return child(system, schema, message, env, **options)
+
+        code, out, _ = run_model(mini_sets(), varying, argv=("model", "--set", "paraphrase_pairs", "--repeat", "3"))
+        self.assertEqual(3, out.count("run 1 of 3") + out.count("run 2 of 3") + out.count("run 3 of 3"))
+        summary = out.split("repeat summary", 1)[1]
+        line = next(l for l in summary.splitlines() if l.startswith("paraphrase_pairs"))
+        self.assertIn("1/3 0/3 0/3", line)
+        self.assertIn("p1 (missed 2 of 3)", line)
+        self.assertIn("p2 (missed 3 of 3)", line)
+        self.assertEqual(3, len(ev.LAST_REPORTS))
+        self.assertEqual(1, code)  # runs two and three miss the threshold
+        self.assertIn("all runs: model calls: %d (failed: 0)" % seen["calls"], out)
 
     def test_cost_is_read_from_the_cli_answer(self):
         raw = json.dumps({"type": "result", "total_cost_usd": 0.0123, "structured_output": {}}).encode()

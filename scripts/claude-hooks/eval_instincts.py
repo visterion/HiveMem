@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures the instinct pipeline: the model part on hand-written sets, and the injection of a server.
 
-    python3 eval_instincts.py model [--limit N]
+    python3 eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N]
     HIVEMEM_ADMIN_TOKEN=... python3 eval_instincts.py instance [--url https://hivemem.example.com]
 
 `model` runs the client's own model calls (classifier, formulation, judge) and checks, taken from
@@ -47,6 +47,7 @@ PROMPT_SEQ = 5
 _REAL_RUN_CHILD = hi.run_child
 # What the last `model` run measured, for the tests.
 LAST_REPORT = None
+LAST_REPORTS = []
 
 
 class Spec:
@@ -80,6 +81,7 @@ SPECS = (
     Spec("rule_prompts", "stored", "min", 6),
 )
 
+SET_NAMES = tuple(spec.name for spec in SPECS)
 
 class Row:
     def __init__(self, spec, total, limited):
@@ -88,8 +90,9 @@ class Row:
         self.total = total
         self.count = 0
         self.failed = 0
-        self.misses = []
+        self.misses = {}  # item id -> the stage that decided it
         self.extra = {}
+        self.parts = {}  # sub-counts printed in the row: name -> [counted, total]
         self.limited = limited
         self.passed = None
 
@@ -141,8 +144,10 @@ class ModelEval:
     """Runs every set through the client's functions with a worker pool. runner has the signature
     of hivemem_instincts.run_child; the real one starts `claude -p`."""
 
-    def __init__(self, sets, runner, env, limit=None, workers=WORKERS):
+    def __init__(self, sets, runner, env, limit=None, workers=WORKERS, names=None):
         self.sets = sets
+        self.names = set(names or ())
+        self.local = threading.local()
         self.runner = runner
         self.env = env
         self.limit = limit
@@ -157,7 +162,8 @@ class ModelEval:
 
     def call(self, system, schema, message, env=None, trip_breaker=False):
         """One model call through the runner; None (and one failed call) unless the answer has the
-        schema's shape. Stands in for hivemem_instincts.run_child while the eval runs."""
+        schema's shape. Stands in for hivemem_instincts.run_child while the eval runs. The answer
+        is kept per thread, so that a miss can name the stage that decided it."""
         if self.abort.is_set():
             return None
         with self.lock:
@@ -166,13 +172,18 @@ class ModelEval:
             answer = self.runner(system, schema, message, self.env, trip_breaker=False)
         except Exception:
             answer = None
-        if hi._conforms(answer, schema):
-            return answer
-        with self.lock:
-            self.report.failed += 1
-            if self.report.failed > MAX_FAILED_CALLS:
-                self.abort.set()
-        return None
+        if not hi._conforms(answer, schema):
+            answer = None
+            with self.lock:
+                self.report.failed += 1
+                if self.report.failed > MAX_FAILED_CALLS:
+                    self.abort.set()
+        answers = getattr(self.local, "answers", None)
+        if answers is not None:
+            answers[system] = answer
+            if answer is None:
+                answers["failed"] = True
+        return answer
 
     def classify(self, prompt, rules, assistant=None):
         state = {"rules": rules, "tail": assistant or "", "tail_ok": bool(assistant),
@@ -180,12 +191,13 @@ class ModelEval:
         return self.call(hi.CLASSIFY_SYSTEM, hi.CLASSIFY_SCHEMA, hi.classifier_input(prompt, state))
 
     def formulate(self, prompt):
-        """(rule, failed): the rule the formulation prompt writes for a typed prompt."""
+        """The rule the formulation prompt writes for a typed prompt, or a stage: FAILED when the
+        call failed, NO_RULE when the answer holds no trigger or action."""
         answer = self.call(hi.FORMULATE_SYSTEM, hi.FORMULATE_SCHEMA, hi.formulation_input(prompt))
         if answer is None:
-            return None, True
+            return FAILED
         rule = {"trigger": answer["trigger"].strip(), "action": answer["action"].strip()}
-        return (rule if rule["trigger"] and rule["action"] else None), False
+        return rule if rule["trigger"] and rule["action"] else NO_RULE
 
     def judge(self, candidates, rule):
         """(relation, rule id or None), or None when the call failed. An id that names no listed
@@ -199,13 +211,23 @@ class ModelEval:
         return answer["relation"], rule_id
 
     def distil(self, prompt, rules, marker):
-        """(observation or None, failed) from the client's own capture step (_distil)."""
+        """(observation or None, stage) from the client's own capture step (_distil)."""
         tally = {"ok": False, "error": None}
         data = {"rules": rules, "tail": "", "tail_ok": False, "tail_seq": 0, "prompt_seq": PROMPT_SEQ}
-        found = hi._distil(_Ctx(self.env), prompt, data, marker, hi._Uncounted(), tally)
-        return found, tally["error"] is not None
+        drops = _Drops()
+        found = hi._distil(_Ctx(self.env), prompt, data, marker, drops, tally)
+        if tally["error"] is not None:
+            return found, FAILED
+        if drops.reasons:
+            return found, "checks: " + ", ".join(r[len("dropped_"):] for r in drops.reasons)
+        decision = self.local.answers.get(hi.CLASSIFY_SYSTEM)
+        if decision is not None and (found is None or found["rule"] is None):
+            return found, classifier_stage(decision, rules)
+        if found is None:
+            return found, NO_RULE
+        return found, None
 
-    # -- one item of each set: (counted, failed) --
+    # -- one item of each set: (counted, stage that decided it) --
 
     def _candidates(self, item, index):
         """The existing rule among five distractors, at a position that moves with the index."""
@@ -215,16 +237,17 @@ class ModelEval:
         return others[:position] + [item["existing"]] + others[position:]
 
     def _pair(self, item, index, wanted):
-        rule, failed = self.formulate(item["prompt"])
-        if rule is None:
-            return False, failed
+        rule = self.formulate(item["prompt"])
+        if isinstance(rule, str):
+            return False, rule
         verdict = self.judge(self._candidates(item, index), rule)
         if verdict is None:
-            return False, True
+            return False, FAILED
         relation, rule_id = verdict
+        stage = judge_stage(relation, rule_id)
         if wanted == "same_any":
-            return relation == "same", False
-        return relation == wanted and rule_id == item["existing"]["id"], False
+            return relation == "same", stage
+        return relation == wanted and rule_id == item["existing"]["id"], stage
 
     def paraphrase_pairs(self, item, index, row):
         return self._pair(item, index, "same")
@@ -239,84 +262,111 @@ class ModelEval:
         return [self.library[i] for i in item["rules"]]
 
     def _doubt(self, item, rules):
-        """(decision, failed, names the target)."""
+        """(decision, stage, names the target)."""
         decision = self.classify(item["prompt"], rules, item.get("assistant"))
         if decision is None:
-            return None, True, False
+            return None, FAILED, False
         right = (decision["kind"] == "doubt"
                  and hi._id_for_label(decision["rule_id"], rules) == item["target"])
-        return decision, False, right
+        return decision, classifier_stage(decision, rules), right
 
     def doubts_with_replacement(self, item, index, row):
+        """A reversal counts when the judge calls the replacement the opposite of the doubted rule;
+        an exception (the rule kept in general, one case carved out) when it does not call it the
+        same rule: the server then records a doubt and keeps the exception as a rule of its own."""
+        reversal = item.get("expect", "reversal") == "reversal"
         rules = self._rules_of(item)
-        decision, failed, right = self._doubt(item, rules)
-        if not right or not decision["action"].strip():
-            return False, failed
-        rule, failed = self.formulate(item["prompt"])
-        if rule is None:
-            return False, failed
-        verdict = self.judge(rules, rule)
-        if verdict is None:
-            return False, True
-        return verdict == ("opposite", item["target"]), False
+        decision, stage, right = self._doubt(item, rules)
+        counted = False
+        if right and decision["action"].strip():
+            rule = self.formulate(item["prompt"])
+            if isinstance(rule, str):
+                stage = rule
+            else:
+                verdict = self.judge(rules, rule)
+                if verdict is None:
+                    stage = FAILED
+                else:
+                    stage = judge_stage(*verdict)
+                    counted = (verdict == ("opposite", item["target"]) if reversal
+                               else verdict[0] != "same")
+        part = row.parts["reversals" if reversal else "exceptions"]
+        if counted:
+            with self.lock:
+                part[0] += 1
+        return counted, stage
 
     def doubts_without_replacement(self, item, index, row):
-        decision, failed, right = self._doubt(item, self._rules_of(item))
-        return bool(right and not decision["action"].strip()), failed
+        decision, stage, right = self._doubt(item, self._rules_of(item))
+        return bool(right and not decision["action"].strip()), stage
 
     def endorsements(self, item, index, row):
-        decision = self.classify(item["prompt"], self._rules_of(item), item.get("assistant"))
+        rules = self._rules_of(item)
+        decision = self.classify(item["prompt"], rules, item.get("assistant"))
         if decision is None:
-            return False, True
-        return decision["kind"] == "none" or decision["content_from"] == "assistant", False
+            return False, FAILED
+        stage = classifier_stage(decision, rules) + ", from=%s" % (decision["content_from"] or "-")
+        return decision["kind"] == "none" or decision["content_from"] == "assistant", stage
 
     def marker_prompts(self, item, index, row):
         if hi.eligible(item["prompt"], {"prompt_seq": 1}) != (True, True):
-            return False, False
-        found, failed = self.distil(item["prompt"], [], True)
-        return found is not None, failed
+            return False, "checks: not a marker prompt"
+        found, stage = self.distil(item["prompt"], [], True)
+        return found is not None, stage
 
     def unrelated_prompts(self, item, index, row):
         decision = self.classify(item["prompt"], self.session_rules, item.get("assistant"))
         if decision is None:
-            return False, True
+            return False, FAILED
         if decision["kind"] == "rule":
             with self.lock:
                 row.extra["labelled rule"] = row.extra.get("labelled rule", 0) + 1
-        return decision["kind"] == "doubt", False
+        return decision["kind"] == "doubt", classifier_stage(decision, self.session_rules)
 
     def rule_prompts(self, item, index, row):
-        found, failed = self.distil(item["prompt"], self.session_rules, False)
+        found, stage = self.distil(item["prompt"], self.session_rules, False)
         stored = found is not None and found["rule"] is not None
         if stored and found["rule"]["why"]:
             with self.lock:
                 row.extra["with a non-empty why"] = row.extra.get("with a non-empty why", 0) + 1
-        return stored, failed
+        return stored, stage
 
     # -- the run --
 
     def _one(self, row, item, index):
         if self.abort.is_set():
             return
-        counted, failed = getattr(self, row.name)(item, index, row)
+        self.local.answers = {}
+        try:
+            counted, stage = getattr(self, row.name)(item, index, row)
+        finally:
+            failed = self.local.answers.pop("failed", False)
+            self.local.answers = None
+        if failed:
+            stage = FAILED
         with self.lock:
             if failed:
                 row.failed += 1
             if counted:
                 row.count += 1
             if counted != (row.spec.kind == "min"):
-                row.misses.append(item["id"])
+                row.misses[item["id"]] = stage or "-"
 
     def run(self):
         started = time.monotonic()
         tasks = []
         for spec in SPECS:
+            if self.names and spec.name not in self.names:
+                continue
             items = self.sets[spec.name][:self.limit] if self.limit else self.sets[spec.name]
             row = Row(spec, len(items), self.limit is not None)
             if spec.name == "unrelated_prompts":
                 row.extra["labelled rule"] = 0
             if spec.name == "rule_prompts":
                 row.extra["with a non-empty why"] = 0
+            if spec.name == "doubts_with_replacement":
+                kinds = [item.get("expect", "reversal") for item in items]
+                row.parts = {"reversals": [0, kinds.count("reversal")], "exceptions": [0, kinds.count("exception")]}
             self.report.rows.append(row)
             tasks.extend((row, item, index) for index, item in enumerate(items))
         # _distil reaches the model through the module's run_child; it is pointed at self.call for
@@ -330,11 +380,44 @@ class ModelEval:
         finally:
             hi.run_child = saved
         for row in self.report.rows:
-            row.misses.sort()
             row.settle()
         self.report.aborted = self.abort.is_set()
         self.report.seconds = time.monotonic() - started
         return self.report
+
+
+FAILED = "call failed"
+NO_RULE = "formulation: no rule"
+
+
+class _Drops:
+    """Stands in for the client's Health in _distil: keeps the reasons a check dropped a result."""
+
+    def __init__(self):
+        self.reasons = []
+
+    def bump(self, name):
+        if name.startswith("dropped_"):
+            self.reasons.append(name)
+
+    def child_failed(self, error):
+        pass
+
+
+def _label(value):
+    """A model's rule label as printed: R01-style labels only, anything else as "?"."""
+    return value if isinstance(value, str) and len(value) == 3 and value[0] == "R" and value[1:].isdigit() else "?"
+
+
+def classifier_stage(decision, rules):
+    """"classifier: kind=…, rule=…, replacement yes/no": ids and labels only, never text."""
+    rule = hi._id_for_label(decision["rule_id"], rules) or (_label(decision["rule_id"]) if decision["rule_id"] else "-")
+    return "classifier: kind=%s, rule=%s, replacement %s" % (decision["kind"], rule,
+                                                              "yes" if decision["action"].strip() else "no")
+
+
+def judge_stage(relation, rule_id):
+    return "judge: %s %s" % (relation, rule_id or "-")
 
 
 class _CostMeter:
@@ -373,20 +456,25 @@ def eval_env(env, state):
     return out
 
 
-def format_report(report, limited):
-    lines = ["model: %s%s" % (report.model, "   (--limit: thresholds not applied)" if limited else ""), "",
+def format_report(report, limited, title=None):
+    head = "model: %s%s" % (report.model, "   (--limit: thresholds not applied)" if limited else "")
+    lines = [(title + "   " if title else "") + head, "",
              "%-28s %-34s %8s %7s  %-12s %s" % ("set", "counted", "result", "failed", "threshold", "verdict")]
     for row in report.rows:
         verdict = "n/a" if row.passed is None else ("pass" if row.passed else "miss")
         lines.append("%-28s %-34s %8s %7d  %-12s %s" % (row.name, row.spec.counted, "%d/%d" % (row.count, row.total),
-                                                         row.failed, "-" if row.limited else row.spec.describe(row.total), verdict))
+                                                         row.failed, "-" if row.limited else row.spec.describe(row.total),
+                                                         verdict))
+        if row.parts:
+            lines.append("%-28s   %s" % ("", ", ".join("%s %d/%d" % (k, v[0], v[1]) for k, v in row.parts.items())))
         for key, value in row.extra.items():
             lines.append("%-28s   %s: %d of %d" % ("", key, value, row.count if key.startswith("with") else row.total))
     lines.append("")
+    # One line per item that missed (for a "max" set: per item that was counted), with the stage
+    # that decided it. Ids and labels only: no prompt text, no rule text.
     for row in report.rows:
-        if row.misses:
-            label = "not counted" if row.spec.kind == "min" else "counted"
-            lines.append("%s, %s: %s" % (row.name, label, ", ".join(row.misses)))
+        for item_id in sorted(row.misses):
+            lines.append("miss %s %s: %s" % (row.name, item_id, row.misses[item_id]))
     lines.append("model calls: %d (failed: %d)   wall time: %.1f s   cost: $%.4f"
                  % (report.calls, report.failed, report.seconds, report.cost))
     if report.aborted:
@@ -394,25 +482,55 @@ def format_report(report, limited):
     return "\n".join(lines) + "\n"
 
 
+def format_repeat(reports):
+    """Per set the count of each run and the items that did not count in every run."""
+    n = len(reports)
+    lines = ["", "repeat summary (%d runs)" % n,
+             "%-28s %-24s %s" % ("set", "runs", "not counted in every run (for an at-most set: counted in some run)")]
+    for index, row in enumerate(reports[0].rows):
+        rows = [r.rows[index] for r in reports]
+        missed = {}
+        for r in rows:
+            for item_id in r.misses:
+                missed[item_id] = missed.get(item_id, 0) + 1
+        items = ", ".join("%s (missed %d of %d)" % (i, missed[i], n) for i in sorted(missed))
+        lines.append("%-28s %-24s %s" % (row.name, " ".join("%d/%d" % (r.count, r.total) for r in rows), items or "-"))
+    lines.append("all runs: model calls: %d (failed: %d)   wall time: %.1f s   cost: $%.4f"
+                 % (sum(r.calls for r in reports), sum(r.failed for r in reports), sum(r.seconds for r in reports),
+                    sum(r.cost for r in reports)))
+    return "\n".join(lines) + "\n"
+
+
 def cmd_model(args, stdout, env, runner, sets):
-    global LAST_REPORT
+    global LAST_REPORT, LAST_REPORTS
+    reports = []
     state = tempfile.mkdtemp(prefix="instinct-eval-")
     try:
-        evaluation = ModelEval(sets, runner or _REAL_RUN_CHILD, eval_env(env, state), args.limit)
-        evaluation.report.model = env.get("HIVEMEM_INSTINCT_MODEL") or "haiku"
-        if runner is None:
-            with _CostMeter(evaluation.report, evaluation.lock):
+        for number in range(1, args.repeat + 1):
+            evaluation = ModelEval(sets, runner or _REAL_RUN_CHILD, eval_env(env, state), args.limit,
+                                   names=args.set)
+            evaluation.report.model = env.get("HIVEMEM_INSTINCT_MODEL") or "haiku"
+            if runner is None:
+                with _CostMeter(evaluation.report, evaluation.lock):
+                    report = evaluation.run()
+            else:
                 report = evaluation.run()
-        else:
-            report = evaluation.run()
+            reports.append(report)
+            title = "run %d of %d" % (number, args.repeat) if args.repeat > 1 else None
+            stdout.write(format_report(report, args.limit is not None, title))
+            stdout.flush()
+            if report.aborted:
+                break
     finally:
         shutil.rmtree(state, ignore_errors=True)
-    LAST_REPORT = report
-    stdout.write(format_report(report, args.limit is not None))
-    stdout.flush()
-    if report.aborted:
+    LAST_REPORTS = reports
+    LAST_REPORT = reports[-1]
+    if len(reports) > 1:
+        stdout.write(format_repeat(reports))
+        stdout.flush()
+    if any(r.aborted for r in reports):
         return 2
-    return 1 if any(row.passed is False for row in report.rows) else 0
+    return 1 if any(row.passed is False for r in reports for row in r.rows) else 0
 
 
 # --------------------------------------------------------------------------------------------
@@ -619,6 +737,10 @@ def _parser():
     sub = parser.add_subparsers(dest="command", required=True)
     model = sub.add_parser("model", help="classifier, formulation and judge on the sets (claude CLI, no server)")
     model.add_argument("--limit", type=int, help="only the first N items of each set; no threshold applied")
+    model.add_argument("--set", action="append", choices=SET_NAMES, metavar="NAME",
+                       help="run only this set (repeatable); one of: " + ", ".join(SET_NAMES))
+    model.add_argument("--repeat", type=int, default=1, metavar="N",
+                       help="run the selected sets N times and list the items that did not count every time")
     instance = sub.add_parser("instance", help="injection on a running server; the admin token is read from "
                                               "HIVEMEM_ADMIN_TOKEN")
     instance.add_argument("--url", help="the server, e.g. https://hivemem.example.com (default: HIVEMEM_URL)")
@@ -629,6 +751,9 @@ def main(argv, stdout, stderr, env, runner=None, sets=None):
     args = _parser().parse_args(argv)
     if args.command == "model" and args.limit is not None and args.limit < 1:
         stderr.write("--limit must be at least 1\n")
+        return 2
+    if args.command == "model" and args.repeat < 1:
+        stderr.write("--repeat must be at least 1\n")
         return 2
     sets = sets if sets is not None else load_sets()
     if args.command == "model":

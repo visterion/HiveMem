@@ -12,7 +12,7 @@ COUNTS = {
     "paraphrase_pairs": 20,
     "non_pairs": 20,
     "opposites": 10,
-    "doubts_with_replacement": 10,
+    "doubts_with_replacement": 13,
     "doubts_without_replacement": 10,
     "endorsements": 5,
     "marker_prompts": 5,
@@ -118,6 +118,12 @@ class EvalSetsTest(unittest.TestCase):
         self.assertEqual(10, len(instance_ids))
         for item in self.sets["instance"]["fitting"]:
             self.assertIn(item["rule"], instance_ids)
+
+    def test_doubts_with_a_replacement_tell_reversals_from_exceptions(self):
+        kinds = [item.get("expect") for item in self.sets["doubts_with_replacement"]]
+        self.assertTrue(all(k in ("reversal", "exception") for k in kinds), kinds)
+        self.assertGreaterEqual(kinds.count("reversal"), 6)
+        self.assertGreaterEqual(kinds.count("exception"), 3)
 
     def test_marker_prompts_take_the_marker_path(self):
         for item in self.sets["marker_prompts"]:

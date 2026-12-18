@@ -495,20 +495,23 @@ entries per run) and by `flush`.
 `scripts/claude-hooks/eval_instincts.py` (Python 3.9+, standard library) measures the pipeline
 with the invented, hand-written sets in `scripts/claude-hooks/eval_sets.json`.
 
-**`python3 scripts/claude-hooks/eval_instincts.py model [--limit N]`** runs the client's own
+**`python3 scripts/claude-hooks/eval_instincts.py model [--limit N] [--set NAME ...] [--repeat N]`** runs the client's own
 classifier, formulation and judge calls and checks through your `claude` CLI, four calls at a time.
 It never contacts a server and keeps its state in a temporary directory. The full run makes a few
 hundred small calls and takes some minutes; it prints the number of calls, the wall time and the
 summed cost the CLI reports. `--limit N` runs the first N items of each set as a quick check
-without judging thresholds. Exit code 1 when a threshold is missed, 2 when more than five calls
-failed.
+without judging thresholds; `--set NAME` (repeatable) runs only the named sets; `--repeat N` runs
+them N times and lists, per set, the count of each run and the items that did not count every time.
+After the table, one line per missed item names its id and the stage that decided it (classifier,
+formulation, judge, the client's checks, or a failed call), never any prompt or rule text. Exit
+code 1 when a threshold is missed, 2 when more than five calls failed.
 
 | Set | Passes when |
 |---|---|
 | 20 paraphrase pairs (a stored rule and a prompt that says it in other words, also across German and English) | at least 18 judged `same` as the right rule, among five distractor rules |
 | 20 non-pairs (same topic, an instruction that can hold beside the stored one) | none judged `same` |
 | 10 opposites | at least 8 judged `opposite` of the right rule |
-| 10 doubts with a replacement | at least 8: the classifier names the right rule and a replacement, and the judge calls the replacement its opposite |
+| 13 doubts with a replacement, of two kinds (see below) | at most 2 misses: the classifier names the right rule and a replacement, and the judge calls a *reversal* the opposite of that rule, and an *exception* anything but the same rule |
 | 10 doubts without a replacement | at least 8 recognised as a doubt of the right rule, without a replacement |
 | 5 endorsements ("yes, always like that" after Claude's proposal) | none would be stored |
 | 5 marker prompts | all stored |
@@ -518,6 +521,19 @@ failed.
 A pair or a doubt that is recognised means the same rule is merged instead of stored twice, and a
 rejected rule is scaled down or replaced; an unrelated prompt taken for a doubt would lower a good
 rule.
+
+The doubts with a replacement are of two kinds. A **reversal** states the contrary of the whole
+rule ("answer in English from now on" against "reply in German"); when the judge calls the
+replacement the opposite of the doubted rule, the server replaces the old rule with the new one. An
+**exception** keeps the rule in general and carves out a case, or contradicts only part of a
+two-part instruction ("no need to ask for temp files, only for real data" against "ask before
+deleting anything"); the judge may then call the replacement `new`, and the server records a doubt
+on the general rule and stores the exception as a rule of its own, which is the outcome wanted: an
+exception must not replace the general rule.
+
+Results vary a little from run to run, because the model's verdicts do. A threshold missed by one
+item is a reason to re-run the set with `--repeat` (for example
+`model --set doubts_with_replacement --repeat 3`) before drawing conclusions.
 
 ```bash
 HIVEMEM_ADMIN_TOKEN=... python3 scripts/claude-hooks/eval_instincts.py instance --url https://hivemem.example.com
