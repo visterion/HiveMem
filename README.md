@@ -153,6 +153,7 @@ Published figures as read from the linked pages on 2026-11-15.
 - **[Append-Only Versioning + Time Machine](documentation/structure.md)** — No data is ever deleted. Query your knowledge at any point in time.
 - **[Agent Fleet + Approval Workflow](documentation/auth.md)** — Agents write pending suggestions; only admins approve. Every write is human-gated.
 - **[Auto-Inject Hook for Claude Code](documentation/hook/)** — Relevant memories injected into every session automatically, before you even ask.
+- **[Instincts](documentation/instincts.md)** — Rules you state while working ("always ask before deleting") are recognised, kept with their evidence, scaled down when you doubt them, and brought back in later sessions. Opt-in.
 - **[Full instance portability](documentation/backup.md)** — Export the entire HiveMem instance (Postgres + attachments + identity) into one tar.gz, restore it on another host with one command. Mission promise made provable.
 - **In-browser cell editor + Obsidian import** — edit any cell inline (CodeMirror, append-only `revise_cell` with a pre-save diff), create cells, manage tags/tunnels, export a cell as `.md`, and **bulk-import an Obsidian vault** from a `.zip`: each note becomes a cell, `[[wiki-links]]` become tunnels (missing targets stubbed), `#tags` become tags, and frontmatter `created` becomes `valid_from`. Fully client-side — no backend changes.
 - **Bilingual UI** (German/English, German-first) with a backend-configured default language.
@@ -195,11 +196,12 @@ for details on every 🟡 / 🔴 row.
 | [Getting Started](documentation/getting-started.md) | Prerequisites, embedding service, token creation, connect to Claude |
 | [The Structure](documentation/structure.md) | Realms, signals, topics, cells, tunnels — the knowledge hierarchy |
 | [Architecture](documentation/architecture.md) | System diagram, data model, security matrix |
-| [Tools](documentation/tools.md) | All 50 MCP tools (53 with `hivemem.contradiction.enabled=true`), the parallel REST attachment API, search signals, progressive summarization |
+| [Tools](documentation/tools.md) | All 50 MCP tools (52 with `hivemem.instincts.enabled=true`, 53 with `hivemem.contradiction.enabled=true`, 55 with both), the parallel REST attachment API, search signals, progressive summarization |
 | [Authentication](documentation/auth.md) | Roles, token management, security details |
 | [OAuth + Custom Connector](documentation/oauth.md) | Add HiveMem as a Claude.ai / ChatGPT / Grok Custom Connector |
 | [Backup + Portability](documentation/backup.md) | Export and restore entire instances, disaster recovery, cloning |
 | [Hook Integration](documentation/hook/) | Auto-inject context into Claude Code sessions |
+| [Instincts](documentation/instincts.md) | Working rules you state to Claude Code, learned with evidence and brought back in later sessions (opt-in) |
 | [Operations](documentation/operations.md) | Deployment, migrations, debugging |
 | [Roadmap](documentation/roadmap.md) | What's planned, what's partial, order of work |
 | [Benchmark](benchmarks/longmemeval/README.md) | LongMemEval-based retrieval and answer benchmark: method, results, and how they relate to published numbers |

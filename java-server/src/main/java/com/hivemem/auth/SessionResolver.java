@@ -21,7 +21,10 @@ public class SessionResolver implements HumanPrincipalResolver {
         Object token = session.getAttribute(LoginController.SESSION_TOKEN_KEY);
         if (!(token instanceof String t)) return Optional.empty();
         Optional<AuthPrincipal> principal = tokenService.validateToken(t);
-        if (principal.isEmpty()) session.invalidate();
+        if (principal.isEmpty() || principal.get().role() == AuthRole.HOOK) {
+            session.invalidate();
+            return Optional.empty();
+        }
         return principal;
     }
 }

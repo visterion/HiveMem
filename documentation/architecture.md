@@ -371,6 +371,10 @@ On write, `WriteToolService.kgAdd`/`reviseFact` embed `subject + " " + predicate
 
 `search_kg` gained an optional `query` param: when present, `ReadToolService.searchKg` embeds it via `encodeQuery` and calls `KgSearchRepository.semanticSearch`, which ranks `active_facts` by cosine distance (`embedding <=> query`) and returns a `score` field (`1 - cosine_distance`) alongside the usual triple fields; the existing `subject`/`predicate`/`object_` ILIKE filters still narrow the semantic result set. If embedding the query fails (or returns `null`), it falls back to the original ILIKE-only `search` path. Calling `search_kg` without `query` is unchanged.
 
+### Instinct vectors on a model change
+
+When the embedding model or its dimension changes, the re-encode pass of `EmbeddingMigrationService` that rebuilds the cell and fact vectors also re-encodes the vector of every row of `instincts` (the embedding of its trigger text alone; retired, superseded and switched-off rows included; no vector index), whether or not `hivemem.instincts.enabled` is set, because instinct queries skip rows whose `vector_dims` differs from the current model's. See `EmbeddingMigrationService.reencode`.
+
 ## GPU embedding backend (optional)
 
 The embedding sidecar (`embedding-service/`) supports two runtime backends behind a common

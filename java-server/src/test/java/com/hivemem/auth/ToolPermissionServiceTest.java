@@ -68,10 +68,11 @@ class ToolPermissionServiceTest {
      * change this count since ADMIN sees the union of both) is caught alongside the more targeted
      * assertions above. Count derivation: the README's MCP-tool badge was 48 before the
      * contradiction-detection task added 3 new tools (-> 51), and this task adds 2 more
-     * (consumption_queue, consumption_retry) on top of that (-> 53).
+     * (consumption_queue, consumption_retry) on top of that (-> 53), and the instincts feature adds
+     * 2 more (instincts, instinct_update) (-> 55).
      */
     @Test
-    void adminSeesExactlyFiftyThreeTools() {
-        assertThat(svc.allowedTools(AuthRole.ADMIN)).hasSize(53);
+    void adminSeesExactlyFiftyFiveTools() {
+        assertThat(svc.allowedTools(AuthRole.ADMIN)).hasSize(55);
     }
 }

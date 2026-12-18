@@ -76,6 +76,9 @@ hivemem:
     relevance-threshold: ${HIVEMEM_HOOKS_RELEVANCE_THRESHOLD:0.65}
     max-cells: 3
     dedup-window-turns: 5
+  instincts:
+    enabled: ${HIVEMEM_INSTINCTS_ENABLED:false}
+    relevance-min-similarity: ${HIVEMEM_INSTINCTS_RELEVANCE_MIN_SIMILARITY:0.45}
   attachment:
     enabled: ${HIVEMEM_ATTACHMENT_ENABLED:false}
     s3-endpoint: ${SEAWEEDFS_S3_ENDPOINT:http://localhost:8333}

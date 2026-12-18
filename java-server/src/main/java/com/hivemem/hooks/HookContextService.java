@@ -3,11 +3,15 @@ package com.hivemem.hooks;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.hivemem.embedding.EmbeddingClient;
+import com.hivemem.instinct.InstinctInjector;
+import com.hivemem.instinct.InstinctInjector.InstinctContext;
 import com.hivemem.search.CellSearchRepository;
 import com.hivemem.search.CellSearchRepository.RankedRow;
 import com.hivemem.search.SearchWeights;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
@@ -19,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 @Service
 public class HookContextService {
@@ -32,6 +37,21 @@ public class HookContextService {
     private final SessionInjectionCache cache;
     private final ContextFormatter formatter;
     private final HookProperties props;
+    /** Empty unless hivemem.instincts.enabled is set; then each answer also carries instincts. */
+    private final ObjectProvider<InstinctInjector> instinctInjector;
+
+    /** The provider of the six-argument constructor: no injector, so answers are cells only. */
+    private static final ObjectProvider<InstinctInjector> NO_INJECTOR = new ObjectProvider<>() {
+        @Override
+        public InstinctInjector getIfAvailable() {
+            return null;
+        }
+
+        @Override
+        public Stream<InstinctInjector> stream() {
+            return Stream.empty();
+        }
+    };
 
     // Bounded like SessionInjectionCache: idle sessions expire instead of leaking.
     // expireAfterAccess so a long-lived active session keeps its counter.
@@ -48,29 +68,69 @@ public class HookContextService {
             ContextFormatter formatter,
             HookProperties props
     ) {
+        this(searchRepository, embeddingClient, skipHeuristics, cache, formatter, props, NO_INJECTOR);
+    }
+
+    @Autowired
+    public HookContextService(
+            CellSearchRepository searchRepository,
+            EmbeddingClient embeddingClient,
+            SkipHeuristics skipHeuristics,
+            SessionInjectionCache cache,
+            ContextFormatter formatter,
+            HookProperties props,
+            ObjectProvider<InstinctInjector> instinctInjector
+    ) {
         this.searchRepository = searchRepository;
         this.embeddingClient = embeddingClient;
         this.skipHeuristics = skipHeuristics;
         this.cache = cache;
         this.formatter = formatter;
         this.props = props;
+        this.instinctInjector = instinctInjector;
     }
 
     public ContextResult contextFor(HookContextRequest req) {
         return contextFor(req, null, null);
     }
 
+    /**
+     * The answer to one prompt, built from two parts that fail independently: the cells, and the
+     * instincts when the feature is on. The prompt vector is computed once and shared; a skipped
+     * prompt gets none, and without a vector the instinct part delivers notices only. Without an
+     * injector the answer is the cell part alone, exactly as before instincts existed.
+     */
     public ContextResult contextFor(HookContextRequest req, Double thresholdOverride, Integer maxCellsOverride) {
         if (!props.isEnabled()) return ContextResult.empty();
         if (req == null || req.prompt() == null) return ContextResult.empty();
-        if (skipHeuristics.evaluate(req.prompt()).skip()) return ContextResult.empty();
 
-        String sessionKey = req.session_id() == null ? "_" : req.session_id();
+        boolean skipped = skipHeuristics.evaluate(req.prompt()).skip();
         String query = stripMemPrefix(req.prompt());
+        List<Float> queryVector = skipped ? null : encode(query);
+        ContextResult cells = queryVector == null
+                ? ContextResult.empty()
+                : cellContext(req, query, queryVector, thresholdOverride, maxCellsOverride);
+
+        InstinctInjector injector = instinctInjector.getIfAvailable();
+        return injector == null ? cells : withInstincts(cells, injector, req, queryVector);
+    }
+
+    private List<Float> encode(String query) {
+        try {
+            return embeddingClient.encodeQuery(query);
+        } catch (RuntimeException e) {
+            // Same line as before instincts existed, when encoding and search shared one try block.
+            log.warn("Hook search failed; returning empty context", e);
+            return null;
+        }
+    }
+
+    private ContextResult cellContext(HookContextRequest req, String query, List<Float> queryVector,
+                                      Double thresholdOverride, Integer maxCellsOverride) {
+        String sessionKey = req.session_id() == null ? "_" : req.session_id();
 
         List<RankedRow> rows;
         try {
-            List<Float> queryVector = embeddingClient.encodeQuery(query);
             SearchWeights w = props.getWeights().toSearchWeights();
             rows = searchRepository.rankedSearch(
                     queryVector, query, null, null, null, SEARCH_LIMIT,
@@ -146,6 +206,26 @@ public class HookContextService {
 
         String formatted = formatter.format(enriched, turn);
         return new ContextResult(formatted, attributions);
+    }
+
+    /**
+     * Appends the instinct part: its block after the cell block, separated by a newline, and its
+     * notices and session rules. A failure here leaves the cell part as it is.
+     */
+    private ContextResult withInstincts(ContextResult cells, InstinctInjector injector, HookContextRequest req,
+                                        List<Float> queryVector) {
+        InstinctContext instincts;
+        try {
+            instincts = injector.forPrompt(req.session_id(), queryVector, req.project_key(), req.cwd());
+        } catch (RuntimeException e) {
+            log.warn("Instinct injection failed; returning the cell context alone", e);
+            return cells;
+        }
+        String context = cells.formattedContext().isEmpty() ? instincts.block()
+                : instincts.block().isEmpty() ? cells.formattedContext()
+                : cells.formattedContext() + "\n" + instincts.block();
+        return new ContextResult(context, cells.citedSources(), instincts.systemMessage(),
+                instincts.sessionRules());
     }
 
     /** The force-include marker is a control token, not search signal — strip it before embedding. */

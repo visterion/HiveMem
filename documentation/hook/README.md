@@ -22,12 +22,31 @@ See [pipeline.md](pipeline.md) for details on the 6 filtering stages.
 
 ## Setup
 
-1. Create a dedicated reader-role token:
+There are two ways to connect Claude Code. Both call the same `POST /hooks/context` endpoint.
+
+- **Recommended: the command hook** `scripts/claude-hooks/hivemem_instincts.py`. One Python script
+  (standard library only) that Claude Code starts for each hook event. It sends the context request
+  with hard deadlines (0.3 s to connect, 2 s in total) and a breaker: after a failed connect, a
+  timeout or a 5xx answer it leaves the network alone for 5 minutes, so a server that is down costs
+  at most 0.3 s once per 5 minutes. When the server refuses the token or the address (401, 403, 429)
+  all sessions of the machine [pause together](../instincts.md#a-refused-token). It also carries
+  [instincts](../instincts.md): working rules you state are recognised, stored and brought back in
+  later sessions. The full setup, with the `settings.json` snippet, is in [Instincts →
+  Setup](../instincts.md#setup).
+- **Minimal: the `http` hook** below. Memory cells only, no instincts. Use one of the two, not
+  both: with both, every prompt reaches the server twice.
+
+1. Create a dedicated token with the `hook` role:
 
    ```bash
-   docker exec hivemem hivemem-token create claude-code-hook --role reader
+   docker exec hivemem hivemem-token create claude-code-hook --role hook
    # Copy the printed token value once — it is not shown again.
    ```
+
+   A `hook` token reaches the `/hooks` endpoints only (see [Authentication](../auth.md#roles)). A
+   `reader` token suits only this `http` hook: it works for `/hooks/context`, but the instinct
+   endpoints refuse it, so on a server with instincts enabled the command hooks greet every session
+   with `HiveMem: hook token rejected (403)`; the memory cells still arrive.
 
 2. Export it where Claude Code can read it:
 
@@ -71,7 +90,7 @@ See [pipeline.md](pipeline.md) for details on the 6 filtering stages.
 
 ## Disabling
 
-Remove the hook block from your `~/.claude/settings.json`, or set `hivemem.hooks.enabled: false` on the server.
+Remove the hook block from your `~/.claude/settings.json`, or set `hivemem.hooks.enabled: false` on the server. To keep the cell context but stop recognising rules on one machine, set `HIVEMEM_INSTINCT_CAPTURE=off` for the command hook.
 
 ## Trade-offs
 
@@ -80,6 +99,7 @@ Each hook call adds ~50-200ms before the LLM call and ~50-200 tokens to the cont
 ## Further Reading
 
 - [Pipeline stages](pipeline.md) — how the 6-stage filter works
-- [Configuration reference](configuration.md) — all `hivemem.hooks.*` properties
+- [Configuration reference](configuration.md) — all `hivemem.hooks.*` and `hivemem.instincts.*` properties
+- [Instincts](../instincts.md) — working rules learned from your prompts, the command-hook setup, the evaluation script
 - [Output format](output-format.md) — the `<hivemem_context>` block structure
 - [Roadmap](roadmap.md) — known limitations and planned improvements

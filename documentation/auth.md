@@ -61,14 +61,14 @@ mapping is created (`hivemem-token set-email`).
 
 A denied browser request logs a `WARN` naming the method, path, status and whether the Access
 header was present, before the response is sent — no behavior change, purely diagnostic. Combined
-with `AccessJwtResolver`'s own log lines, the three possible causes each have one distinguishable
-signature:
+with `AccessJwtResolver`'s own log lines, the possible causes leave these signatures:
 
 | Log lines seen | Cause |
 |---|---|
 | `Human auth denied: ... (access-jwt header absent)` only | no Access session reached the origin |
-| `Human auth denied: ...` + `Rejected Access JWT: ...` | JWT invalid (signature / `aud` / issuer / expiry) |
+| `Human auth denied: ...` + `Rejected Access JWT: ...` | JWT invalid (signature / `aud` / issuer / expiry), or it has no `email` claim at all |
 | `Human auth denied: ...` + `Access JWT verified for ... but no live api_tokens row maps it` | JWT valid, identity not mapped |
+| `Human auth denied: ... (access-jwt header present)` only | JWT valid and mapped, but to a `hook` token, which never yields a human principal (or the JWT's `email` claim is present but blank) |
 
 The identity in the third line is a **masked** email — first and last character of the local
 part and the domain intact, the middle replaced with a fixed `***` — never the full address: a
@@ -80,8 +80,8 @@ itself, query strings, or other headers.
 A realm-scoped principal denied outside `/api/tools/call` (see "Which paths use which
 authentication" below) logs its own, differently-worded `Human auth denied: ... (realm-scoped
 principal confined to /api/tools/call)` line with no access-jwt-header discriminator — that
-request authenticated successfully and was denied on authorization, not on any of the three
-causes above, so it is not a fourth row in that table.
+request authenticated successfully and was denied on authorization, not on any of the
+causes above, so it is not a row in that table.
 
 ## Which paths use which authentication
 
@@ -117,7 +117,7 @@ existing bearer-side restriction that confines realm-scoped tokens to `/mcp`.
 
 ## Roles
 
-Each token has one of four roles. The role controls which tools the client sees in `tools/list` and which it can call.
+Each token has one of five roles. The role controls which tools the client sees in `tools/list` and which it can call.
 
 | Role | Visible tools | Write behavior | Can approve? |
 |---|---|---|---|
@@ -125,8 +125,13 @@ Each token has one of four roles. The role controls which tools the client sees 
 | `writer` | 43 (no admin tools) | `status: committed` | No |
 | `reader` | 23 (read only) | Can't write | No |
 | `agent` | 43 (same as writer) | `status: pending` | No |
+| `hook` | None. Hook endpoints under `/hooks` only; no MCP tools. | Can't write | No |
+
+With `hivemem.instincts.enabled=true`, `instincts` joins the read tools (so `reader` sees 24, `writer` and `agent` 44) and `instinct_update` the admin tools (`admin` sees 52); neither is callable with a realm-scoped token.
 
 The `agent` role is the key constraint: agents can add knowledge, but every write goes into a pending queue. Only an admin can approve or reject it. This prevents any agent from writing and self-approving in the same session.
+
+A `hook` token is a bearer credential for the `/hooks` paths only. It is refused (403) on every other bearer path, cannot sign in at `/login` (treated like an invalid token), yields no principal from a session, and cannot authorize or back an OAuth client. Within `/hooks`, `/hooks/context` accepts every role that is not realm-scoped, while the instinct endpoints under `/hooks/instincts` (present only with `hivemem.instincts.enabled=true`) accept only `hook` and `admin` and answer 403 to the others. See [Instincts](instincts.md#http-contract).
 
 `created_by` is set automatically from the token name. Clients can't override it.
 
@@ -135,18 +140,33 @@ The `agent` role is the key constraint: agents can add knowledge, but every writ
 The `hivemem-token` CLI is included in the Docker image:
 
 ```bash
-docker exec hivemem hivemem-token create <name> --role admin|writer|reader|agent [--expires 90d]
+docker exec hivemem hivemem-token create <name> --role admin|writer|reader|agent|hook [--expires 90d]
 ```
 
 Available commands:
 
 ```bash
-hivemem-token create <name> --role admin|writer|reader|agent [--expires 90d] \
+hivemem-token create <name> --role admin|writer|reader|agent|hook [--expires 90d] \
                              [--read-realms a,b] [--write-realms a]
 hivemem-token list
 hivemem-token revoke <name>
 hivemem-token info <name>
 ```
+
+### Going back to a server image without the `hook` role
+
+An image from before the `hook` role does not know the value. While a `hook` row that is not revoked
+is in `api_tokens`, such an image fails with a server error on each request that carries this token and
+on the whole token list (`GET /admin/tokens`), an expired row included. Remove the rows before you
+start the older image:
+
+```sql
+DELETE FROM api_tokens WHERE role = 'hook';
+```
+
+`hivemem-token revoke` takes a row out of these two queries only; the row stays and still breaks any
+lookup that reads revoked tokens too, so delete it. A hook client needs a `reader` token on the older
+image. Going forward again, create new `hook` tokens.
 
 ### Realm-scoped tokens
 
@@ -188,7 +208,8 @@ Within `/mcp`, enforcement differs by tool surface (v1):
 - **Global, not realm-filtered**: the knowledge-graph triple surfaces — `search_kg` and
   `time_machine` — operate across all realms regardless of token scope.
 - **Blocked (403) for scoped tokens in v1**: graph-traversal reads (`traverse`, `history`,
-  `entity_overview`) and any report that mixes multiple realms. These are deferred to a
+  `entity_overview`), the instinct tools (`instincts`, `instinct_update`; instincts carry no
+  realm) and any report that mixes multiple realms. These are deferred to a
   later version rather than partially filtered, to avoid leaking cross-realm structure.
 
 Create a realm-scoped token with the CLI:
@@ -247,11 +268,15 @@ widen it:
   scope narrows it to `reader`;
 - `admin` is additionally **capped at `writer`** — a connector session can read and write
   knowledge but can never create tokens, manage agents, or reach admin-only endpoints. This
-  limits blast radius if a connector session is compromised.
+  limits blast radius if a connector session is compromised;
+- a `hook` token can never back an OAuth token: the lookup returns no principal (the client gets
+  a 401, like an unknown token).
 
-The same constraint is applied at authorize time: `/oauth/authorize` strips `write` from the
-granted scope when the logged-in user's token is `reader` (the token response's `scope` field
-reflects what was actually granted).
+The same constraint is applied at authorize time: `/oauth/authorize` keeps the requested scope
+only for `admin`, `writer` and `agent` tokens and strips `write` for a `reader` (the token
+response's `scope` field reflects what was actually granted). A `hook` token cannot authorize
+an OAuth client at all: the consent page and the code-issuing step treat it as "no principal
+resolved".
 
 OAuth bearer lookups are served from a 60s Caffeine cache keyed by token hash (like api_tokens),
 so revoking an OAuth token takes effect within at most 60 seconds.

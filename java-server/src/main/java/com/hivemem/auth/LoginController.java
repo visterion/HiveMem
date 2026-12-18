@@ -95,7 +95,9 @@ public class LoginController {
         }
         String safe = safeLocalPath(next);
         Optional<AuthPrincipal> principal = tokenService.validateToken(token);
-        if (principal.isEmpty()) {
+        // A hook token is for /hooks only: it never opens a web session. Treated exactly like
+        // an invalid token (same response, same rate-limit accounting).
+        if (principal.isEmpty() || principal.get().role() == AuthRole.HOOK) {
             rateLimiter.recordFailure(ip);
             if (safe != null) {
                 return "redirect:/login?error&next="

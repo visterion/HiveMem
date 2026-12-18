@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'writer' | 'reader' | 'agent'
+export type Role = 'admin' | 'writer' | 'reader' | 'agent' | 'hook'
 export type Relation = 'related_to' | 'builds_on' | 'contradicts' | 'refines'
 export type CellStatus = 'committed' | 'pending' | 'rejected'
 

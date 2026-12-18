@@ -68,6 +68,8 @@ class ParitySmokeTest {
         // both, those beans never register and everyAllowListedNameHasARegisteredToolHandler would
         // wrongly report them as phantom entries.
         registry.add("hivemem.contradiction.enabled", () -> "true");
+        // The two instinct ToolHandler beans are @ConditionalOnProperty on this flag.
+        registry.add("hivemem.instincts.enabled", () -> "true");
         registry.add("hivemem.queen.enabled", () -> "true");
         registry.add("hivemem.queen.contradiction-webhook-token", () -> "test-contradiction-webhook-token");
     }
@@ -80,14 +82,14 @@ class ParitySmokeTest {
     @Test
     void adminPermissionSetContainsFullExpectedToolCount() {
         assertThat(toolPermissionService.allowedTools(AuthRole.ADMIN))
-                .hasSize(53)
+                .hasSize(55)
                 .contains("search", "add_cell", "approve_pending",
                         "health", "reclassify", "reject_cell", "queen_runs", "queen_run_detail",
                         "upload_attachment", "list_attachments", "get_attachment_info",
                         "facet_count", "saved_searches",
                         "manage_tags", "kg_alias", "entity_overview",
                         "contradictions", "resolve_contradiction", "predicate_cardinality",
-                        "consumption_queue", "consumption_retry")
+                        "consumption_queue", "consumption_retry", "instincts", "instinct_update")
                 .doesNotContain("hivemem_check_duplicate", "hivemem_check_contradiction",
                         "add_peer", "remove_peer", "list_peers");
     }
@@ -95,12 +97,12 @@ class ParitySmokeTest {
     @Test
     void writerPermissionSetContainsReadAndWriteToolsButNoAdminTools() {
         assertThat(toolPermissionService.allowedTools(AuthRole.WRITER))
-                .hasSize(44)
+                .hasSize(45)
                 .contains("search", "add_cell", "revise_cell", "reclassify",
                         "upload_attachment", "list_attachments", "get_attachment_info",
                         "facet_count", "saved_searches",
-                        "manage_tags", "kg_alias", "contradictions")
-                .doesNotContain("health", "approve_pending", "hivemem_check_duplicate",
+                        "manage_tags", "kg_alias", "contradictions", "instincts")
+                .doesNotContain("health", "approve_pending", "instinct_update", "hivemem_check_duplicate",
                         "hivemem_check_contradiction", "resolve_contradiction", "predicate_cardinality");
     }
 

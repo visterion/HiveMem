@@ -305,7 +305,9 @@ public class AuthorizationController {
      */
     static String constrainScopeToRole(String scope, AuthRole role) {
         String requested = scope == null || scope.isBlank() ? "read" : scope.trim();
-        if (role != AuthRole.READER) return requested;
+        if (role == AuthRole.ADMIN || role == AuthRole.WRITER || role == AuthRole.AGENT) {
+            return requested;
+        }
         String granted = Arrays.stream(requested.split("\\s+"))
                 .filter(s -> !"write".equals(s))
                 .collect(Collectors.joining(" "));
@@ -385,6 +387,12 @@ public class AuthorizationController {
     static final String TEST_USER_TOKEN_ATTR = "oauth.user_token_id";
 
     private AuthPrincipal resolvePrincipal(HttpServletRequest request) {
+        AuthPrincipal p = resolveRawPrincipal(request);
+        // A hook token can neither consent nor obtain a code: same as "no principal resolved".
+        return p != null && p.role() == AuthRole.HOOK ? null : p;
+    }
+
+    private AuthPrincipal resolveRawPrincipal(HttpServletRequest request) {
         Object testInjected = request.getAttribute(TEST_USER_TOKEN_ATTR);
         if (testInjected instanceof UUID id) {
             return tokenService.findById(id).orElse(null);

@@ -2,6 +2,7 @@ package com.hivemem.web;
 
 import com.hivemem.auth.AccessJwtResolver;
 import com.hivemem.auth.AccessProperties;
+import com.hivemem.auth.AuthRole;
 import com.hivemem.auth.AuthFilter;
 import com.hivemem.auth.AuthPrincipal;
 import com.hivemem.auth.HumanPrincipalResolver;
@@ -139,6 +140,10 @@ public class HumanAuthFilter extends OncePerRequestFilter {
         }
 
         Optional<AuthPrincipal> principal = humanPrincipalResolver.resolve(request);
+        // A hook token is for /hooks only (bearer path); it yields no human principal here.
+        if (principal.isPresent() && principal.get().role() == AuthRole.HOOK) {
+            principal = Optional.empty();
+        }
         if (principal.isPresent()) {
             // Mirror of AuthFilter:162-165, which only guards the bearer path: a
             // realm-scoped principal may only use /api/tools/call, where ToolCallDispatcher

@@ -43,6 +43,8 @@ class LoginControllerTest {
             return new FixedTokenService(token ->
                     "valid-token".equals(token)
                             ? Optional.of(new AuthPrincipal("alice", AuthRole.READER))
+                            : "hook-token".equals(token)
+                            ? Optional.of(new AuthPrincipal("hook", AuthRole.HOOK))
                             : Optional.empty());
         }
 
@@ -65,6 +67,16 @@ class LoginControllerTest {
         mockMvc.perform(get("/login"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+    }
+
+    @Test
+    void hookTokenIsRefusedLikeAnInvalidToken() throws Exception {
+        mockMvc.perform(post("/login")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("v", "hook-token"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login?error"))
+                .andExpect(request().sessionAttributeDoesNotExist("hivemem.token"));
     }
 
     @Test
