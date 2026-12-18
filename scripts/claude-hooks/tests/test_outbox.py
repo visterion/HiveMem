@@ -172,6 +172,55 @@ class OutboxTest(CaptureCase):
         self.flush()
         self.assertEqual(self.health.reasons().get("dropped_expired"), 1)
 
+    def age_lines(self, *ages, extra=""):
+        """An outbox file whose entry n was queued ages[n] days ago."""
+        self.outbox.put(doubt_entry(0))
+        with open(self.outbox.path, "w") as f:
+            for n, days in enumerate(ages):
+                f.write(json.dumps(dict(doubt_entry(n), id="id-%d" % n, queued_at=time.time() - days * 86400)) + "\n")
+            f.write(extra)
+
+    def on_disk(self):
+        with open(self.outbox.path) as f:
+            return f.read()
+
+    def test_any_hook_removes_expired_entries_from_the_disk(self):
+        inputs = {"session-start": {}, "context": {"prompt": "hello"}, "capture": {"prompt": "ok"}, "interrupt": {},
+                  "session-end": {}, "stop": {"last_assistant_message": "done"}}
+        self.instance.routes["/hooks/instincts/observe"] = (503, {})  # so that nothing is sent
+        for n, (command, fields) in enumerate(inputs.items()):
+            with self.subTest(command=command):
+                self.age_lines(15, 13, 20, extra='{"id": "broken", "quote": "cut off')
+                self.run_hook(command, dict({"session_id": SID, "cwd": self._tmp.name}, **fields))
+                self.assertNotIn("quote 0", self.on_disk())
+                self.assertNotIn("quote 2", self.on_disk())
+                self.assertNotIn("cut off", self.on_disk())
+                self.assertIn("quote 1", self.on_disk())
+                self.assertEqual(self.health.reasons().get("dropped_expired"), 2 * (n + 1))
+
+    def test_expired_entries_go_while_the_server_is_away_and_when_nothing_else_is_left(self):
+        self.age_lines(15)
+        env = self.env(HIVEMEM_URL="http://127.0.0.1:9")
+        self.run_hook("stop", {"session_id": SID, "last_assistant_message": "done"}, env)
+        self.assertEqual(self.on_disk(), "")
+
+    def test_an_outbox_without_expired_entries_is_not_rewritten(self):
+        self.age_lines(1, 2)
+        before = os.stat(self.outbox.path).st_ino
+        self.run_hook("context", {"session_id": SID, "cwd": self._tmp.name, "prompt": "hello"})
+        self.assertEqual(os.stat(self.outbox.path).st_ino, before)
+
+    def test_a_held_lock_does_not_hold_up_a_hook(self):
+        import fcntl
+
+        self.age_lines(15)
+        fd = os.open(os.path.join(self.outbox_dir, "outbox.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        started = time.monotonic()
+        self.assertEqual(self.run_hook("context", {"session_id": SID, "cwd": self._tmp.name, "prompt": "hello"}), (0, ""))
+        self.assertLess(time.monotonic() - started, 1.0)
+
     def test_an_observation_that_cannot_be_queued_is_counted(self):
         import fcntl
 

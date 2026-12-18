@@ -369,16 +369,20 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   (`projects.json`) and the breakers (the one for a refused token holds a hash of it, not the token).
 - `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/` (`HIVEMEM_INSTINCT_OUTBOX_DIR` overrides
   it): `outbox.jsonl` with the observations that could not be sent yet, each with the rule, your
-  quote, the session id, the time, the machine name and the project key and label, for at most 14
-  days; and `imported.json` with the path, size and time of each imported memory file.
+  quote, the session id, the time, the machine name and the project key and label. An entry expires
+  after 14 days and is removed from the file by the next hook that runs after that (with
+  `HIVEMEM_URL` and the token set), whichever it is and whether or not the server answers; without
+  any hook run the file stays as it is. Also there: `imported.json` with the path, size and time of
+  each imported memory file.
 
 **Secrets.** The client scrubs credential-shaped values (keys, tokens and passwords in assignments
-such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private key
-blocks, URLs with credentials) and its own tokens before anything is sent to the model or stored. In
-an assignment the value must have 12 or more characters, one of them a digit, so a plain word after
-`password:` stays: do not rely on the scrubbing for a short password. The server refuses an observation (`secret_detected`) whose texts match the same
-patterns, contain the caller's own bearer token, or contain any API or OAuth token issued by the
-instance, revoked or expired ones included.
+such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private
+key blocks, URLs with credentials) and its own tokens before anything is sent to the model or
+stored. In an assignment the value must have 12 or more characters, one of them a digit, so a plain
+word after `password:` stays: do not rely on the scrubbing for a short password. The server refuses
+an observation (`secret_detected`) whose texts match the same patterns, contain the caller's own
+bearer token, or contain any API or OAuth token issued by the instance, revoked or expired ones
+included.
 
 **Whose words.** The rule's wording comes from your typed text only. Pasted blocks are never taken
 as your words: a quote that occurs only inside a pasted block fails the check. "Yes, always do it
@@ -544,10 +548,11 @@ prompts were eligible.
   as a failure;
 - `rejected`: the server refused the token or the address, see [below](#a-refused-token).
 
-**The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403,
-408, 429, or a failed judge call) waits in `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`:
-at most 50 entries (the oldest is dropped) and 14 days. Other 4xx answers and refusals drop it.
-Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
+**The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403, 408,
+429, or a failed judge call) waits in
+`${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`: at most 50 entries (the oldest
+is dropped) and 14 days (removed by the next hook after that). Other 4xx answers and refusals drop
+it. Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
 entries per run) and by `flush`.
 
 ### A refused token

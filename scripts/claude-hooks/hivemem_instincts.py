@@ -1364,7 +1364,7 @@ class Outbox:
     def _load(self):
         """(entries still valid, number of expired ones)."""
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with open(self.path, encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()
         except OSError:
             return [], 0
@@ -1386,9 +1386,20 @@ class Outbox:
     def entries(self):
         return self._load()[0]
 
-    def _rewrite(self, change):
+    def expire(self):
+        """Takes entries past OUTBOX_MAX_AGE, and lines that are no entry, off the disk. Runs after
+        every hook, so it does not wait for a lock: the next hook tries again."""
+        try:
+            with open(self.path, encoding="utf-8", errors="replace") as f:
+                lines = sum(1 for line in f if line.strip())
+            if lines != len(self.entries()):
+                self._rewrite(lambda entries: entries, wait=0)
+        except (OSError, ValueError):
+            pass
+
+    def _rewrite(self, change, wait=None):
         _private_dir(self.dir)
-        with _locked(os.path.join(self.dir, "outbox.lock"), OUTBOX_LOCK_WAIT):
+        with _locked(os.path.join(self.dir, "outbox.lock"), OUTBOX_LOCK_WAIT if wait is None else wait):
             entries, expired = self._load()
             entries = change(entries)
             evicted = max(0, len(entries) - OUTBOX_MAX_ENTRIES)
@@ -1515,8 +1526,12 @@ def deliver(ctx, entry, tally=None):
     return DROPPED
 
 
+def _outbox(ctx):
+    return Outbox(outbox_dir(ctx.env), drop=Health(ctx.dir).bump)
+
+
 def drain_outbox(ctx):
-    Outbox(outbox_dir(ctx.env), drop=Health(ctx.dir).bump).drain(lambda entry: deliver(ctx, entry))
+    _outbox(ctx).drain(lambda entry: deliver(ctx, entry))
 
 
 # --------------------------------------------------------------------------------------------
@@ -2181,6 +2196,13 @@ COMMANDS = {
 COMMANDS_WITHOUT_INPUT = {"status": cmd_status, "flush": cmd_flush}
 
 
+def _run(handler, ctx):
+    try:
+        handler(ctx)
+    finally:
+        _outbox(ctx).expire()
+
+
 def main(argv, stdin, stdout, env, stderr=None):
     """Runs one subcommand; argv is the argument list without the program name. Returns 0, except
     for import-memories, which is run by hand and returns its own exit code."""
@@ -2197,7 +2219,7 @@ def main(argv, stdin, stdout, env, stderr=None):
         if handler is None or not env.get("HIVEMEM_URL") or not env.get("HIVEMEM_HOOK_TOKEN"):
             return 0
         if name in COMMANDS_WITHOUT_INPUT:
-            handler(Context(env, {}, stdout))
+            _run(handler, Context(env, {}, stdout))
             return 0
         hook_input = json.loads(stdin.read())
         if not isinstance(hook_input, dict) or hook_input.get("agent_id"):
@@ -2205,7 +2227,7 @@ def main(argv, stdin, stdout, env, stderr=None):
         session_id = hook_input.get("session_id")
         if not isinstance(session_id, str) or not session_id:
             return 0
-        handler(Context(env, hook_input, stdout))
+        _run(handler, Context(env, hook_input, stdout))
     except BaseException:
         pass
     return 0
