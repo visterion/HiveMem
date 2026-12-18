@@ -549,18 +549,25 @@ The **`instance`** command checks the injection of a running server. The admin t
 the environment variable `HIVEMEM_ADMIN_TOKEN` (set it for this one command, as above), never from
 the command line, where other local users could read it in the process list; without it the
 command stops before any request. The server is `--url`, or `HIVEMEM_URL` when `--url` is absent.
-It it posts ten test rules under the project key
-`eval0000000000000` (17 characters, so it never equals a real project key) and the label
-`instinct-eval`, sends ten fitting and ten unrelated prompts to `/hooks/context`, each in a fresh
+It posts ten test rules about imaginary things (so that no
+rule you state can be taken for one of them) under the project key `eval0000000000000` (17
+characters, so it never equals a real project key) and the label `instinct-eval`, sends ten fitting and ten unrelated prompts to `/hooks/context`, each in a fresh
 session, and counts in how many answers the expected rule appears in the `<hivemem_instincts>`
 block. It passes with at least 7 of 10 fitting and at most 1 of 10 unrelated. It needs an **admin
 token** because it retires its test rules afterwards through `instinct_update`, whatever happened;
 with any other token it refuses to start. It never prints the token. Keep in mind:
 
-- The retired test rules stay in the table as retired rows; a later run finds them by their text
-  and brings them back with the marker, so they do not count as new again.
-- The first run creates ten rules and so uses the whole day's cap of new rules by default; it stops
-  if the cap is already partly used.
+- **Use a test instance, or a day on which you state no rules.** A first run creates ten rules, and a
+  server accepts ten new rules per day by default. For the rest of that day every new rule you state
+  is refused and lost: the client does not queue a refused rule. The command prints this as a
+  warning before its first request. When part of the day's cap is already used, the run stops at the
+  first refused rule and retires what it has created.
+- **What stays behind:** the ten rules as retired rows, with one evidence row per rule and run.
+  Retired rules are not injected, but `nearby` can still return them to the judge. A later run finds
+  them by their text and brings them back with the marker, so it creates nothing new and uses none
+  of the cap. A global rule of yours that one of the twenty prompts matched counts as injected.
+- **If a run breaks off** (the process is killed, the server goes away during the clean-up), run the
+  command again: it finds the same rules and retires them.
 - Its `/hooks/context` calls may receive notices waiting for any session; it prints them so that
   none is lost.
 - The score of a fitting rule is not part of the answer: read the `INSTINCT_MATCH` log lines of the

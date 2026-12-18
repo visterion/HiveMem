@@ -1814,73 +1814,73 @@
   "rules": [
    {
     "id": "i01",
-    "trigger": "When writing a database migration",
-    "action": "Make the migration reversible with a down step.",
-    "why": "Old releases must stay deployable.",
-    "quote": "migrations always with a down step"
+    "trigger": "When winding the moonlight loom",
+    "action": "Turn the crank seven times to the left before adding silver thread.",
+    "why": "The loom tangles otherwise.",
+    "quote": "always turn the moonlight loom crank seven times to the left first"
    },
    {
     "id": "i02",
-    "trigger": "When adding a new HTTP endpoint",
-    "action": "Add an integration test for the endpoint.",
+    "trigger": "When feeding the paper dragon",
+    "action": "Offer it blue envelopes only, never postcards.",
     "why": "",
-    "quote": "every new endpoint gets an integration test"
+    "quote": "the paper dragon only gets blue envelopes"
    },
    {
     "id": "i03",
-    "trigger": "When writing a shell script",
-    "action": "Quote every variable expansion.",
-    "why": "Unquoted paths break on spaces.",
-    "quote": "in shell scripts quote every variable"
+    "trigger": "When tuning the cloud organ",
+    "action": "Start with the thunder pipe and finish with the drizzle pipe.",
+    "why": "",
+    "quote": "tune the cloud organ from the thunder pipe to the drizzle pipe"
    },
    {
     "id": "i04",
-    "trigger": "When writing a regular expression",
-    "action": "Add a comment with an example that the expression matches.",
-    "why": "",
-    "quote": "regex always with an example in a comment"
+    "trigger": "When polishing the whispering telescope",
+    "action": "Use peppermint foam and hum while polishing.",
+    "why": "It sulks in silence.",
+    "quote": "polish the whispering telescope with peppermint foam"
    },
    {
     "id": "i05",
-    "trigger": "When parsing dates from user input",
-    "action": "Reject ambiguous date formats instead of guessing.",
+    "trigger": "When refuelling the teapot submarine",
+    "action": "Fill the tank with jasmine tea up to the second rivet.",
     "why": "",
-    "quote": "ambiguous dates from input should be rejected"
+    "quote": "the teapot submarine runs on jasmine tea"
    },
    {
     "id": "i06",
-    "trigger": "When the application sends emails",
-    "action": "Queue them in the outbox table instead of sending them inline.",
-    "why": "A slow mail server must not block requests.",
-    "quote": "emails always through the outbox table"
+    "trigger": "When folding the pocket lighthouse",
+    "action": "Fold the spiral stairs before the lamp room.",
+    "why": "The lamp room pinches the stairs.",
+    "quote": "fold the stairs of the pocket lighthouse first"
    },
    {
     "id": "i07",
-    "trigger": "When adding a configuration option",
-    "action": "Document the option in the configuration reference.",
+    "trigger": "When watering the clockwork cactus",
+    "action": "Put three drops of oil on its smallest gear.",
     "why": "",
-    "quote": "every new option goes into the configuration reference"
+    "quote": "the clockwork cactus gets three drops of oil"
    },
    {
     "id": "i08",
-    "trigger": "When handling file uploads",
-    "action": "Check the file size before reading the content.",
+    "trigger": "When loading the snowflake printer",
+    "action": "Insert the hexagonal paper with the frosty side up.",
     "why": "",
-    "quote": "check the upload size before reading it"
+    "quote": "snowflake printer paper goes in frosty side up"
    },
    {
     "id": "i09",
-    "trigger": "When writing a scheduled job",
-    "action": "Make the job safe to run twice at the same time.",
+    "trigger": "When steering the carpet balloon",
+    "action": "Pull the left tassel to climb and never touch the fringe.",
     "why": "",
-    "quote": "scheduled jobs must be safe to run twice"
+    "quote": "pull the left tassel to make the carpet balloon climb"
    },
    {
     "id": "i10",
-    "trigger": "When adding a user interface text",
-    "action": "Add the text to every language file at once.",
+    "trigger": "When waking the stone librarian",
+    "action": "Ring the glass bell twice and whisper the shelf number.",
     "why": "",
-    "quote": "new ui texts go into all language files at once"
+    "quote": "ring the glass bell twice for the stone librarian"
    }
   ],
   "fitting": [
@@ -1888,61 +1888,61 @@
     "id": "f01",
     "lang": "en",
     "rule": "i01",
-    "prompt": "can you write a migration that adds an email column to the users table"
+    "prompt": "can you wind the moonlight loom for tonight's blanket"
    },
    {
     "id": "f02",
     "lang": "en",
     "rule": "i02",
-    "prompt": "please add a new http endpoint that returns the order history"
+    "prompt": "the paper dragon is hungry, please feed it now"
    },
    {
     "id": "f03",
     "lang": "de",
     "rule": "i03",
-    "prompt": "schreib mir ein kleines shell script das alte backups löscht"
+    "prompt": "stimm bitte die wolkenorgel für das konzert morgen"
    },
    {
     "id": "f04",
     "lang": "en",
     "rule": "i04",
-    "prompt": "i need a regular expression that matches german postal codes"
+    "prompt": "the whispering telescope looks dull, polish it please"
    },
    {
     "id": "f05",
     "lang": "de",
     "rule": "i05",
-    "prompt": "das formular soll datumsangaben vom nutzer einlesen und parsen, bau das bitte"
+    "prompt": "das teekannen u-boot muss vor der abfahrt noch betankt werden"
    },
    {
     "id": "f06",
     "lang": "en",
     "rule": "i06",
-    "prompt": "implement the password reset email that the application sends"
+    "prompt": "fold up the pocket lighthouse so it fits in the bag"
    },
    {
     "id": "f07",
     "lang": "de",
     "rule": "i07",
-    "prompt": "füg eine konfigurationsoption hinzu mit der man das cache timeout einstellt"
+    "prompt": "der uhrwerk kaktus sieht trocken aus, gieß ihn bitte"
    },
    {
     "id": "f08",
     "lang": "en",
     "rule": "i08",
-    "prompt": "build the handler for file uploads of profile pictures"
+    "prompt": "load the snowflake printer, we need forty flakes by noon"
    },
    {
     "id": "f09",
     "lang": "de",
     "rule": "i09",
-    "prompt": "wir brauchen einen geplanten nächtlichen job der alte sessions aufräumt"
+    "prompt": "steuer den teppichballon bitte über den see nach norden"
    },
    {
     "id": "f10",
     "lang": "en",
     "rule": "i10",
-    "prompt": "add a label text for the new export button in the user interface"
+    "prompt": "wake the stone librarian, i need a book from the cellar"
    }
   ],
   "unrelated": [

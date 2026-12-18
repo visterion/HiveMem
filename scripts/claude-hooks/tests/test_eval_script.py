@@ -525,6 +525,53 @@ class InstanceEvalTest(HookTestCase):
         self.assertNotIn("/hooks/context", self.paths())
         self.assertEqual(["id-1"], [c["params"]["arguments"]["id"] for c in self.mcp_calls("instinct_update")])
 
+    def test_warns_about_the_daily_cap_before_the_first_request(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        at_first_request = []
+        real_post = ev.http_post
+
+        def post(*args):
+            at_first_request.append(stderr.getvalue())
+            return real_post(*args)
+
+        with mock.patch.object(ev, "http_post", post):
+            ev.main(["instance", "--url", self.instance.url], stdout, stderr, {"HIVEMEM_ADMIN_TOKEN": "admin-token"},
+                    sets=instance_sets())
+        warning = at_first_request[0]
+        self.assertIn("warning", warning)
+        self.assertIn("cap", warning)
+        self.assertIn("refused and lost", warning)
+        self.assertIn("test instance", warning)
+
+    def run_broken_off(self, path, nth, error):
+        """Runs `instance` with `error` raised instead of the nth request to path."""
+        real_post = ev.http_post
+        answered = []
+        seen = {"n": 0}
+
+        def post(base, token, at, body):
+            if at == path:
+                seen["n"] += 1
+                if seen["n"] == nth:
+                    raise error
+            if at == "/hooks/instincts/observe":
+                answered.append("id-%d" % (len(answered) + 1))
+                return 200, {"accepted": True, "instinct_id": answered[-1], "created": True}
+            return real_post(base, token, at, body)
+
+        with mock.patch.object(ev, "http_post", post), self.assertRaises(type(error)):
+            self.run_instance()
+        return answered, [c["params"]["arguments"]["id"] for c in self.mcp_calls("instinct_update")]
+
+    def test_an_interrupt_or_an_error_still_retires_every_rule_created_so_far(self):
+        for error in (KeyboardInterrupt(), RuntimeError("boom")):
+            for path, nth, created in (("/hooks/instincts/observe", 4, 3), ("/hooks/context", 2, 10)):
+                with self.subTest(error=type(error).__name__, during=path):
+                    self.instance.requests.clear()
+                    answered, retired = self.run_broken_off(path, nth, error)
+                    self.assertEqual(created, len(answered))
+                    self.assertEqual(answered, retired)
+
     def test_a_failed_retire_is_reported(self):
         failing = {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "instinct_update"}], "isError": True,
                                                          "content": [{"type": "text", "text": "boom"}]}}

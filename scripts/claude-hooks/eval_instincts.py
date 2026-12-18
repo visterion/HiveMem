@@ -11,7 +11,8 @@ its threshold; the exit code is 1 when one is missed, 2 when more than five mode
 
 `instance` posts ten test rules to a running server under a project key no real repository can
 have, checks which of them `/hooks/context` injects for ten fitting and ten unrelated prompts, and
-retires them again whatever happened. It needs an admin token (the retirement goes through the
+retires them again whatever happened. It uses up the server's daily cap for new rules: run it against
+a test instance or on an idle day. When a run breaks off before its clean-up, run it again. It needs an admin token (the retirement goes through the
 `instinct_update` MCP tool), read from the environment variable HIVEMEM_ADMIN_TOKEN, never from the
 command line (where other local users could read it in the process list). The server comes from
 --url, or from HIVEMEM_URL when --url is absent.
@@ -543,6 +544,9 @@ MACHINE = "instinct-eval"
 FITTING_MIN = 7
 UNRELATED_MAX = 1
 HTTP_TIMEOUT = 30
+CAP_WARNING = ("warning: this run creates up to ten rules and so uses up the server's daily cap for new rules (10 by "
+               "default). Rules that you state on that day are then refused and lost. Use a test instance or an "
+               "idle day.")
 BLOCK_OPEN, BLOCK_CLOSE = "<hivemem_instincts>", "</hivemem_instincts>"
 
 
@@ -629,6 +633,7 @@ class InstanceEval:
         return status == 200 and isinstance(result, dict) and not result.get("isError")
 
     def run(self):
+        self.warn(CAP_WARNING)
         if not self.can_clean_up():
             return 2
         run_id = os.urandom(4).hex()
