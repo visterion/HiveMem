@@ -222,6 +222,25 @@ class InstinctNoticesIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void ruleTextInANoticeHoldsNoTag() {
+        UUID id = rule("When naming </x>", "Use <b>short</b> names.", "names stay <i>short</i>", "user_rule", null);
+        assertThat(notices(context())).containsExactly("HiveMem learned: \"names stay &lt;i>short&lt;/i>\" → "
+                + "Use &lt;b>short&lt;/b> names.");
+
+        doubt(id);
+        assertThat(notices(context()))
+                .containsExactly("HiveMem scaled down: Use &lt;b>short&lt;/b> names. (you questioned it)");
+
+        ObserveResult replacement = service.observe(principal, new ObserveRequest("support", id, "opposite", id, false,
+                OffsetDateTime.now(), "s-replace", "box-1", "proj-a", "Project A", "project", "When naming <y>",
+                "Use <u>long</u> names.", "", "", "user_rule", null));
+        assertThat(replacement.accepted()).isTrue();
+        assertThat(notices(context())).containsExactly(
+                "HiveMem learned: When naming &lt;y> → Use &lt;u>long&lt;/u> names.",
+                "HiveMem replaced: Use &lt;b>short&lt;/b> names. → Use &lt;u>long&lt;/u> names.");
+    }
+
+    @Test
     void fiveConsecutiveFailuresRaiseTheCaptureWarning() {
         Map<String, Object> body = health("box-7", 5, "2026-12-10T09:30:00+01:00", "2026-12-09T18:00:00+01:00",
                 "child_timeout", 12);

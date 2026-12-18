@@ -41,9 +41,9 @@ public class InstinctFormatter {
         }
         StringBuilder sb = new StringBuilder(RELEVANCE_OPEN);
         for (Instinct i : instincts) {
-            sb.append("- ").append(withWhen(oneLine(i.triggerText()))).append(": ")
-                    .append(oneLine(i.actionText())).append('\n');
-            String why = oneLine(i.why());
+            sb.append("- ").append(withWhen(ruleText(i.triggerText()))).append(": ")
+                    .append(ruleText(i.actionText())).append('\n');
+            String why = ruleText(i.why());
             if (!why.isEmpty()) {
                 sb.append("  Why: ").append(why).append('\n');
             }
@@ -57,8 +57,8 @@ public class InstinctFormatter {
      * left out when not even one character of it fits.
      */
     public String digestLine(Instinct instinct) {
-        String head = "- " + oneLine(instinct.actionText());
-        String trigger = lowerFirst(oneLine(instinct.triggerText()));
+        String head = "- " + ruleText(instinct.actionText());
+        String trigger = lowerFirst(ruleText(instinct.triggerText()));
         if (trigger.isEmpty()) {
             return head;
         }
@@ -100,6 +100,14 @@ public class InstinctFormatter {
         }
         String block = DIGEST_OPEN + String.join("\n", lines) + "\n" + DIGEST_CLOSE;
         return new Digest(block, List.copyOf(listed));
+    }
+
+    /**
+     * A stored text as it may stand in a block or a notice: on one line, with every {@code <} written
+     * as {@code &lt;}. Without a {@code <} no text can close the block around it or open another tag.
+     */
+    static String ruleText(String text) {
+        return oneLine(text).replace("<", "&lt;");
     }
 
     /** Collapses every run of whitespace, line breaks included, into one space. */

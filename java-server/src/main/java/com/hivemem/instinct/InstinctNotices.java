@@ -52,7 +52,7 @@ public class InstinctNotices {
         if (machine == null || machine.isBlank() || health == null) {
             return Optional.empty();
         }
-        String name = InstinctFormatter.oneLine(machine);
+        String name = InstinctFormatter.ruleText(machine);
         if (health.consecutiveFailures() >= FAILURES_BEFORE_WARNING) {
             String error = health.lastError() == null ? "unknown" : health.lastError();
             return Optional.of(captureLine(name, health.failingSince(), error));
@@ -75,20 +75,20 @@ public class InstinctNotices {
     }
 
     private String word(Notice n) {
-        String action = InstinctFormatter.oneLine(n.action());
+        String action = InstinctFormatter.ruleText(n.action());
         boolean de = german();
         return switch (n.kind()) {
             case LEARNED -> {
-                String quote = InstinctFormatter.oneLine(n.quote());
+                String quote = InstinctFormatter.ruleText(n.quote());
                 // A statement stored without a quote is named by its trigger, not shown as a quote.
-                String said = quote.isEmpty() ? InstinctFormatter.oneLine(n.trigger()) : "\"" + quote + "\"";
+                String said = quote.isEmpty() ? InstinctFormatter.ruleText(n.trigger()) : "\"" + quote + "\"";
                 yield (de ? "HiveMem hat gelernt: " : "HiveMem learned: ") + said + " → " + action;
             }
             case SCALED_DOWN -> (de
                     ? "HiveMem hat herabgestuft: " + action + " (du hast sie angezweifelt)"
                     : "HiveMem scaled down: " + action + " (you questioned it)") + importSuffix(n, de);
             case REPLACED -> (de ? "HiveMem hat ersetzt: " : "HiveMem replaced: ") + action + " → "
-                    + InstinctFormatter.oneLine(n.replacementAction()) + importSuffix(n, de);
+                    + InstinctFormatter.ruleText(n.replacementAction()) + importSuffix(n, de);
         };
     }
 
@@ -97,7 +97,7 @@ public class InstinctNotices {
         if (!"import".equals(n.source()) || n.sourceRef() == null || n.sourceRef().isBlank()) {
             return "";
         }
-        String file = InstinctFormatter.oneLine(n.sourceRef());
+        String file = InstinctFormatter.ruleText(n.sourceRef());
         return de ? " — steht weiter in der Auto-Memory-Datei " + file : " — still in auto-memory file " + file;
     }
 

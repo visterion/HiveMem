@@ -179,6 +179,9 @@ Standing rules from the user for this project:
 | Characters of all digest lines together | 1,200 | fixed |
 | Similarity threshold | 0.45 | `relevance-min-similarity` |
 
+- **Rule text cannot break out of its block.** Every `<` in a trigger, an action or a reason is
+  written as `&lt;`, in the notices too, so that a stored text neither closes the block nor opens
+  another tag. The stored text is unchanged.
 - **Scope.** A request sees global rules and the rules of its own project, never another
   project's. The project is identified by the key the client sends; without one, by the last
   component of the working directory compared with the stored project label.
