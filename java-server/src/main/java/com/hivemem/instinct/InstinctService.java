@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
@@ -59,6 +60,30 @@ public class InstinctService {
         this.repository = repository;
         this.embeddingClient = embeddingClient;
         this.properties = properties;
+    }
+
+    /**
+     * Like {@link #observe(AuthPrincipal, ObserveRequest)}, but a request whose text fields contain
+     * the caller's own bearer token is refused first: a client must never store its credential.
+     */
+    public ObserveResult observe(AuthPrincipal principal, ObserveRequest req, String bearerToken) {
+        if (req != null && bearerToken != null && !bearerToken.isEmpty()
+                && (contains(req.trigger(), bearerToken) || contains(req.action(), bearerToken)
+                || contains(req.why(), bearerToken) || contains(req.quote(), bearerToken))) {
+            log.info("instinct observe refused: secret_detected (own token)");
+            return ObserveResult.refused("secret_detected");
+        }
+        return observe(principal, req);
+    }
+
+    /** The stored instincts nearest to a trigger text, whatever their scope or state. */
+    public List<NearbyItem> nearby(String text) {
+        List<Float> vector = embeddingClient.encodeDocument(text);
+        return repository.nearest(vector, embeddingClient.dimension(), properties.getNearbyLimit());
+    }
+
+    private static boolean contains(String text, String token) {
+        return text != null && text.contains(token);
     }
 
     public ObserveResult observe(AuthPrincipal principal, ObserveRequest req) {

@@ -1,6 +1,8 @@
 package com.hivemem.instinct;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -10,7 +12,7 @@ public record ObserveRequest(
         @JsonProperty("instinct_id") UUID instinctId,
         @JsonProperty("relation") String relation,
         @JsonProperty("doubted_id") UUID doubtedId,
-        @JsonProperty("marker") boolean marker,
+        @JsonProperty("marker") @JsonSetter(nulls = Nulls.AS_EMPTY) boolean marker,
         @JsonProperty("observed_at") OffsetDateTime observedAt,
         @JsonProperty("session_id") String sessionId,
         @JsonProperty("machine") String machine,

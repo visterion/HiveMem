@@ -221,6 +221,31 @@ public class InstinctRepository {
                 """, now, now, days).getValues("id", UUID.class);
     }
 
+    /**
+     * The instincts whose stored vector is closest to {@code vector} by cosine similarity, highest
+     * first, from the whole instance and in every state. Rows without a vector, or with a vector of
+     * another dimension than {@code dimension}, are left out.
+     */
+    public List<NearbyItem> nearest(List<Float> vector, int dimension, int limit) {
+        if (dimension <= 0) {
+            throw new IllegalArgumentException("dimension must be positive, got " + dimension);
+        }
+        Float[] query = vector.toArray(Float[]::new);
+        // The filter keeps rows of another dimension out of the cast and the distance operator.
+        String vectorExpr = "(embedding::vector(" + dimension + "))";
+        String sql = "SELECT id, trigger_text, action_text, scope_kind, project_label, "
+                + "(1 - (" + vectorExpr + " <=> ?::vector))::float8 AS similarity "
+                + "FROM instincts WHERE embedding IS NOT NULL AND vector_dims(embedding) = " + dimension
+                + " ORDER BY " + vectorExpr + " <=> ?::vector, created_at, id LIMIT ?";
+        return dsl.fetch(sql, query, query, limit).map(r -> new NearbyItem(
+                r.get("id", UUID.class),
+                r.get("trigger_text", String.class),
+                r.get("action_text", String.class),
+                r.get("scope_kind", String.class),
+                r.get("project_label", String.class),
+                r.get("similarity", Double.class)));
+    }
+
     public void makeGlobal(UUID id) {
         dsl.execute("UPDATE instincts SET scope_kind = 'global' WHERE id = ? AND scope_kind <> 'global'", id);
     }
