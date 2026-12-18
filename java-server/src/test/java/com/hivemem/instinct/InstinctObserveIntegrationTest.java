@@ -178,15 +178,19 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
-    void aHookImportIsHeldByTheDailyCap() {
-        fillTodaysCap();
-        AuthPrincipal hook = new AuthPrincipal("hook-only", AuthRole.HOOK);
+    void importsDoNotCountTowardsTheDailyCap() {
+        int cap = properties.getMaxNewPerDay();
+        for (int i = 0; i <= cap; i++) {
+            assertThat(service.observe(principal, withSource("import", "When imported case " + i + " happens"))
+                    .created()).isTrue();
+        }
 
-        ObserveResult r = service.observe(hook, withSource("import", "When imported case one happens"));
+        ObserveResult stated = service.observe(new AuthPrincipal("hook-only", AuthRole.HOOK),
+                withSource("user_rule", "When a typed case happens"));
 
-        assertThat(r.accepted()).isFalse();
-        assertThat(r.reason()).isEqualTo("daily_cap");
-        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(properties.getMaxNewPerDay());
+        assertThat(stated.accepted()).as("a rule stated after %s imports", cap + 1).isTrue();
+        assertThat(stated.created()).isTrue();
+        assertThat(count("SELECT count(*) FROM instincts")).isEqualTo(cap + 2);
     }
 
     @Test

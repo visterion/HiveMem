@@ -67,7 +67,7 @@ can be set in `application.yml` or through Spring Boot's usual environment bindi
 | `on-threshold` | `30` | — | A rule is on at or above this strength |
 | `doubt-lapse-days` | `60` | — | Days after which a doubt stops counting (while the rule is on) |
 | `dormant-retire-days` | `180` | — | Days a rule stays switched off before the sweep retires it as dormant |
-| `max-new-per-day` | `10` | — | New rules accepted per day (server time zone); an import with an admin token is exempt |
+| `max-new-per-day` | `10` | — | New rules accepted per day (server time zone); imported rules neither count toward it nor are held by it |
 | `nearby-limit` | `8` | — | Rules returned by `/hooks/instincts/nearby` |
 | `notice-language` | `en` | — | Language of the notices: `en` or `de` |
 | `sweep-initial-delay` | `1m` | — | Delay before the first daily sweep after start-up |

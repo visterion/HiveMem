@@ -110,6 +110,23 @@ class InstinctHooksControllerIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void anImportNeedsTheAdminRole() throws Exception {
+        String body = "{\"kind\":\"support\",\"source\":\"import\",\"session_id\":\"import:box-1:p/rule.md\","
+                + "\"trigger\":\"When importing\",\"action\":\"Do it.\"}";
+        for (String token : List.of("hook-token", "reader-token", "writer-token", "agent-token")) {
+            assertThat(statusOf("/hooks/instincts/observe", body, token)).as(token).isEqualTo(403);
+        }
+        // The role is checked before the request's content: an invalid or secret-bearing import is a 403 too.
+        assertThat(statusOf("/hooks/instincts/observe", "{\"source\":\"import\",\"quote\":\"hook-token\"}",
+                "hook-token")).isEqualTo(403);
+        assertThat(instinctTestDsl.fetchCount(org.jooq.impl.DSL.table("instincts"))).isZero();
+
+        ResponseEntity<String> admin = post("/hooks/instincts/observe", body, "admin-token");
+
+        assertThat(mapper.readTree(admin.getBody()).path("created").asBoolean()).isTrue();
+    }
+
+    @Test
     void noBearerIsUnauthorized() {
         assertThat(statusOf("/hooks/instincts/observe", observeBody("t", "a"), null)).isEqualTo(401);
         assertThat(statusOf("/hooks/instincts/nearby", "{\"text\":\"t\"}", null)).isEqualTo(401);

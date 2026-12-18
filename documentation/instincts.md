@@ -108,7 +108,7 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
 | A rule is *on* | at strength **30** or more, and not switched off, replaced or retired |
 | A doubt stops counting | after **60** days, while the rule is on |
 | A switched-off rule is retired as *dormant* | **180** days after it was switched off |
-| New rules accepted per day | **10** |
+| New rules accepted per day (imports do not count) | **10** |
 
 - **Time alone never switches a rule off** with the defaults: the floor of 45 lies above the
   threshold of 30. Being injected counts as being used, so a rule that keeps fitting keeps its
@@ -377,7 +377,8 @@ the assistant).
 - read the cell context of `/hooks/context`;
 - read the trigger, the action and the project label of **every stored rule**, of every project and
   in every state, by asking `nearby` with different texts;
-- store new rules, up to the daily cap;
+- store new rules, up to the daily cap. It cannot store imports, which no cap limits and no notice
+  announces: those need an `admin` token;
 - post **doubts on any rule**, which no cap limits: a few of them switch a rule off;
 - **replace** any rule, with a statement that names it both as doubted and as the opposite;
 - restate any rule, which strengthens it and, with the marker, lifts a retirement made by hand.
@@ -429,7 +430,7 @@ every role that is not realm-scoped. Bodies are JSON with snake_case field names
 | `scope` | `project` or `global`; `project` without a `project_key` is stored as global |
 | `quote` | your words, at most 200 characters |
 | `marker` | `true` when you marked the rule: lifts a retirement made by hand (ignored for imports) |
-| `source` | `user_rule` (default), `import` or `tool_fix` |
+| `source` | `user_rule` (default), `import` or `tool_fix`; `import` needs an `admin` token, any other is answered with 403 |
 | `source_ref` | the imported file's name |
 | `session_id` | required; the prefix `import:` is reserved for `source: import`, which requires it |
 | `machine`, `project_key`, `project_label` | at most 200 characters each |
@@ -485,9 +486,9 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
   imported. An exception to a stored rule is imported as a new rule.
 - The same file on a second machine counts as a second source (its session id carries the machine
   name).
-- With a `hook` token (`HIVEMEM_HOOK_TOKEN`) the import is subject to the daily cap of new rules;
-  it stops at the cap and says how many files remain. An `admin` token (`HIVEMEM_ADMIN_TOKEN`) is
-  not capped for imports.
+- **Only an `admin` token can import**; the server answers any other with 403. Imported rules are not
+  held by the daily cap of new rules and do not count toward it, so the rules you state on the same
+  day are still accepted.
 - Imported files are recorded (path, size, modification time) in `imported.json` next to the
   outbox (`${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/`); a later run skips recorded files
   that have not changed.

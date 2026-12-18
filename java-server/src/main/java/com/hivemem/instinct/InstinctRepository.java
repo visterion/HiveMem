@@ -153,13 +153,17 @@ public class InstinctRepository {
                 r.get("newest_support", OffsetDateTime.class));
     }
 
-    /** Instincts created on the given calendar day of the server's time zone. */
+    /**
+     * Instincts created on the given calendar day of the server's time zone, imports left out: a
+     * one-time import must not use up the cap that the rules stated on that day need.
+     */
     public int countCreatedOn(LocalDate day) {
         ZoneId zone = ZoneId.systemDefault();
         OffsetDateTime from = day.atStartOfDay(zone).toOffsetDateTime();
         OffsetDateTime to = day.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
         Record r = dsl.fetchOne("""
-                SELECT count(*) AS n FROM instincts WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz
+                SELECT count(*) AS n FROM instincts
+                WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz AND source <> 'import'
                 """, from, to);
         return r.get("n", Integer.class);
     }

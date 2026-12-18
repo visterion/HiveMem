@@ -42,6 +42,8 @@ public class InstinctService {
 
     private static final Logger log = LoggerFactory.getLogger(InstinctService.class);
 
+    static final String SOURCE_IMPORT = "import";
+    /** Limits on the length of a text, in code points (see {@link #len}). */
     static final int MAX_TRIGGER = 300;
     static final int MAX_ACTION = 400;
     static final int MAX_WHY = 400;
@@ -54,7 +56,7 @@ public class InstinctService {
     private static final Set<String> KINDS = Set.of("support", "doubt");
     private static final Set<String> RELATIONS = Set.of("same", "opposite", "new");
     private static final Set<String> SCOPES = Set.of("project", "global");
-    private static final Set<String> SOURCES = Set.of("user_rule", "tool_fix", "import");
+    private static final Set<String> SOURCES = Set.of("user_rule", "tool_fix", SOURCE_IMPORT);
     private static final String IMPORT_SESSION_PREFIX = "import:";
 
     private final InstinctRepository repository;
@@ -166,9 +168,10 @@ public class InstinctService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
-        // The one-time import of rules already written down is run by hand with an admin token; it
-        // may create more than the day's cap. Every other caller and source stays capped.
-        boolean capExempt = principal.role() == AuthRole.ADMIN && "import".equals(source);
+        // The one-time import of rules already written down is run by hand with an admin token (the
+        // controller refuses it to every other role); it may create more than the day's cap and does
+        // not count toward it. Every other source stays capped.
+        boolean capExempt = principal.role() == AuthRole.ADMIN && SOURCE_IMPORT.equals(source);
         Observation obs = new Observation(req, relation, source, clamp(req.observedAt(), now), now,
                 principal.name(), capExempt);
 
@@ -177,7 +180,7 @@ public class InstinctService {
         boolean mayCreate = !doubt && !"same".equals(relation);
         // A re-sent import changes nothing and needs no vector: an embedding outage must not fail it.
         // The check inside the transaction stays authoritative.
-        if (mayCreate && "import".equals(source) && repository.findSupportBySession(req.sessionId()).isPresent()) {
+        if (mayCreate && SOURCE_IMPORT.equals(source) && repository.findSupportBySession(req.sessionId()).isPresent()) {
             mayCreate = false;
         }
         Float[] vector = mayCreate ? embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new) : null;
@@ -365,7 +368,7 @@ public class InstinctService {
      */
     private ObserveResult observeSupport(Observation obs, Float[] vector) {
         ObserveRequest req = obs.req();
-        boolean imported = "import".equals(obs.source());
+        boolean imported = SOURCE_IMPORT.equals(obs.source());
         // An import source maps to at most one instinct and one support row, for ever: a re-run, or a
         // re-send whose old file time was clamped to another day, changes nothing at all, not even the
         // row's time (a time moved forward would reset the decay and overtake later doubts).
@@ -556,11 +559,11 @@ public class InstinctService {
         }
         // The import namespace is reserved for imports, so the import's lookup of an earlier row by
         // session id can only ever meet rows that an import wrote.
-        if ("import".equals(source) != req.sessionId().startsWith(IMPORT_SESSION_PREFIX)) {
+        if (SOURCE_IMPORT.equals(source) != req.sessionId().startsWith(IMPORT_SESSION_PREFIX)) {
             return false;
         }
         // The import namespace carries support rows only.
-        if (doubt && "import".equals(source)) {
+        if (doubt && SOURCE_IMPORT.equals(source)) {
             return false;
         }
         if (doubt) {

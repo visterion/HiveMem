@@ -54,10 +54,19 @@ public class InstinctHooksController {
     private static final DigestRequest EMPTY_DIGEST_REQUEST =
             new DigestRequest(null, null, null, null, null, null, null);
 
-    /** Stores one observation. A refusal is still HTTP 200 with {@code accepted=false}. */
+    /**
+     * Stores one observation. A refusal is still HTTP 200 with {@code accepted=false}. Only an admin
+     * may import: an import creates rules past the daily cap and without a notice, which the token on
+     * every hook client must not be able to do. Like every role check this one answers 403 and comes
+     * before any look at the request's other fields.
+     */
     @PostMapping("/observe")
     public ObserveResult observe(@RequestBody ObserveRequest body, HttpServletRequest request) {
         AuthPrincipal principal = principal(request);
+        if (InstinctService.SOURCE_IMPORT.equals(body.source()) && principal.role() != AuthRole.ADMIN) {
+            log.info("instinct observe refused: import needs the admin role");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
         return service.observe(principal, body, bearerToken(request));
     }
 
