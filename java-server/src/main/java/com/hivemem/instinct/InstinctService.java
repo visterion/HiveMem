@@ -62,7 +62,8 @@ public class InstinctService {
     }
 
     public ObserveResult observe(AuthPrincipal principal, ObserveRequest req) {
-        if (req == null || !KINDS.contains(req.kind())) {
+        // Set.of(...).contains(null) throws, and a body without "kind" deserialises to null.
+        if (req == null || req.kind() == null || !KINDS.contains(req.kind())) {
             return ObserveResult.refused("invalid");
         }
         boolean doubt = "doubt".equals(req.kind());
@@ -159,14 +160,20 @@ public class InstinctService {
             repository.makeGlobal(id);
         }
         // A statement switches its rule on again; only the marker path lifts a retirement by hand.
+        UUID liftedReplacement = current.supersededBy();
         if (req.marker()) {
             repository.restore(id);
         } else {
             repository.clearOff(id);
         }
-        refreshOff(id, obs.now());
+        markOffIfBelowThreshold(id, obs.now());
 
-        applyReversal(obs, id);
+        UUID supersededNow = applyReversal(obs, id);
+        // Restating a superseded rule keeps it linked to its replacement: the replacement gets one
+        // doubt row naming the rule, unless this same request supersedes the replacement instead.
+        if (liftedReplacement != null && !liftedReplacement.equals(supersededNow)) {
+            writeDoubt(obs, liftedReplacement, id);
+        }
 
         InstinctState state = state(id, obs.now());
         log.info("instinct observed id={} created={} relation={} supportRows={} strength={}", id, created,
@@ -184,17 +191,20 @@ public class InstinctService {
      * </ul>
      * No doubt lands on {@code supported} itself: a replacement whose text merged into the rule it
      * opposes is a restatement of that rule.
+     *
+     * @return the instinct this request superseded, or {@code null}
      */
-    private void applyReversal(Observation obs, UUID supported) {
+    private UUID applyReversal(Observation obs, UUID supported) {
         UUID doubted = obs.req().doubtedId();
         UUID judged = obs.req().instinctId();
         boolean opposite = "opposite".equals(obs.relation());
         if (doubted != null && opposite && doubted.equals(judged)) {
-            if (!doubted.equals(supported)) {
-                repository.supersede(doubted, supported);
-                log.info("instinct superseded id={} by={}", doubted, supported);
+            if (doubted.equals(supported)) {
+                return null;
             }
-            return;
+            repository.supersede(doubted, supported);
+            log.info("instinct superseded id={} by={}", doubted, supported);
+            return doubted;
         }
         if (doubted != null && !doubted.equals(supported)) {
             writeDoubt(obs, doubted, null);
@@ -202,6 +212,7 @@ public class InstinctService {
         if (opposite && !judged.equals(supported)) {
             writeDoubt(obs, judged, supported);
         }
+        return null;
     }
 
     /**
@@ -213,16 +224,23 @@ public class InstinctService {
         repository.upsertEvidence(target, "doubt", req.sessionId(), obs.observedAt().toLocalDate(),
                 obs.observedAt().plus(DOUBT_AFTER_SUPPORT), blankToNull(req.machine()),
                 blankToNull(req.projectKey()), quoteOf(req), opposedBy, obs.createdBy());
-        refreshOff(target, obs.now());
+        markOffIfBelowThreshold(target, obs.now());
     }
 
-    /** Records the moment an instinct's evidence first takes it below the on threshold. */
-    private void refreshOff(UUID id, OffsetDateTime now) {
+    /**
+     * Records the moment an instinct first falls below the on threshold, after an evidence write or,
+     * through {@link InstinctDecaySweep}, by time alone. Call it under the instinct lock.
+     *
+     * @return whether {@code off_since} was set by this call
+     */
+    boolean markOffIfBelowThreshold(UUID id, OffsetDateTime now) {
         InstinctState state = state(id, now);
         if (!InstinctStrength.isOn(state.strength(), properties) && state.instinct().offSince() == null) {
             repository.setOffSince(id, now);
             log.info("instinct switched off id={} strength={}", id, state.strength());
+            return true;
         }
+        return false;
     }
 
     private InstinctState state(UUID id, OffsetDateTime now) {

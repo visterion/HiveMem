@@ -41,6 +41,7 @@ class InstinctPropertiesTest {
         assertThat(p.getNearbyLimit()).isEqualTo(8);
         assertThat(p.getNoticeLanguage()).isEqualTo("en");
         assertThat(p.getSweepInterval()).isEqualTo(Duration.ofHours(24));
+        assertThat(p.getSweepInitialDelay()).isEqualTo(Duration.ofMinutes(1));
     }
 
     @Test
@@ -49,13 +50,15 @@ class InstinctPropertiesTest {
                         "hivemem.instincts.enabled=true",
                         "hivemem.instincts.max-per-prompt=4",
                         "hivemem.instincts.relevance-min-similarity=0.5",
-                        "hivemem.instincts.sweep-interval=PT12H")
+                        "hivemem.instincts.sweep-interval=PT12H",
+                        "hivemem.instincts.sweep-initial-delay=PT5M")
                 .run(ctx -> {
                     InstinctProperties p = ctx.getBean(InstinctProperties.class);
                     assertThat(p.isEnabled()).isTrue();
                     assertThat(p.getMaxPerPrompt()).isEqualTo(4);
                     assertThat(p.getRelevanceMinSimilarity()).isEqualTo(0.5);
                     assertThat(p.getSweepInterval()).isEqualTo(Duration.ofHours(12));
+                    assertThat(p.getSweepInitialDelay()).isEqualTo(Duration.ofMinutes(5));
                 });
     }
 }

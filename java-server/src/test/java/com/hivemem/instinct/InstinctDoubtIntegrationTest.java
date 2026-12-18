@@ -344,13 +344,74 @@ class InstinctDoubtIntegrationTest extends InstinctTestSupport {
         UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
         UUID n = replacement(o, "opposite", o, daysAgo(2), "s2").instinctId();
         assertThat(supersededBy(o)).isEqualTo(n);
+        OffsetDateTime at = daysAgo(1);
 
-        ObserveResult r = restate(o, daysAgo(1), "s3", false);
+        ObserveResult r = restate(o, at, "s3", false);
 
         assertThat(supersededBy(o)).isNull();
         assertThat(r.on()).isTrue();
         assertThat(service.state(o).on()).isTrue();
-        assertThat(service.state(n).on()).isTrue();
+        // The replacement is doubted once and stays linked to the rule stated again.
+        assertThat(rows(n, "doubt")).isEqualTo(1);
+        Record d = doubtRow(n);
+        assertThat(d.get("opposed_by", UUID.class)).isEqualTo(o);
+        assertThat(d.get("session_id", String.class)).isEqualTo("s3");
+        assertThat(d.get("quote", String.class)).isEqualTo("as I said");
+        assertThat(d.get("observed_at", OffsetDateTime.class).toInstant())
+                .isEqualTo(at.plus(1, ChronoUnit.MILLIS).toInstant());
+        InstinctService.InstinctState replacementState = service.state(n);
+        assertThat(replacementState.countedDoubts()).isEqualTo(1);
+        assertThat(replacementState.strength()).isEqualTo(45);
+        assertThat(replacementState.on()).isTrue();
+        assertThat(rows(o, "doubt")).isZero();
+    }
+
+    @Test
+    void restatingTheReplacementAfterTheOriginalLeavesNoCountedDoubt() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(4), "s1");
+        UUID n = replacement(o, "opposite", o, daysAgo(3), "s2").instinctId();
+        restate(o, daysAgo(2), "s3", false);
+        assertThat(service.state(n).countedDoubts()).isEqualTo(1);
+
+        ObserveResult r = restate(n, daysAgo(1), "s4", false);
+
+        assertThat(r.on()).isTrue();
+        InstinctService.InstinctState replacementState = service.state(n);
+        assertThat(replacementState.countedDoubts()).isZero();
+        assertThat(replacementState.strength()).isEqualTo(80);
+        assertThat(rows(o, "support")).isEqualTo(2);
+        assertThat(rows(o, "doubt")).isZero();
+        assertThat(supersededBy(o)).isNull();
+        assertThat(service.state(o).on()).isTrue();
+    }
+
+    @Test
+    void markerRestatementOfASupersededRuleAlsoDoubtsTheReplacement() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+        UUID n = replacement(o, "opposite", o, daysAgo(2), "s2").instinctId();
+
+        restate(o, daysAgo(1), "s3", true);
+
+        assertThat(supersededBy(o)).isNull();
+        assertThat(rows(n, "doubt")).isEqualTo(1);
+        assertThat(doubtRow(n).get("opposed_by", UUID.class)).isEqualTo(o);
+    }
+
+    @Test
+    void reversingBackSupersedesTheReplacementWithoutADoubtRow() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(3), "s1");
+        UUID n = replacement(o, "opposite", o, daysAgo(2), "s2").instinctId();
+
+        // The user takes the replacement back: the classifier doubts N, the judge calls O's text its opposite.
+        ObserveResult r = service.observe(principal,
+                request("support", n, "opposite", n, false, daysAgo(1), "s3", TRIGGER, ACTION, "back to that"));
+
+        assertThat(r.instinctId()).isEqualTo(o);
+        assertThat(supersededBy(o)).isNull();
+        assertThat(supersededBy(n)).isEqualTo(o);
+        assertThat(rows(n, "doubt")).isZero();
+        assertThat(service.state(o).on()).isTrue();
+        assertThat(service.state(n).on()).isFalse();
     }
 
     @Test

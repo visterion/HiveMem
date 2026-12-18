@@ -250,6 +250,41 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
+    void requestWithoutAKindIsInvalidAndStoresNothing() {
+        ObserveResult r = service.observe(principal, new ObserveRequest(null, null, "new", null, false,
+                OffsetDateTime.now(), "s1", "box-1", "proj-a", "Project A", "project", TRIGGER, ACTION, "", "q",
+                null, null));
+
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("invalid");
+        assertThat(count("SELECT count(*) FROM instincts")).isZero();
+        assertThat(count("SELECT count(*) FROM instinct_evidence")).isZero();
+    }
+
+    @Test
+    void missingRelationScopeAndSourceFallBackToNewGlobalAndUserRule() {
+        ObserveResult r = service.observe(principal, new ObserveRequest("support", null, null, null, false,
+                OffsetDateTime.now(), "s1", "box-1", "proj-a", "Project A", null, TRIGGER, ACTION, "", "q",
+                null, null));
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(r.created()).isTrue();
+        assertThat(r.scopeKind()).isEqualTo("global");
+        assertThat(instinctTestDsl.fetchOne("SELECT source FROM instincts WHERE id = ?", r.instinctId())
+                .get(0, String.class)).isEqualTo("user_rule");
+    }
+
+    @Test
+    void doubtWithoutRelationScopeAndSourceIsAccepted() {
+        ObserveResult rule = observeNew("s1", OffsetDateTime.now().minusDays(1));
+        ObserveResult r = service.observe(principal, new ObserveRequest("doubt", null, null, rule.instinctId(),
+                false, OffsetDateTime.now(), "s2", null, null, null, null, null, null, null, "hm", null, null));
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(count("SELECT count(*) FROM instinct_evidence WHERE kind = 'doubt'")).isEqualTo(1);
+    }
+
+    @Test
     void sameWithAnUnknownIdIsInvalid() {
         ObserveResult r = service.observe(principal,
                 support("same", UUID.randomUUID(), OffsetDateTime.now(), "s1", null, null, "q"));

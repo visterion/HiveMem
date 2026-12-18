@@ -46,6 +46,8 @@ public class InstinctProperties {
     private String noticeLanguage = "en";
     /** How often the dormant sweep runs. */
     private Duration sweepInterval = Duration.ofHours(24);
+    /** Delay before the first sweep after startup; short, so a server redeployed daily still sweeps. */
+    private Duration sweepInitialDelay = Duration.ofMinutes(1);
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean v) { this.enabled = v; }
@@ -85,4 +87,6 @@ public class InstinctProperties {
     public void setNoticeLanguage(String v) { this.noticeLanguage = v; }
     public Duration getSweepInterval() { return sweepInterval; }
     public void setSweepInterval(Duration v) { this.sweepInterval = v; }
+    public Duration getSweepInitialDelay() { return sweepInitialDelay; }
+    public void setSweepInitialDelay(Duration v) { this.sweepInitialDelay = v; }
 }

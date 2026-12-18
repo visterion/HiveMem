@@ -198,6 +198,15 @@ public class InstinctRepository {
         dsl.execute("UPDATE instincts SET retired_at = now(), retired_reason = ? WHERE id = ?", reason, id);
     }
 
+    /** Instincts not retired, not superseded and without {@code off_since}: those the sweep may mark off. */
+    public List<UUID> findSwitchOffCandidates() {
+        return dsl.fetch("""
+                SELECT id FROM instincts
+                WHERE retired_at IS NULL AND superseded_by IS NULL AND off_since IS NULL
+                ORDER BY created_at, id
+                """).getValues("id", UUID.class);
+    }
+
     /**
      * Retires as dormant every instinct switched off more than {@code days} days before {@code now}
      * and not retired yet.

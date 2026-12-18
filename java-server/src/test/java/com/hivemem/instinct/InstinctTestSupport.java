@@ -23,7 +23,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
-@TestPropertySource(properties = "hivemem.instincts.enabled=true")
+// A background sweep tick must not run during a test: its first tick waits a full day here.
+@TestPropertySource(properties = {
+        "hivemem.instincts.enabled=true",
+        "hivemem.instincts.sweep-initial-delay=PT24H"})
 @Import(InstinctTestSupport.TestConfig.class)
 abstract class InstinctTestSupport {
 

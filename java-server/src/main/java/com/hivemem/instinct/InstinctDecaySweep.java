@@ -10,8 +10,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Retires instincts that have been switched off for longer than {@code dormant-retire-days}. A
- * retired instinct comes back when the user states it again (see {@code InstinctService}).
+ * Daily housekeeping of instincts. It first marks off every rule that time alone took below the on
+ * threshold, so that its doubts stop lapsing (a rejected rule stays off until it is stated again).
+ * Then it retires instincts switched off for longer than {@code dormant-retire-days}. A retired
+ * instinct comes back when the user states it again (see {@code InstinctService}).
  */
 @Component
 @ConditionalOnProperty(name = "hivemem.instincts.enabled", havingValue = "true")
@@ -20,31 +22,46 @@ public class InstinctDecaySweep {
     private static final Logger log = LoggerFactory.getLogger(InstinctDecaySweep.class);
 
     private final InstinctRepository repository;
+    private final InstinctService service;
     private final InstinctProperties properties;
 
-    public InstinctDecaySweep(InstinctRepository repository, InstinctProperties properties) {
+    public InstinctDecaySweep(InstinctRepository repository, InstinctService service,
+                              InstinctProperties properties) {
         this.repository = repository;
+        this.service = service;
         this.properties = properties;
     }
 
     /**
      * Runs under the same advisory lock as observe, so a statement that brings a rule back and the
-     * sweep that retires it never interleave. The first tick waits one full interval after startup.
+     * sweep that marks or retires it never interleave. The first tick comes shortly after startup
+     * ({@code sweep-initial-delay}), so a server redeployed more often than the interval still sweeps.
      */
     @Scheduled(
             fixedDelayString = "#{@instinctProperties.sweepInterval.toMillis()}",
-            initialDelayString = "#{@instinctProperties.sweepInterval.toMillis()}")
+            initialDelayString = "#{@instinctProperties.sweepInitialDelay.toMillis()}")
     public void tick() {
         try {
-            List<UUID> retired = repository.inTransaction(() -> {
+            OffsetDateTime now = OffsetDateTime.now();
+            Outcome outcome = repository.inTransaction(() -> {
                 repository.advisoryLock();
-                return repository.retireDormant(OffsetDateTime.now(), properties.getDormantRetireDays());
+                int markedOff = 0;
+                for (UUID id : repository.findSwitchOffCandidates()) {
+                    if (service.markOffIfBelowThreshold(id, now)) {
+                        markedOff++;
+                    }
+                }
+                return new Outcome(markedOff, repository.retireDormant(now, properties.getDormantRetireDays()));
             });
-            if (!retired.isEmpty()) {
-                log.info("instinct sweep retired {} dormant instincts: {}", retired.size(), retired);
+            if (outcome.markedOff() > 0 || !outcome.retired().isEmpty()) {
+                log.info("instinct sweep marked {} off, retired {} dormant instincts: {}", outcome.markedOff(),
+                        outcome.retired().size(), outcome.retired());
             }
         } catch (Exception e) {
             log.error("Instinct sweep failed", e);
         }
+    }
+
+    private record Outcome(int markedOff, List<UUID> retired) {
     }
 }
