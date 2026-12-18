@@ -1100,8 +1100,8 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
     Returns {"kind": "rule"|"doubt", "doubted_id": <server id or None>, "rule": {trigger, action,
     why, scope} or None, "quote"}. A failed check calls drop("dropped_<reason>").
     With short_quote_fallback (a rule the user marked, or an imported file), a quote that fails
-    only the minimum length is replaced by typed_head(typed_prompt); every other check applies,
-    the secret check to the replacement too.
+    only the minimum length is replaced by typed_head(typed_prompt), provided the whole typed text
+    holds no secret; every other check applies, the secret check to the replacement too.
     """
     def fail(reason):
         if drop is not None:
@@ -1134,6 +1134,10 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
     if len(normalized.split()) < MIN_QUOTE_WORDS or len(normalized) < MIN_QUOTE_CHARS:
         if not short_quote_fallback or not typed_head(typed_prompt):
             return fail("quote_short")
+        # Checked on the whole typed text before it is cut: a secret across the cut would lose the
+        # tail that makes it recognisable.
+        if contains_secret(strip_pasted(typed_prompt), secrets):
+            return fail("secret")
         quote = typed_head(typed_prompt)
     fields = (trigger, action, why, quote) if with_rule else (quote,)
     if any(contains_secret(value, secrets) for value in fields):
@@ -1780,8 +1784,11 @@ def import_observation(ctx, project, path, body, info):
     """The observation to send for one memory file: (body for observe, None) or (None, reason).
 
     The formulation prompt shapes the body into a rule, with the checks of any rule; the quote
-    must be found in the body and falls back to its start when it is too short. Raises
-    _ImportStop when the model call fails."""
+    must be found in the body and falls back to its start when it is too short. The rule always
+    belongs to the project the memory file belongs to, whatever scope the model chose; a file
+    whose project directory is not a repository on this machine is skipped. It is sent without
+    the marker, so that it never lifts a retirement the user made by hand. Raises _ImportStop
+    when the model call fails."""
     import socket
 
     if contains_secret(body, ctx.secrets):
@@ -1795,14 +1802,13 @@ def import_observation(ctx, project, path, body, info):
                          ctx.secrets, short_quote_fallback=True)
     if found is None:
         return None, "rejected by the checks (%s)" % ", ".join(r[len("dropped_"):] for r in dropped)
-    key = label = None
-    if found["rule"]["scope"] == "project":
-        directory = resolve_project_dir(project)
-        key, label = project_key(directory, ctx.dir) if directory else (None, None)
-        if not key:
-            return None, NOT_FOUND
+    directory = resolve_project_dir(project)
+    key, label = project_key(directory, ctx.dir) if directory else (None, None)
+    if not key:
+        return None, NOT_FOUND
     machine = socket.gethostname()
-    observation = dict(found["rule"], kind="support", marker=True, quote=found["quote"], source="import",
+    observation = dict(found["rule"], scope="project", kind="support", marker=False, quote=found["quote"],
+                       source="import",
                        source_ref=os.path.basename(path),
                        session_id="import:%s:%s/%s" % (machine, project, os.path.basename(path)),
                        machine=machine, project_key=key, project_label=label, observed_at=_mtime_iso(info))
@@ -1872,6 +1878,8 @@ def cmd_import_memories(argv, env, stdout, stderr):
         return 0
     run_env = dict(env, HIVEMEM_HOOK_TOKEN=token) if token else dict(env)
     ctx = Context(run_env, {}, stdout)
+    # Both configured tokens stay secrets, taken from the unchanged environment.
+    ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
     ctx.capture_breaker = ctx.breaker = _NoBreaker()
     if Breaker(ctx.dir, CHILD_BREAKER).open():
         warn("the model failed recently (timeout or no claude on PATH); try again in a few minutes")

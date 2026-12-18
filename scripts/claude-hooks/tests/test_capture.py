@@ -626,6 +626,17 @@ class MarkerQuoteTest(CaptureCase):
         self.assertEqual(self.observed(), [])
         self.assertEqual(self.health.reasons().get("dropped_secret"), 1)
 
+    def test_a_secret_straddling_the_fallback_cut_is_dropped(self):
+        secret = "api_key=" + "9f8e7d6c5b4a3f2e"  # credential-shaped on purpose, built at run time
+        head = "neue regel: kein -f "
+        prompt = head + "y" * (189 - len(head)) + " " + secret + " danach"
+        self.assertTrue(prompt.index(secret) < 200 < prompt.index(secret) + len(secret))
+        with mock.patch.object(hi, "run_child", FakeChild(formulate=self.formulate("kein -f"))):
+            self.capture(prompt=prompt)
+        self.assertEqual(self.observed(), [])
+        self.assertEqual(self.instance.requests, [])
+        self.assertEqual(self.health.reasons().get("dropped_secret"), 1)
+
     def test_the_non_marker_path_keeps_the_minimum(self):
         with mock.patch.object(hi, "run_child", FakeChild(classify=classified(quote="kein -f"))):
             self.seed(prompt_seq=1)

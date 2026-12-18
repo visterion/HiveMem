@@ -4,6 +4,7 @@ import io
 import json
 import os
 import socket
+import subprocess
 import time
 import unittest
 from unittest import mock
@@ -45,6 +46,15 @@ class ImportCase(HookTestCase):
         self.instance.routes["/hooks/instincts/observe"] = (200, ACCEPTED)
         self.root = os.path.join(self._tmp.name, "projects")
         os.makedirs(self.root)
+        # The filesystem PROJECT ("-work-demo") is resolved against: a repository at <fs>/work/demo.
+        self.fs = os.path.join(self._tmp.name, "fs")
+        patcher = mock.patch.object(hi, "IMPORT_FS_ROOT", self.fs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.repo = os.path.join(self.fs, "work", "demo")
+        os.makedirs(self.repo)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "git@example.com:team/demo.git"], check=True)
         self.child = self.use_child()
 
     def use_child(self, formulate=formulated, judge=None):
@@ -123,6 +133,9 @@ class SelectionTest(ImportCase):
         self.assertEqual(sorted(line["file"] for line in lines), [PROJECT + "/nested.md", PROJECT + "/top.md"])
         sent = {line["file"]: line["observe"] for line in lines}
         self.assertEqual(sent[PROJECT + "/top.md"]["source"], "import")
+        self.assertEqual(sent[PROJECT + "/top.md"]["scope"], "project")
+        self.assertEqual(sent[PROJECT + "/top.md"]["project_label"], "demo")
+        self.assertIs(sent[PROJECT + "/top.md"]["marker"], False)
         self.assertEqual(sent[PROJECT + "/top.md"]["quote"], BODY_A.split("\n")[0])
         self.assertEqual(self.instance.requests, [])
         self.assertEqual(self.child.messages(hi.JUDGE_SYSTEM), [])
@@ -158,12 +171,13 @@ class DeliveryTest(ImportCase):
             "</new_rule>"])
         body = self.observed()[0]
         expected_time = datetime.datetime.fromtimestamp(MTIME).astimezone().isoformat(timespec="seconds")
-        expected = {"kind": "support", "relation": "same", "instinct_id": UUID1, "marker": True,
-                    "source": "import", "source_ref": "top.md", "scope": "global",
+        expected = {"kind": "support", "relation": "same", "instinct_id": UUID1, "marker": False,
+                    "source": "import", "source_ref": "top.md", "scope": "project",
+                    "project_key": hi.project_key(self.repo)[0], "project_label": "demo",
                     "session_id": "import:%s:%s/top.md" % (socket.gethostname(), PROJECT),
                     "machine": socket.gethostname(), "quote": BODY_A.split("\n")[0], "observed_at": expected_time}
         self.assertEqual({k: body.get(k) for k in expected}, expected)
-        self.assertNotIn("project_key", body)
+        self.assertEqual(self.instance.requests[0]["body"]["project_key"], body["project_key"])
         self.assertIn("top.md", out)
 
     def test_no_nearby_items_means_new_without_a_judge_call(self):
@@ -294,40 +308,64 @@ class StopTest(ImportCase):
 
 
 class ProjectScopeTest(ImportCase):
-    def setUp(self):
-        super().setUp()
-        self.fs = os.path.join(self._tmp.name, "fs")
-        patcher = mock.patch.object(hi, "IMPORT_FS_ROOT", self.fs)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.use_child(formulate=lambda m: dict(formulated(m), scope="project"))
+    """An imported rule always belongs to the project its memory file belongs to; the model's
+    scope is ignored."""
 
-    def test_a_project_rule_gets_the_key_of_the_resolved_repository(self):
-        repo = os.path.join(self.fs, "work", "demo")
-        os.makedirs(repo)
-        import subprocess
-        subprocess.run(["git", "init", "-q", repo], check=True)
-        subprocess.run(["git", "-C", repo, "remote", "add", "origin", "git@example.com:team/demo.git"], check=True)
-        self.write("top.md", BODY_A)
-        self.run_import()
-        body = self.observed()[0]
-        self.assertEqual((body["scope"], body["project_label"]), ("project", "demo"))
-        self.assertEqual(body["project_key"], hi.project_key(repo)[0])
-        self.assertEqual(self.instance.requests[0]["body"]["project_key"], body["project_key"])
+    def test_a_global_answer_is_sent_with_the_project_scope(self):
+        for scope in ("global", "project"):
+            with self.subTest(scope=scope):
+                self.instance.requests.clear()
+                self.use_child(formulate=lambda m, scope=scope: dict(formulated(m), scope=scope))
+                self.write("top.md", BODY_A)
+                self.run_import("--force")
+                body = self.observed()[0]
+                self.assertEqual((body["scope"], body["project_label"]), ("project", "demo"))
+                self.assertEqual(body["project_key"], hi.project_key(self.repo)[0])
 
-    def test_a_project_that_is_not_a_repository_is_skipped(self):
-        os.makedirs(os.path.join(self.fs, "work", "demo"))
-        self.write("top.md", BODY_A)
+    def test_a_project_that_is_not_a_repository_is_skipped_even_for_a_global_answer(self):
+        os.makedirs(os.path.join(self.fs, "work", "plain"))
+        self.write("top.md", BODY_A, project="-work-plain")
         code, _, err = self.run_import()
         self.assertEqual(code, 0)
         self.assertEqual(self.observed(), [])
         self.assertIn("project not found on this machine", err)
 
-    def test_a_project_without_a_directory_is_skipped_never_widened(self):
-        self.write("top.md", BODY_A)
+    def test_an_unresolvable_project_is_skipped_never_widened(self):
+        self.write("top.md", BODY_A, project="-work-absent")
         code, _, err = self.run_import()
+        self.assertEqual(code, 0)
         self.assertEqual(self.observed(), [])
         self.assertIn("project not found on this machine", err)
+
+
+class SecretFixTest(ImportCase):
+    def test_the_hook_token_stays_a_secret_when_an_admin_token_is_set(self):
+        for token in (TOKEN, "admin-token-value"):
+            with self.subTest(token=token):
+                self.instance.requests.clear()
+                self.write("tok.md", "Keep commits small and use " + token + " for the server.")
+                self.write("top.md", BODY_A)
+                code, out, err = self.run_import("--force", env=self.env(HIVEMEM_ADMIN_TOKEN="admin-token-value"))
+                self.assertEqual(code, 0)
+                self.assertIn("secret: 1", out)
+                self.assertIn("tok.md", err)
+                for message in self.child.messages(hi.FORMULATE_SYSTEM) + self.child.messages(hi.JUDGE_SYSTEM):
+                    self.assertNotIn(token, message)
+                for r in self.instance.requests:
+                    self.assertNotIn(token, json.dumps(r["body"]))
+                self.assertEqual([b["source_ref"] for b in self.observed()], ["top.md"])
+
+    def test_a_secret_straddling_the_fallback_cut_is_never_sent(self):
+        secret = "api_key=" + "9f8e7d6c5b4a3f2e"  # credential-shaped on purpose, built at run time
+        body = "Keep the formatter on. " + "y" * (189 - len("Keep the formatter on. ")) + " " + secret + " end."
+        self.assertLess(body.index(secret), 200)
+        self.assertGreater(body.index(secret) + len(secret), 200)
+        self.use_child(formulate=lambda m: dict(formulated(m), quote="formatter"))
+        self.write("cut.md", body)
+        code, out, _ = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.observed(), [])
+        self.assertIn("secret: 1", out)
 
 
 class ResolverTest(unittest.TestCase):
