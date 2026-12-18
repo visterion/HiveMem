@@ -365,11 +365,15 @@ The optional `hivemem.search.keyword.stop-word-configs` setting (environment var
 
 ### Facts embedding & semantic `search_kg`
 
-`facts` carries a nullable `embedding vector` column (V0037), mirroring the cells lifecycle: `EmbeddingStateRepository.createFactsEmbeddingIndex`/`dropFactsEmbeddingIndex` manage an `idx_facts_embedding` HNSW index (cosine ops) whose dimension is (re)bound at startup by `EmbeddingMigrationService`, and a model/dimension change triggers a full facts re-encode alongside the existing cells re-encode. The same pass re-encodes the vector of every row of `instincts` (the embedding of its trigger text alone; retired, superseded and switched-off rows included; no vector index), whether or not `hivemem.instincts.enabled` is set, because instinct queries skip rows whose `vector_dims` differs from the current model's. `active_facts` is a `SELECT *` view, so V0037 dropped and recreated it to carry the new column through.
+`facts` carries a nullable `embedding vector` column (V0037), mirroring the cells lifecycle: `EmbeddingStateRepository.createFactsEmbeddingIndex`/`dropFactsEmbeddingIndex` manage an `idx_facts_embedding` HNSW index (cosine ops) whose dimension is (re)bound at startup by `EmbeddingMigrationService`, and a model/dimension change triggers a full facts re-encode alongside the existing cells re-encode. `active_facts` is a `SELECT *` view, so V0037 dropped and recreated it to carry the new column through.
 
 On write, `WriteToolService.kgAdd`/`reviseFact` embed `subject + " " + predicate + " " + object` via `embeddingClient.encodeDocument(...)` and store the vector; embedding failures are caught and logged, never fail the fact write (the fact is stored with `embedding = NULL`). `EmbeddingBackfillService` runs a parallel facts pass (alongside its existing cells pass) that finds committed, active facts with `embedding IS NULL` and encodes them in the background.
 
 `search_kg` gained an optional `query` param: when present, `ReadToolService.searchKg` embeds it via `encodeQuery` and calls `KgSearchRepository.semanticSearch`, which ranks `active_facts` by cosine distance (`embedding <=> query`) and returns a `score` field (`1 - cosine_distance`) alongside the usual triple fields; the existing `subject`/`predicate`/`object_` ILIKE filters still narrow the semantic result set. If embedding the query fails (or returns `null`), it falls back to the original ILIKE-only `search` path. Calling `search_kg` without `query` is unchanged.
+
+### Instinct vectors on a model change
+
+The same pass re-encodes the vector of every row of `instincts` (the embedding of its trigger text alone; retired, superseded and switched-off rows included; no vector index), whether or not `hivemem.instincts.enabled` is set, because instinct queries skip rows whose `vector_dims` differs from the current model's. See `EmbeddingMigrationService.reencode`.
 
 ## GPU embedding backend (optional)
 

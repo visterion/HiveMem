@@ -3,12 +3,12 @@ package com.hivemem.embedding;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
+import com.hivemem.instinct.InstinctRepository;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
@@ -32,7 +32,7 @@ class EmbeddingReencodeInstinctsIntegrationTest {
             .withDatabaseName("hivemem").withUsername("hivemem").withPassword("hivemem")
             .withCreateContainerCmdModifier(cmd -> cmd.withHostConfig(
                     (cmd.getHostConfig() == null ? new com.github.dockerjava.api.model.HostConfig()
-                            : cmd.getHostConfig()).withSecurityOpts(java.util.List.of("apparmor=unconfined"))));
+                            : cmd.getHostConfig()).withSecurityOpts(List.of("apparmor=unconfined"))));
 
     private DSLContext dsl;
     private EmbeddingStateRepository stateRepository;
@@ -81,14 +81,20 @@ class EmbeddingReencodeInstinctsIntegrationTest {
         UUID a = insertInstinct("trigger a", "action a", null, vec(3));
         UUID b = insertInstinct("trigger b", "action b", null, vec(3));
 
-        // Before the run the instinct queries (same vector_dims filter) see nothing and do not fail.
-        assertEquals(0, matching1024(), "old-dimension rows are invisible to the query");
+        InstinctRepository instincts = new InstinctRepository(dsl);
+        List<Float> query = Collections.nCopies(1024, 0.1f);
+
+        // Before the run the real queries (cast to vector(1024) and <=>) see nothing and raise nothing.
+        assertTrue(instincts.nearest(query, 1024, 10).isEmpty(), "old-dimension rows are invisible to nearest");
+        assertTrue(instincts.matchOn(query, 1024, null, null, 0.0, 10).passing().isEmpty(),
+                "old-dimension rows are invisible to matchOn");
 
         service.run(null);
 
         assertEquals(1024, dims(a));
         assertEquals(1024, dims(b));
-        assertEquals(2, matching1024());
+        assertEquals(2, instincts.nearest(query, 1024, 10).size(), "both rows match after the run");
+        assertEquals(2, instincts.matchOn(query, 1024, null, null, 0.0, 10).passing().size());
     }
 
     @Test
@@ -96,11 +102,17 @@ class EmbeddingReencodeInstinctsIntegrationTest {
         stateRepository.saveInfo(new EmbeddingInfo("old-model", 3));
         UUID retired = insertInstinct("trigger r", "action r", "now()", vec(3));
         UUID empty = insertInstinct("trigger n", "action n", null, null);
+        UUID off = insertInstinct("trigger o", "action o", null, vec(3));
+        dsl.execute("UPDATE instincts SET off_since = now() WHERE id = ?", off);
+        UUID superseded = insertInstinct("trigger s", "action s", null, vec(3));
+        dsl.execute("UPDATE instincts SET superseded_by = ? WHERE id = ?", empty, superseded);
 
         service.run(null);
 
         assertEquals(1024, dims(retired));
         assertEquals(1024, dims(empty));
+        assertEquals(1024, dims(off));
+        assertEquals(1024, dims(superseded));
     }
 
     @Test
