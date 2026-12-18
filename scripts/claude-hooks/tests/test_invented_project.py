@@ -144,7 +144,8 @@ class ReplacementScopeTest(CaptureCase):
         self.assertEqual(self.observe(), "global")
 
     def test_everything_else_keeps_the_scope_the_model_chose(self):
-        for name, options in {"a project was named": {"prompt": NAMED}, "the old rule is a project's": {"scope_kind": "project"},
+        for name, options in {"a project was named": {"prompt": NAMED},
+                              "the old rule is a project's": {"scope_kind": "project"},
                               "scope unknown": {"scope_kind": None}, "an exception": {"relation": "exception"},
                               "no doubt, so nothing is replaced": {"doubt": False},
                               "another rule was judged": {"judged": session_rule(2)}}.items():
