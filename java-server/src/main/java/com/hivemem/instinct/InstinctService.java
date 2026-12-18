@@ -63,8 +63,9 @@ public class InstinctService {
     }
 
     /**
-     * Like {@link #observe(AuthPrincipal, ObserveRequest)}, but a request whose text fields contain
-     * the caller's own bearer token is refused first: a client must never store its credential.
+     * The entry point for callers. A request whose text fields contain the caller's own bearer token
+     * is refused first: a client must never store its credential. {@code bearerToken} may be null
+     * only for a caller that has none (no check is possible then).
      */
     public ObserveResult observe(AuthPrincipal principal, ObserveRequest req, String bearerToken) {
         if (req != null && bearerToken != null && !bearerToken.isEmpty()
@@ -86,7 +87,8 @@ public class InstinctService {
         return text != null && text.contains(token);
     }
 
-    public ObserveResult observe(AuthPrincipal principal, ObserveRequest req) {
+    /** Without the token check; for tests of the storage logic in this package only. */
+    ObserveResult observe(AuthPrincipal principal, ObserveRequest req) {
         // Set.of(...).contains(null) throws, and a body without "kind" deserialises to null.
         if (req == null || req.kind() == null || !KINDS.contains(req.kind())) {
             return ObserveResult.refused("invalid");

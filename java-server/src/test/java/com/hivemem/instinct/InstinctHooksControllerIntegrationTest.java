@@ -76,8 +76,10 @@ class InstinctHooksControllerIntegrationTest extends InstinctTestSupport {
     @Test
     void ownBearerTokenInATextFieldIsRefusedAndNothingIsStored() throws Exception {
         for (String field : List.of("trigger", "action", "why", "quote")) {
-            String json = "{\"kind\":\"support\",\"session_id\":\"s1\",\"trigger\":\"t\",\"action\":\"a\","
-                    + "\"" + field + "\":\"see hook-token here\"}";
+            java.util.Map<String, String> fields = new java.util.LinkedHashMap<>(
+                    java.util.Map.of("kind", "support", "session_id", "s1", "trigger", "t", "action", "a"));
+            fields.put(field, "see hook-token here");
+            String json = mapper.writeValueAsString(fields);
             ResponseEntity<String> r = post("/hooks/instincts/observe", json, "hook-token");
             assertThat(r.getStatusCode().value()).isEqualTo(200);
             JsonNode body = mapper.readTree(r.getBody());
@@ -124,6 +126,10 @@ class InstinctHooksControllerIntegrationTest extends InstinctTestSupport {
         List<String> scopes = new ArrayList<>();
         items.forEach(n -> scopes.add(n.path("scope_kind").asText()));
         assertThat(scopes).contains("project", "global");
+        List<String> labels = new ArrayList<>();
+        items.forEach(n -> labels.add(n.path("project_label").asText()));
+        assertThat(labels.stream().filter(l -> !l.isEmpty() && !l.equals("null")).distinct().count())
+                .isGreaterThanOrEqualTo(2);
         JsonNode first = items.get(0);
         assertThat(first.path("similarity").asDouble()).isBetween(0.99, 1.0);
         assertThat(first.has("id")).isTrue();
@@ -179,6 +185,17 @@ class InstinctHooksControllerIntegrationTest extends InstinctTestSupport {
         List<String> triggers = new ArrayList<>();
         items.forEach(n -> triggers.add(n.path("trigger").asText()));
         assertThat(triggers).containsExactly("good");
+    }
+
+    @Test
+    void nearbyTextIsCappedAtTheTriggerLengthBeforeAnyEmbeddingCall() throws Exception {
+        recordingEmbeddingClient.calls.set(0);
+        assertThat(statusOf("/hooks/instincts/nearby",
+                "{\"project_key\":\"p\",\"text\":\"" + "a".repeat(301) + "\"}", "hook-token")).isEqualTo(400);
+        assertThat(recordingEmbeddingClient.calls.get()).isZero();
+        assertThat(statusOf("/hooks/instincts/nearby",
+                "{\"project_key\":\"p\",\"text\":\"" + "a".repeat(300) + "\"}", "hook-token")).isEqualTo(200);
+        assertThat(recordingEmbeddingClient.calls.get()).isEqualTo(1);
     }
 
     @Test

@@ -49,6 +49,10 @@ public class InstinctHooksController {
         if (body == null || body.text() == null || body.text().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "text is required");
         }
+        // The text is a trigger: refuse what observe would refuse, before any embedding call.
+        if (body.text().length() > InstinctService.MAX_TRIGGER) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "text is too long");
+        }
         List<NearbyItem> items = service.nearby(body.text());
         log.info("instinct nearby textLen={} items={}", body.text().length(), items.size());
         return Map.of("items", items);
