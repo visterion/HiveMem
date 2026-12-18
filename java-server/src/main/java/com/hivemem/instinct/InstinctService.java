@@ -16,7 +16,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** Stores recognised rule statements as instincts with one evidence row per kind, session and day. */
+/**
+ * Stores recognised rule statements and doubts as instincts with one evidence row per kind, session
+ * and day, and keeps each instinct's switched-off, superseded and retired state in line with them.
+ */
 @Service
 @ConditionalOnProperty(name = "hivemem.instincts.enabled", havingValue = "true")
 public class InstinctService {
@@ -24,6 +27,11 @@ public class InstinctService {
     /** Current standing of an instinct, computed from its evidence. */
     public record InstinctState(Instinct instinct, int supportRows, int countedDoubts, int strength,
                                 boolean on) {
+    }
+
+    /** One validated request with the values every write of it shares. */
+    private record Observation(ObserveRequest req, String relation, String source, OffsetDateTime observedAt,
+                               OffsetDateTime now, String createdBy) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(InstinctService.class);
@@ -35,6 +43,9 @@ public class InstinctService {
     static final int MAX_LABEL = 200;
     private static final Duration MAX_AGE = Duration.ofDays(14);
     private static final Duration MAX_AHEAD = Duration.ofMinutes(5);
+    /** Doubt rows of a request are stamped this much after its support row, so they sort after it. */
+    private static final Duration DOUBT_AFTER_SUPPORT = Duration.ofMillis(1);
+    private static final Set<String> KINDS = Set.of("support", "doubt");
     private static final Set<String> RELATIONS = Set.of("same", "opposite", "new");
     private static final Set<String> SCOPES = Set.of("project", "global");
     private static final Set<String> SOURCES = Set.of("user_rule", "tool_fix", "import");
@@ -51,14 +62,13 @@ public class InstinctService {
     }
 
     public ObserveResult observe(AuthPrincipal principal, ObserveRequest req) {
-        // Doubt and reversal are not handled yet; only support statements are stored.
-        if (req == null || !"support".equals(req.kind())) {
+        if (req == null || !KINDS.contains(req.kind())) {
             return ObserveResult.refused("invalid");
         }
+        boolean doubt = "doubt".equals(req.kind());
         String source = req.source() == null || req.source().isBlank() ? "user_rule" : req.source();
         String relation = req.relation() == null ? "new" : req.relation();
-        boolean same = "same".equals(relation);
-        if (!isValid(req, relation, source, same)) {
+        if (!isValid(req, doubt, relation, source)) {
             log.info("instinct observe refused: invalid (trigger={} action={} why={} quote={})",
                     len(req.trigger()), len(req.action()), len(req.why()), len(req.quote()));
             return ObserveResult.refused("invalid");
@@ -70,62 +80,149 @@ public class InstinctService {
         }
 
         OffsetDateTime now = OffsetDateTime.now();
-        OffsetDateTime observedAt = clamp(req.observedAt(), now);
-        String scopeKind = scopeOf(req);
-        String projectKey = "project".equals(scopeKind) ? req.projectKey() : null;
-        String quote = req.quote() == null ? "" : req.quote();
+        Observation obs = new Observation(req, relation, source, clamp(req.observedAt(), now), now,
+                principal.name());
 
         // Embed before taking the instance-wide lock: the call is a network call. A failure
-        // propagates and nothing is stored. A request that merges by text does not use the vector.
-        Float[] vector = same ? null : embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new);
+        // propagates and nothing is stored. Only a statement that may create an instinct needs it.
+        boolean mayCreate = !doubt && !"same".equals(relation);
+        Float[] vector = mayCreate ? embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new) : null;
 
         return repository.inTransaction(() -> {
             repository.advisoryLock();
-
-            Optional<Instinct> target;
-            boolean created = false;
-            if (same) {
-                target = repository.findById(req.instinctId());
-                if (target.isEmpty()) {
-                    return ObserveResult.refused("invalid");
-                }
-            } else {
-                target = repository.findByNormalizedText(scopeKind, projectKey, req.trigger(), req.action());
-            }
-            UUID id;
-            if (target.isPresent()) {
-                id = target.get().id();
-            } else {
-                if (repository.countCreatedOn(now.toLocalDate()) >= properties.getMaxNewPerDay()) {
-                    log.info("instinct observe refused: daily_cap");
-                    return ObserveResult.refused("daily_cap");
-                }
-                // The vector is the embedding of the trigger alone, never trigger plus action.
-                id = repository.insert(scopeKind, projectKey, blankToNull(req.projectLabel()), req.trigger(),
-                        req.action(), req.why() == null ? "" : req.why(), source, blankToNull(req.sourceRef()),
-                        vector, principal.name());
-                created = true;
-            }
-
-            repository.upsertEvidence(id, "support", req.sessionId(), observedAt.toLocalDate(), observedAt,
-                    blankToNull(req.machine()), blankToNull(req.projectKey()), quote, principal.name());
-
-            Instinct current = repository.findById(id).orElseThrow();
-            if ("project".equals(current.scopeKind()) && req.projectKey() != null
-                    && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
-                repository.makeGlobal(id);
-            }
-
-            InstinctState state = state(id, now);
-            log.info("instinct observed id={} created={} supportRows={} strength={}", id, created,
-                    state.supportRows(), state.strength());
-            return new ObserveResult(true, null, id, created, state.supportRows(), state.strength(), state.on(),
-                    state.instinct().scopeKind());
+            return doubt ? observeDoubt(obs) : observeSupport(obs, vector);
         });
     }
 
     public InstinctState state(UUID id) {
         return state(id, OffsetDateTime.now());
+    }
+
+    /** A doubt without a replacement rule: one doubt row on the doubted instinct. */
+    private ObserveResult observeDoubt(Observation obs) {
+        UUID doubted = obs.req().doubtedId();
+        if (repository.findById(doubted).isEmpty()) {
+            return ObserveResult.refused("invalid");
+        }
+        writeDoubt(obs, doubted, null);
+        InstinctState state = state(doubted, obs.now());
+        log.info("instinct doubted id={} countedDoubts={} strength={} on={}", doubted, state.countedDoubts(),
+                state.strength(), state.on());
+        return accepted(state, false);
+    }
+
+    /**
+     * A statement of a rule. It may carry the classifier's doubt on another rule ({@code doubted_id})
+     * and the judge's verdict on how the statement relates to a stored rule ({@code relation},
+     * {@code instinct_id}); both are applied after the support row (see {@link #applyReversal}).
+     */
+    private ObserveResult observeSupport(Observation obs, Float[] vector) {
+        ObserveRequest req = obs.req();
+        // Every instinct the request names must exist before anything is written.
+        if (req.doubtedId() != null && repository.findById(req.doubtedId()).isEmpty()) {
+            return ObserveResult.refused("invalid");
+        }
+        boolean namesARule = !"new".equals(obs.relation());
+        Optional<Instinct> judged = namesARule ? repository.findById(req.instinctId()) : Optional.empty();
+        if (namesARule && judged.isEmpty()) {
+            return ObserveResult.refused("invalid");
+        }
+
+        String scopeKind = scopeOf(req);
+        String projectKey = "project".equals(scopeKind) ? req.projectKey() : null;
+        Optional<Instinct> target = "same".equals(obs.relation())
+                ? judged
+                : repository.findByNormalizedText(scopeKind, projectKey, req.trigger(), req.action());
+        UUID id;
+        boolean created = false;
+        if (target.isPresent()) {
+            id = target.get().id();
+        } else {
+            if (repository.countCreatedOn(obs.now().toLocalDate()) >= properties.getMaxNewPerDay()) {
+                log.info("instinct observe refused: daily_cap");
+                return ObserveResult.refused("daily_cap");
+            }
+            // The vector is the embedding of the trigger alone, never trigger plus action.
+            id = repository.insert(scopeKind, projectKey, blankToNull(req.projectLabel()), req.trigger(),
+                    req.action(), req.why() == null ? "" : req.why(), obs.source(), blankToNull(req.sourceRef()),
+                    vector, obs.createdBy());
+            created = true;
+        }
+
+        repository.upsertEvidence(id, "support", req.sessionId(), obs.observedAt().toLocalDate(),
+                obs.observedAt(), blankToNull(req.machine()), blankToNull(req.projectKey()), quoteOf(req), null,
+                obs.createdBy());
+
+        Instinct current = repository.findById(id).orElseThrow();
+        if ("project".equals(current.scopeKind()) && req.projectKey() != null
+                && !req.projectKey().isBlank() && !req.projectKey().equals(current.projectKey())) {
+            repository.makeGlobal(id);
+        }
+        // A statement switches its rule on again; only the marker path lifts a retirement by hand.
+        if (req.marker()) {
+            repository.restore(id);
+        } else {
+            repository.clearOff(id);
+        }
+        refreshOff(id, obs.now());
+
+        applyReversal(obs, id);
+
+        InstinctState state = state(id, obs.now());
+        log.info("instinct observed id={} created={} relation={} supportRows={} strength={}", id, created,
+                obs.relation(), state.supportRows(), state.strength());
+        return accepted(state, created);
+    }
+
+    /**
+     * The doubt and opposition a statement carries, applied after its support row on
+     * {@code supported}:
+     * <ul>
+     *   <li>classifier doubt on O and judge {@code opposite} of O: O is superseded by the statement;
+     *   <li>otherwise a classifier doubt adds a doubt row on O, and a judge {@code opposite} of P adds
+     *       a doubt row on P that names the statement's instinct.
+     * </ul>
+     * No doubt lands on {@code supported} itself: a replacement whose text merged into the rule it
+     * opposes is a restatement of that rule.
+     */
+    private void applyReversal(Observation obs, UUID supported) {
+        UUID doubted = obs.req().doubtedId();
+        UUID judged = obs.req().instinctId();
+        boolean opposite = "opposite".equals(obs.relation());
+        if (doubted != null && opposite && doubted.equals(judged)) {
+            if (!doubted.equals(supported)) {
+                repository.supersede(doubted, supported);
+                log.info("instinct superseded id={} by={}", doubted, supported);
+            }
+            return;
+        }
+        if (doubted != null && !doubted.equals(supported)) {
+            writeDoubt(obs, doubted, null);
+        }
+        if (opposite && !judged.equals(supported)) {
+            writeDoubt(obs, judged, supported);
+        }
+    }
+
+    /**
+     * One doubt row on {@code target}, recorded whatever the target's state. It is stamped just after
+     * the request's time but keeps the request's calendar day, the day the user spoke.
+     */
+    private void writeDoubt(Observation obs, UUID target, UUID opposedBy) {
+        ObserveRequest req = obs.req();
+        repository.upsertEvidence(target, "doubt", req.sessionId(), obs.observedAt().toLocalDate(),
+                obs.observedAt().plus(DOUBT_AFTER_SUPPORT), blankToNull(req.machine()),
+                blankToNull(req.projectKey()), quoteOf(req), opposedBy, obs.createdBy());
+        refreshOff(target, obs.now());
+    }
+
+    /** Records the moment an instinct's evidence first takes it below the on threshold. */
+    private void refreshOff(UUID id, OffsetDateTime now) {
+        InstinctState state = state(id, now);
+        if (!InstinctStrength.isOn(state.strength(), properties) && state.instinct().offSince() == null) {
+            repository.setOffSince(id, now);
+            log.info("instinct switched off id={} strength={}", id, state.strength());
+        }
     }
 
     private InstinctState state(UUID id, OffsetDateTime now) {
@@ -144,7 +241,12 @@ public class InstinctService {
         return new InstinctState(instinct, c.supportRows(), c.countedDoubts(), strength, on);
     }
 
-    private boolean isValid(ObserveRequest req, String relation, String source, boolean same) {
+    private static ObserveResult accepted(InstinctState state, boolean created) {
+        return new ObserveResult(true, null, state.instinct().id(), created, state.supportRows(), state.strength(),
+                state.on(), state.instinct().scopeKind());
+    }
+
+    private boolean isValid(ObserveRequest req, boolean doubt, String relation, String source) {
         if (!RELATIONS.contains(relation) || !SOURCES.contains(source)) {
             return false;
         }
@@ -154,11 +256,18 @@ public class InstinctService {
         if (req.sessionId() == null || req.sessionId().isBlank()) {
             return false;
         }
-        if (same && req.instinctId() == null) {
-            return false;
-        }
-        if (!same && (blank(req.trigger()) || blank(req.action()))) {
-            return false;
+        if (doubt) {
+            if (req.doubtedId() == null) {
+                return false;
+            }
+        } else {
+            // same and opposite name the stored rule the judge compared the statement with.
+            if (!"new".equals(relation) && req.instinctId() == null) {
+                return false;
+            }
+            if (!"same".equals(relation) && (blank(req.trigger()) || blank(req.action()))) {
+                return false;
+            }
         }
         return len(req.trigger()) <= MAX_TRIGGER && len(req.action()) <= MAX_ACTION
                 && len(req.why()) <= MAX_WHY && len(req.quote()) <= MAX_QUOTE
@@ -170,6 +279,10 @@ public class InstinctService {
     private static String scopeOf(ObserveRequest req) {
         boolean project = "project".equals(req.scope()) && !blank(req.projectKey());
         return project ? "project" : "global";
+    }
+
+    private static String quoteOf(ObserveRequest req) {
+        return req.quote() == null ? "" : req.quote();
     }
 
     /** Keeps the client's offset (it decides the calendar day) but bounds the instant. */

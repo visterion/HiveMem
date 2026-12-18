@@ -3,6 +3,7 @@ package com.hivemem.instinct;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -84,21 +85,28 @@ public class InstinctRepository {
         return r.get("id", UUID.class);
     }
 
-    /** One row per instinct, kind, session and day; the newest statement wins, whatever the arrival order. */
+    /**
+     * One row per instinct, kind, session and day; the newest statement wins, whatever the arrival
+     * order. {@code opposedBy} names the instinct a doubt row was opposed by; a merge never drops
+     * such a link, so a later plain doubt on the same session and day keeps it.
+     */
     public void upsertEvidence(UUID instinctId, String kind, String sessionId, LocalDate observedOn,
                                OffsetDateTime observedAt, String machine, String projectKey, String quote,
-                               String createdBy) {
+                               UUID opposedBy, String createdBy) {
         dsl.execute("""
                 INSERT INTO instinct_evidence (instinct_id, kind, session_id, observed_on, observed_at,
-                                               machine, project_key, quote, created_by)
-                VALUES (?, ?, ?, ?::date, ?::timestamptz, ?, ?, ?, ?)
+                                               machine, project_key, quote, opposed_by, created_by)
+                VALUES (?, ?, ?, ?::date, ?::timestamptz, ?, ?, ?, ?, ?)
                 ON CONFLICT (instinct_id, kind, session_id, observed_on)
                 DO UPDATE SET
                     observed_at = GREATEST(instinct_evidence.observed_at, EXCLUDED.observed_at),
                     quote = CASE WHEN EXCLUDED.observed_at >= instinct_evidence.observed_at
-                                 THEN EXCLUDED.quote ELSE instinct_evidence.quote END
+                                 THEN EXCLUDED.quote ELSE instinct_evidence.quote END,
+                    opposed_by = CASE WHEN EXCLUDED.observed_at >= instinct_evidence.observed_at
+                                      THEN COALESCE(EXCLUDED.opposed_by, instinct_evidence.opposed_by)
+                                      ELSE COALESCE(instinct_evidence.opposed_by, EXCLUDED.opposed_by) END
                 """, instinctId, kind, sessionId, observedOn, observedAt, machine, projectKey, quote,
-                createdBy);
+                opposedBy, createdBy);
     }
 
     /**
@@ -158,6 +166,50 @@ public class InstinctRepository {
                 WHERE id = ?
                   AND (off_since IS NOT NULL OR superseded_by IS NOT NULL OR retired_reason = 'dormant')
                 """, id);
+    }
+
+    /**
+     * Brings an instinct back whatever switched it off, a retirement made by hand included: the
+     * marker path of a support row.
+     */
+    public void restore(UUID id) {
+        dsl.execute("""
+                UPDATE instincts
+                SET off_since = NULL,
+                    superseded_by = NULL,
+                    superseded_announced_at = NULL,
+                    retired_at = NULL,
+                    retired_reason = NULL
+                WHERE id = ?
+                  AND (off_since IS NOT NULL OR superseded_by IS NOT NULL OR retired_at IS NOT NULL)
+                """, id);
+    }
+
+    /** Marks {@code oldId} as replaced by {@code newId}; a new replacement is announced afresh. */
+    public void supersede(UUID oldId, UUID newId) {
+        dsl.execute("""
+                UPDATE instincts SET superseded_by = ?, superseded_announced_at = NULL
+                WHERE id = ? AND superseded_by IS DISTINCT FROM ?
+                """, newId, oldId, newId);
+    }
+
+    /** Retires an instinct now with the given reason ({@code manual} or {@code dormant}). */
+    public void retire(UUID id, String reason) {
+        dsl.execute("UPDATE instincts SET retired_at = now(), retired_reason = ? WHERE id = ?", reason, id);
+    }
+
+    /**
+     * Retires as dormant every instinct switched off more than {@code days} days before {@code now}
+     * and not retired yet.
+     *
+     * @return the ids of the instincts retired by this call
+     */
+    public List<UUID> retireDormant(OffsetDateTime now, int days) {
+        return dsl.fetch("""
+                UPDATE instincts SET retired_at = ?::timestamptz, retired_reason = 'dormant'
+                WHERE off_since < ?::timestamptz - make_interval(days => ?) AND retired_at IS NULL
+                RETURNING id
+                """, now, now, days).getValues("id", UUID.class);
     }
 
     public void makeGlobal(UUID id) {

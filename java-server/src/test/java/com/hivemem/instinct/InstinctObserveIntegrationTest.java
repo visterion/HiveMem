@@ -242,7 +242,7 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
     }
 
     @Test
-    void doubtKindIsNotHandledYet() {
+    void doubtWithoutADoubtedIdIsInvalid() {
         ObserveResult r = service.observe(principal, new ObserveRequest("doubt", null, null, null, false,
                 OffsetDateTime.now(), "s1", null, null, null, "global", TRIGGER, ACTION, "", "q", null, null));
         assertThat(r.accepted()).isFalse();
