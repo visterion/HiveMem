@@ -259,9 +259,36 @@ class RulePathTest(CaptureCase):
         body = self.observed()[0]
         self.assertEqual((body["relation"], body["instinct_id"]), ("opposite", UUID1))
 
+    def test_rule_judged_an_exception_is_sent_as_new(self):
+        doubt = classified(kind="doubt", rule_id="R01")
+        for classify, doubted in ((classified(), None), (doubt, session_rule(1)["id"])):
+            with self.subTest(doubted=doubted):
+                self.instance.requests.clear()
+                child = FakeChild(classify=classify, judge={"relation": "exception", "id": "R01"})
+                with mock.patch.object(hi, "run_child", child):
+                    self.seed(prompt_seq=1, rules=[session_rule(1)])
+                    self.capture()
+                body = self.observed()[0]
+                self.assertEqual((body["kind"], body["relation"], body.get("doubted_id")), ("support", "new", doubted))
+                self.assertNotIn("instinct_id", body)
+                # The server knows three relations; the fourth word never reaches it.
+                self.assertNotIn("exception", json.dumps([r["body"] for r in self.instance.requests]))
+
+    def test_an_unknown_relation_or_an_answer_without_id_is_no_verdict(self):
+        for judged in ({"relation": "narrower", "id": "R01"}, {"relation": "exception"}):
+            with self.subTest(judged=judged):
+                self.instance.requests.clear()
+                queued = len(hi.Outbox(self.outbox_dir).entries())
+                with mock.patch.object(hi, "run_child", FakeChild(classify=classified(), judge=judged)):
+                    self.seed(prompt_seq=1)
+                    self.capture()
+                self.assertEqual(self.observed(), [])
+                self.assertEqual(len(hi.Outbox(self.outbox_dir).entries()), queued + 1)
+
     def test_judge_id_not_in_the_list_makes_the_relation_new(self):
         for judged in ({"relation": "same", "id": "R07"}, {"relation": "same", "id": UUID1},
-                       {"relation": "opposite", "id": ""}):
+                       {"relation": "opposite", "id": ""}, {"relation": "exception", "id": ""},
+                       {"relation": "exception", "id": "R07"}):
             with self.subTest(judged=judged):
                 self.instance.requests.clear()
                 with mock.patch.object(hi, "run_child", FakeChild(classify=classified(), judge=judged)):

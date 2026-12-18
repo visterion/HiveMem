@@ -1284,7 +1284,8 @@ def _judged(ctx, rule, project, health, tally):
             health.child_failed(_child["error"] or "no_output")
         return KEEP, None, None
     instinct_id = _id_for_label(answer["id"], items)
-    if answer["relation"] == "new" or instinct_id is None:
+    # An exception leaves the rule it was carved out of in place: for the server it is a new rule.
+    if answer["relation"] in ("new", "exception") or instinct_id is None:
         return None, "new", None
     return None, answer["relation"], instinct_id
 
@@ -2064,7 +2065,7 @@ def _entry():
 # Model prompts and output schemas (measured as they stand: change one only with a new measurement)
 # CLASSIFY_*: does a typed prompt state a working rule or doubt an active one.
 # FORMULATE_*: the marker path ("new rule: ..."), always a rule.
-# JUDGE_*: is a new rule the same as, the opposite of, or unrelated to stored ones.
+# JUDGE_*: is a new rule the same as, the opposite of, an exception to, or unrelated to stored ones.
 # --------------------------------------------------------------------------------------------
 
 CLASSIFY_SYSTEM = """You read one message a user typed to an AI coding assistant and decide how it relates to the assistant's working rules.
@@ -2102,10 +2103,11 @@ JUDGE_SYSTEM = """You compare one new working rule with a list of existing worki
 
 Answer with exactly one relation:
 - "same": an existing rule covers the same situation and gives the same instruction, even if worded differently or in another project. Set id to that rule.
-- "opposite": an existing rule covers the same situation but the new rule gives a contrary instruction that replaces it as a whole, so both cannot hold. Set id to that rule.
-- "new": neither. Rules that only share a topic, or that could both be followed, are "new". So is an exception: a new rule that covers only part of the cases of an existing rule, which can still hold for the remaining cases, is "new" even if it contradicts that rule in its own cases. When unsure, answer "new". Set id to an empty string."""
+- "opposite": the new rule takes the place of an existing rule. Whenever the existing rule would apply, the new one asks for the contrary, for something else instead, or changes a part of the instruction, so the existing rule is no longer followed as written. Set id to that rule.
+- "exception": the new rule asks for something different from an existing rule, but only in a narrower case that it names (a kind of file, a size, a place, an occasion); outside that case the existing rule still applies unchanged. A rule that asks for the same thing is never an exception, and neither is one that applies every time the existing rule would. Set id to that rule.
+- "new": none of these. Rules that only share a topic, or that could both be followed, are "new". When unsure, answer "new". Set id to an empty string."""
 
-JUDGE_SCHEMA = '{"type": "object", "properties": {"relation": {"type": "string", "enum": ["same", "opposite", "new"]}, "id": {"type": "string"}}, "required": ["relation", "id"], "additionalProperties": false}'
+JUDGE_SCHEMA = '{"type": "object", "properties": {"relation": {"type": "string", "enum": ["same", "opposite", "exception", "new"]}, "id": {"type": "string"}}, "required": ["relation", "id"], "additionalProperties": false}'
 
 
 if __name__ == "__main__":

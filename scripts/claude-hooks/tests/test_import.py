@@ -657,6 +657,19 @@ class FixRoundOneTest(ImportCase):
 
 
 class ContradictionTest(ImportCase):
+    def test_a_file_the_judge_calls_an_exception_is_imported_as_new(self):
+        self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": [
+            {"id": UUID1, "trigger": "When committing code", "action": "Format first."}]})
+        self.use_child(judge={"relation": "exception", "id": "R01"})
+        self.write("a.md", BODY_A)
+        code, out, err = self.run_import()
+        self.assertEqual(code, 0)
+        body = self.observed()[0]
+        self.assertEqual(body["relation"], "new")
+        self.assertNotIn("instinct_id", body)
+        self.assertIn("imported: 1", out)
+        self.assertNotIn("contradicts", err)
+
     def test_a_file_the_judge_calls_opposite_is_not_imported(self):
         self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": [
             {"id": UUID1, "trigger": "When committing code", "action": "Never run the formatter."}]})

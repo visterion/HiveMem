@@ -206,7 +206,8 @@ class ModelEval:
 
     def judge(self, candidates, rule):
         """(relation, rule id or None), or None when the call failed. An id that names no listed
-        rule makes the relation "new", as in the client."""
+        rule makes the relation "new", as in the client. "exception", which the client sends as
+        "new", is kept here so that a miss can name it."""
         answer = self.call(hi.JUDGE_SYSTEM, hi.JUDGE_SCHEMA, hi.judge_input(candidates, rule))
         if answer is None:
             return None
@@ -277,9 +278,10 @@ class ModelEval:
 
     def doubts_with_replacement(self, item, index, row):
         """A reversal counts when the judge calls the replacement the opposite of the doubted rule;
-        an exception (the rule kept in general, one case carved out) only when it calls it new: the
-        server then records a doubt and keeps the exception as a rule of its own. An exception
-        called the opposite would replace the general rule."""
+        an exception (the rule kept in general, one case carved out) when it calls it an exception
+        or new, which are the same to the client: the server then records a doubt and keeps the
+        exception as a rule of its own. An exception called the opposite would replace the general
+        rule."""
         reversal = item.get("expect", "reversal") == "reversal"
         rules = self._rules_of(item)
         decision, stage, right = self._doubt(item, rules)
@@ -294,7 +296,8 @@ class ModelEval:
                     stage = FAILED
                 else:
                     stage = judge_stage(*verdict)
-                    counted = verdict == (("opposite", item["target"]) if reversal else ("new", None))
+                    counted = (verdict == ("opposite", item["target"]) if reversal
+                               else verdict[0] in ("exception", "new"))
         part = row.parts["reversals" if reversal else "exceptions"]
         if counted:
             with self.lock:

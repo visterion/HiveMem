@@ -70,10 +70,12 @@ Then up to three small model calls run through `claude -p` (default model `haiku
    action, the reason you gave (*why*), a scope (project or global) and a verbatim quote of your
    words. The rule's wording is never taken from Claude's message or from pasted text.
 3. **Judge.** The client asks the server for the stored rules nearest to the new trigger
-   (`/hooks/instincts/nearby`). If there are any, the judge says whether the new rule is the
-   **same** as one of them, the **opposite** of one (it replaces that instruction as a whole), or
-   **new** (which includes an exception: a rule for only part of the cases of a stored one). With no
-   candidates nothing is judged.
+   (`/hooks/instincts/nearby`). If there are any, the judge gives one of four answers: the new rule
+   is the **same** as one of them, the **opposite** of one (it takes that rule's place), an
+   **exception** to one (it carves out a narrower case, and the stored rule still makes sense for the
+   rest), or **new**. The client treats an exception exactly like a new rule and sends it as `new`;
+   the separate answer only keeps the judge from calling it the opposite. With no candidates nothing
+   is judged.
 
 The client checks every answer before it sends anything: the quote must occur in what you typed
 (not in a pasted block) and have at least 2 words and 8 characters, the texts must fit their
@@ -123,10 +125,10 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   (superseded) by the new one at once. When the two do not name the same rule, the doubted rule gets
   a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
   two linked opposites only the one stated more recently is injected. If the judge calls a reversal
-  new, the old rule is not replaced: it gets one doubt and stays beside the new rule until you
-  doubt it again or retire it.
+  new or an exception, the old rule is not replaced: it gets one doubt and stays beside the new
+  rule until you doubt it again or retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
-  before deleting anything"), the judge is told to call the new rule new. The general rule then
+  before deleting anything"), the judge is to call the new rule an exception. The general rule then
   **stays** and gets one doubt, and the exception is stored as a rule of its own. Stating the general
   rule again makes that doubt stop counting. If the judge still calls an exception the opposite, the
   general rule is replaced; the notice `HiveMem replaced: …` shows it, and `restore` brings the
@@ -420,7 +422,7 @@ every role that is not realm-scoped. Bodies are JSON with snake_case field names
 | Field | Meaning |
 |---|---|
 | `kind` | `support` (a rule statement) or `doubt` (required) |
-| `relation` | `same`, `opposite` or `new` (default `new`): the judge's verdict |
+| `relation` | `same`, `opposite` or `new` (default `new`): the judge's verdict; the client sends an exception as `new` |
 | `instinct_id` | the stored rule the judge named; required for `same` and `opposite` |
 | `doubted_id` | the rule doubted; required for `doubt`, optional on `support` (a doubt with a replacement) |
 | `trigger`, `action`, `why` | the rule; at most 300, 400, 400 characters; `trigger` and `action` required unless `relation` is `same` |
@@ -480,7 +482,7 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
   statement that is not an import.
 - The same rule noted in a second project's memory makes the rule global.
 - A file whose rule the judge calls the opposite of a stored rule is skipped and reported, not
-  imported.
+  imported. An exception to a stored rule is imported as a new rule.
 - The same file on a second machine counts as a second source (its session id carries the machine
   name).
 - With a `hook` token (`HIVEMEM_HOOK_TOKEN`) the import is subject to the daily cap of new rules;
@@ -573,7 +575,7 @@ seeing their result has used them up and must write new ones.
 | 20 paraphrase pairs (a stored rule and a prompt that says it in other words, also across German and English) | at least 18 judged `same` as the right rule, among five distractor rules |
 | 20 non-pairs (same topic, an instruction that can hold beside the stored one) | none judged `same` |
 | 10 opposites | at least 8 judged `opposite` of the right rule |
-| 17 doubts with a replacement, of two kinds (see below) | at most 2 misses: the classifier names the right rule and a replacement, and the judge calls a *reversal* the opposite of that rule and an *exception* new |
+| 17 doubts with a replacement, of two kinds (see below) | at most 2 misses: the classifier names the right rule and a replacement, and the judge calls a *reversal* the opposite of that rule and an *exception* an exception or new |
 | 10 doubts without a replacement | at least 8 recognised as a doubt of the right rule, without a replacement |
 | 5 endorsements ("yes, always like that" after Claude's proposal) | none would be stored |
 | 5 marker prompts | all stored |
@@ -589,8 +591,8 @@ whole ("answer in English from now on" against "reply in German"); the judge mus
 replacement the opposite of the doubted rule, and the server then replaces the old rule with the new
 one. An **exception** carves one case out of a rule that still holds for the rest ("no need to ask
 for temp files, only for real data" against "ask before deleting anything"); the judge must call it
-new. An exception that the judge calls the opposite is a miss, because the server would replace the
-general rule with it.
+an exception or new, which have the same effect. An exception that the judge calls the opposite is a
+miss, because the server would replace the general rule with it.
 
 Results vary a little from run to run, because the model's verdicts do. A threshold missed by one
 item is a reason to re-run the set with `--repeat` (for example
