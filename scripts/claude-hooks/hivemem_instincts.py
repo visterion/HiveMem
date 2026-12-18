@@ -1857,8 +1857,9 @@ def _stop_on_status(status, endpoint):
 
 
 def _import_send(ctx, observation):
-    """nearby, the judge and observe for one observation: the observe answer. Raises _ImportStop
-    when the server or the model is not available."""
+    """nearby, the judge and observe for one observation: the observe answer, or
+    {"accepted": False, "contradicts": <id>} without an observe call when the judge calls the rule
+    the opposite of a stored one. Raises _ImportStop when the server or the model is not available."""
     rule = {k: observation[k] for k in ("trigger", "action")}
     ctx.nearby_status = None
     outcome, relation, instinct_id = _judged(ctx, rule, observation.get("project_key"), _Uncounted(),
@@ -1868,6 +1869,9 @@ def _import_send(ctx, observation):
         raise _ImportStop("the server or the model was not available (nearby or judge)")
     if outcome == DROPPED:
         return {"accepted": False, "reason": "nearby refused (status %s)" % ctx.nearby_status}
+    if relation == "opposite":
+        # An import is a note written earlier: it must not set up a contradicting pair nobody linked.
+        return {"accepted": False, "contradicts": instinct_id}
     body = _without_none(dict(observation, relation=relation, instinct_id=instinct_id))
     status, data = request("/hooks/instincts/observe", body, ctx.env, None)
     _stop_on_status(status, "observe")
@@ -1979,6 +1983,8 @@ def cmd_import_memories(argv, env, stdout, stderr):
                     warn("%s: imported but not recorded (%s); a later run sends it again" % (name, e.strerror or e))
                     continue
                 say("%s: imported (%s)" % (name, kind))
+            elif answer.get("contradicts"):
+                skip(name, "contradicts an existing rule (%s), not imported" % answer["contradicts"])
             elif answer.get("reason") == "daily_cap":
                 warn("stopped at %s: the server's daily cap of new instincts is reached; %d files remain. "
                      "An admin token (HIVEMEM_ADMIN_TOKEN) is not capped; otherwise run again tomorrow."

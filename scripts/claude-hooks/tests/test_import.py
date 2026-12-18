@@ -528,9 +528,6 @@ class FrontMatterTest(unittest.TestCase):
         self.assertFalse(hi.is_feedback(meta))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class FixRoundOneTest(ImportCase):
     def test_a_project_not_on_this_machine_is_skipped_before_the_model_call(self):
@@ -657,3 +654,22 @@ class FixRoundOneTest(ImportCase):
         code, out, _ = self.run_import(env=self.env(HIVEMEM_INSTINCT_STATE_DIR=os.path.join(self._tmp.name, "s2")))
         self.assertEqual(self.instance.requests, [])
         self.assertIn("already imported", out)
+
+
+class ContradictionTest(ImportCase):
+    def test_a_file_the_judge_calls_opposite_is_not_imported(self):
+        self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": [
+            {"id": UUID1, "trigger": "When committing code", "action": "Never run the formatter."}]})
+        self.use_child(judge={"relation": "opposite", "id": "R01"})
+        self.write("a.md", BODY_A)
+        self.write("b.md", BODY_B)
+        code, out, err = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertIn("a.md: contradicts an existing rule (%s), not imported" % UUID1, err)
+        self.assertEqual(self.observed(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.outbox_dir, "imported.json")))
+        self.assertIn("skipped: 2", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
