@@ -175,6 +175,11 @@ public class InstinctService {
         // Embed before taking the instance-wide lock: the call is a network call. A failure
         // propagates and nothing is stored. Only a statement that may create an instinct needs it.
         boolean mayCreate = !doubt && !"same".equals(relation);
+        // A re-sent import changes nothing and needs no vector: an embedding outage must not fail it.
+        // The check inside the transaction stays authoritative.
+        if (mayCreate && "import".equals(source) && repository.findSupportBySession(req.sessionId()).isPresent()) {
+            mayCreate = false;
+        }
         Float[] vector = mayCreate ? embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new) : null;
 
         return repository.inTransaction(() -> {
@@ -362,11 +367,11 @@ public class InstinctService {
         ObserveRequest req = obs.req();
         boolean imported = "import".equals(obs.source());
         // An import source maps to at most one instinct and one support row, for ever: a re-run, or a
-        // re-send whose old file time was clamped to another day, lands on the row it made before.
+        // re-send whose old file time was clamped to another day, changes nothing at all, not even the
+        // row's time (a time moved forward would reset the decay and overtake later doubts).
         if (imported) {
             Optional<UUID> before = repository.findSupportBySession(req.sessionId());
             if (before.isPresent()) {
-                repository.refreshSupport(before.get(), req.sessionId(), obs.observedAt(), quoteOf(req));
                 InstinctState state = state(before.get(), obs.now());
                 log.info("instinct import repeated id={} supportRows={}", before.get(), state.supportRows());
                 return accepted(state, false);
@@ -397,7 +402,11 @@ public class InstinctService {
                 log.info("instinct observe refused: daily_cap");
                 return ObserveResult.refused("daily_cap");
             }
-            // The vector is the embedding of the trigger alone, never trigger plus action.
+            // The vector is the embedding of the trigger alone, never trigger plus action. It is null only
+            // when a re-sent import's row vanished after the read outside the lock.
+            if (vector == null) {
+                vector = embeddingClient.encodeDocument(req.trigger()).toArray(Float[]::new);
+            }
             id = repository.insert(scopeKind, projectKey, blankToNull(req.projectLabel()), req.trigger(),
                     req.action(), req.why() == null ? "" : req.why(), obs.source(), blankToNull(req.sourceRef()),
                     vector, obs.createdBy());
@@ -548,6 +557,10 @@ public class InstinctService {
         // The import namespace is reserved for imports, so the import's lookup of an earlier row by
         // session id can only ever meet rows that an import wrote.
         if ("import".equals(source) != req.sessionId().startsWith(IMPORT_SESSION_PREFIX)) {
+            return false;
+        }
+        // The import namespace carries support rows only.
+        if (doubt && "import".equals(source)) {
             return false;
         }
         if (doubt) {

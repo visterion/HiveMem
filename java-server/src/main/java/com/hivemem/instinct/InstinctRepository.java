@@ -124,22 +124,10 @@ public class InstinctRepository {
     }
 
     /**
-     * Refreshes the support rows of a session on an instinct by the newest-wins rule of
-     * {@link #upsertEvidence}: observed_at only moves forward, the quote follows the newer time.
-     * observed_on is never changed and no row is added.
-     */
-    public void refreshSupport(UUID instinctId, String sessionId, OffsetDateTime observedAt, String quote) {
-        dsl.execute("""
-                UPDATE instinct_evidence
-                SET quote = CASE WHEN ?::timestamptz >= observed_at THEN ? ELSE quote END,
-                    observed_at = GREATEST(observed_at, ?::timestamptz)
-                WHERE instinct_id = ? AND kind = 'support' AND session_id = ?
-                """, observedAt, quote, observedAt, instinctId, sessionId);
-    }
-
-    /**
      * Support rows, newest support time, and the doubts that count: those newer than the newest
-     * support row and, while the instinct has not been switched off, not older than the lapse.
+     * support row that is not an import's (an import is a note written earlier, it never cancels a
+     * doubt; without such a row every doubt counts) and, while the instinct has not been switched
+     * off, not older than the lapse. The newest support time, the decay reference, counts all rows.
      */
     public Counts counts(UUID instinctId, OffsetDateTime now, int lapseDays) {
         Record r = dsl.fetchOne("""
@@ -151,7 +139,8 @@ public class InstinctRepository {
                   (SELECT count(*) FROM instinct_evidence d
                     WHERE d.instinct_id = i.id AND d.kind = 'doubt'
                       AND d.observed_at > COALESCE((SELECT max(s.observed_at) FROM instinct_evidence s
-                                                     WHERE s.instinct_id = i.id AND s.kind = 'support'),
+                                                     WHERE s.instinct_id = i.id AND s.kind = 'support'
+                                                       AND s.session_id NOT LIKE 'import:%'),
                                                    '-infinity'::timestamptz)
                       AND (i.off_since IS NOT NULL
                            OR d.observed_at >= ?::timestamptz - make_interval(days => ?))) AS doubts

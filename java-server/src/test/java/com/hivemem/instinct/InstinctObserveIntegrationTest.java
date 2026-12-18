@@ -212,26 +212,56 @@ class InstinctObserveIntegrationTest extends InstinctTestSupport {
         return count("SELECT count(*) FROM instinct_evidence WHERE instinct_id = ? AND kind = 'support'", id);
     }
 
-    @Test
-    void theSameImportOnTwoDaysKeepsOneSupportRow() {
-        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(3), TRIGGER, "first wording");
-        assertThat(first.created()).isTrue();
+    private org.jooq.Record importRow(UUID id) {
+        return instinctTestDsl.fetchOne("""
+                SELECT observed_on, observed_at, quote, machine, project_key, created_by
+                FROM instinct_evidence WHERE instinct_id = ? AND kind = 'support'
+                """, id);
+    }
 
-        ObserveResult again = importOf("new", null, OffsetDateTime.now().minusDays(1), TRIGGER, "second wording");
+    @Test
+    void theSameImportTwoWeeksLaterChangesNothing() {
+        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(13), TRIGGER, "first wording");
+        assertThat(first.created()).isTrue();
+        // Two more weeks pass: the row is three weeks old now, its strength has decayed.
+        instinctTestDsl.execute("UPDATE instinct_evidence SET observed_on = observed_on - 7, "
+                + "observed_at = observed_at - interval '7 days' WHERE instinct_id = ?", first.instinctId());
+        int before = service.state(first.instinctId()).strength();
+        var rowBefore = importRow(first.instinctId());
+
+        ObserveResult again = importOf("new", null, OffsetDateTime.now(), TRIGGER, "second wording");
 
         assertThat(again.accepted()).isTrue();
         assertThat(again.created()).isFalse();
         assertThat(again.instinctId()).isEqualTo(first.instinctId());
         assertThat(again.supportRows()).isEqualTo(1);
-        assertThat(again.strength()).isEqualTo(first.strength());
-        assertThat(supportRows(first.instinctId())).isEqualTo(1);
-        var row = instinctTestDsl.fetchOne(
-                "SELECT observed_on, observed_at, quote FROM instinct_evidence WHERE instinct_id = ?", first.instinctId());
-        assertThat(row.get("observed_on", java.time.LocalDate.class))
-                .isEqualTo(OffsetDateTime.now().minusDays(3).toLocalDate());
-        assertThat(row.get("observed_at", OffsetDateTime.class).toLocalDate())
-                .isEqualTo(OffsetDateTime.now().minusDays(1).toLocalDate());
-        assertThat(row.get("quote", String.class)).isEqualTo("second wording");
+        assertThat(again.strength()).isEqualTo(before).isLessThan(first.strength());
+        assertThat(importRow(first.instinctId())).isEqualTo(rowBefore);
+    }
+
+    @Test
+    void aResentImportNeedsNoEmbedding() {
+        ObserveResult first = importOf("new", null, OffsetDateTime.now().minusDays(2), TRIGGER, "q");
+        recordingEmbeddingClient.failAll = true;
+
+        ObserveResult again = importOf("new", null, OffsetDateTime.now(), "When writing any commit message", "q");
+
+        assertThat(again.accepted()).isTrue();
+        assertThat(again.created()).isFalse();
+        assertThat(again.instinctId()).isEqualTo(first.instinctId());
+    }
+
+    @Test
+    void aDoubtFromAnImportIsRefused() {
+        ObserveResult rule = observeNew("s1", OffsetDateTime.now());
+
+        ObserveResult r = service.observe(principal, new ObserveRequest("doubt", null, null, rule.instinctId(), false,
+                OffsetDateTime.now(), IMPORT_KEY, "box-1", "proj-a", "Project A", null, null, null, null, "q",
+                "import", "rule.md"));
+
+        assertThat(r.accepted()).isFalse();
+        assertThat(r.reason()).isEqualTo("invalid");
+        assertThat(count("SELECT count(*) FROM instinct_evidence WHERE kind = 'doubt'")).isZero();
     }
 
     @Test

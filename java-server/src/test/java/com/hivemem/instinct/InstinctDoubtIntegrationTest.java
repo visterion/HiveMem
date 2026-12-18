@@ -24,6 +24,7 @@ class InstinctDoubtIntegrationTest extends InstinctTestSupport {
     @Autowired InstinctService service;
     @Autowired InstinctRepository repository;
     @Autowired InstinctDecaySweep sweep;
+    @Autowired InstinctProperties properties;
 
     private final AuthPrincipal principal = new AuthPrincipal("hook-test", AuthRole.ADMIN);
 
@@ -577,6 +578,63 @@ class InstinctDoubtIntegrationTest extends InstinctTestSupport {
         assertThat(scopeKind(o)).isEqualTo("global");
         assertThat(instinct(o).get("retired_reason", String.class)).isEqualTo("manual");
         assertThat(instinct(o).get("retired_at", OffsetDateTime.class)).isNotNull();
+    }
+
+    private Record supportRow(UUID id, String session) {
+        return instinctTestDsl.fetchOne("""
+                SELECT observed_on, observed_at, quote, machine, project_key
+                FROM instinct_evidence WHERE instinct_id = ? AND kind = 'support' AND session_id = ?
+                """, id, session);
+    }
+
+    private static final String IMPORT_SESSION = "import:box-1:-work-demo/rule.md";
+
+    @Test
+    void aResentImportKeepsItsRowAndALaterDoubtStillCounts() {
+        UUID o = importOf(null, "new", daysAgo(30), TRIGGER, ACTION).instinctId();  // clamped to 14 days ago
+        assertThat(doubt(o, OffsetDateTime.now().minusDays(12), "s-doubt").accepted()).isTrue();
+        // A week passes: both rows are a week older.
+        instinctTestDsl.execute("UPDATE instinct_evidence SET observed_on = observed_on - 7, "
+                + "observed_at = observed_at - interval '7 days' WHERE instinct_id = ?", o);
+        var rowBefore = supportRow(o, IMPORT_SESSION);
+        InstinctService.InstinctState before = service.state(o);
+        assertThat(before.countedDoubts()).isEqualTo(1);
+
+        ObserveResult again = importOf(null, "new", daysAgo(30), TRIGGER, ACTION);
+
+        assertThat(again.instinctId()).isEqualTo(o);
+        assertThat(supportRow(o, IMPORT_SESSION)).isEqualTo(rowBefore);
+        assertThat(service.state(o).countedDoubts()).isEqualTo(1);
+        assertThat(service.state(o).strength()).isEqualTo(before.strength());
+    }
+
+    @Test
+    void aFreshImportDoesNotCancelEarlierDoubts() {
+        UUID o = rule(TRIGGER, ACTION, daysAgo(5), "s1");
+        assertThat(doubt(o, daysAgo(4), "s2").accepted()).isTrue();
+        assertThat(doubt(o, daysAgo(3), "s3").accepted()).isTrue();
+
+        ObserveResult r = importOf(o, "same", daysAgo(1), null, null);
+
+        assertThat(r.accepted()).isTrue();
+        assertThat(service.state(o).countedDoubts()).isEqualTo(2);
+        assertThat(r.strength()).isEqualTo(properties.getBaseStrength() + properties.getSupportStep()
+                - 2 * properties.getDoubtPenalty());
+    }
+
+    @Test
+    void aRuleKnownOnlyFromAnImportIsSwitchedOffByThreeDoubtsAndBackOnByAStatement() {
+        UUID o = importOf(null, "new", daysAgo(1), TRIGGER, ACTION).instinctId();
+        // Doubts the user cast before the file's time: an import never cancels a doubt.
+        doubtOnThreeDays(o, 4);
+
+        assertThat(service.state(o).countedDoubts()).isEqualTo(3);
+        assertThat(service.state(o).on()).isFalse();
+
+        ObserveResult restated = restate(o, OffsetDateTime.now(), "s9", false);
+
+        assertThat(restated.on()).isTrue();
+        assertThat(service.state(o).countedDoubts()).isZero();
     }
 
     @Test
