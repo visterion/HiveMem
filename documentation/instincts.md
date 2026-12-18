@@ -71,8 +71,9 @@ Then up to three small model calls run through `claude -p` (default model `haiku
    words. The rule's wording is never taken from Claude's message or from pasted text.
 3. **Judge.** The client asks the server for the stored rules nearest to the new trigger
    (`/hooks/instincts/nearby`). If there are any, the judge says whether the new rule is the
-   **same** as one of them, the **opposite** of one, or **new**. With no candidates nothing is
-   judged.
+   **same** as one of them, the **opposite** of one (it replaces that instruction as a whole), or
+   **new** (which includes an exception: a rule for only part of the cases of a stored one). With no
+   candidates nothing is judged.
 
 The client checks every answer before it sends anything: the quote must occur in what you typed
 (not in a pasted block) and have at least 2 words and 8 characters, the texts must fit their
@@ -117,11 +118,17 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
 - **Off stays off.** The first time a rule drops below the threshold it is marked as switched off.
   From then on its doubts no longer lapse, so it does not come back by waiting; only stating the
   rule again brings it back.
-- **Reversal.** When you reject a session rule and say what to do instead, and the judge calls the
-  new rule the opposite of the same stored rule, the old rule is **replaced** (superseded) by the
-  new one at once. When the two do not name the same rule, the doubted rule gets a doubt, and a
-  rule the judge calls the opposite gets a doubt that links it to the new rule; of two linked
-  opposites only the one stated more recently is injected.
+- **Reversal.** When you reject a session rule as a whole and say what to do instead, and the judge
+  calls the new rule the opposite of the same stored rule, the old rule is **replaced**
+  (superseded) by the new one at once. When the two do not name the same rule, the doubted rule gets
+  a doubt, and a rule the judge calls the opposite gets a doubt that links it to the new rule; of
+  two linked opposites only the one stated more recently is injected.
+- **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
+  before deleting anything"), the judge is told to call the new rule new. The general rule then
+  **stays** and gets one doubt, and the exception is stored as a rule of its own. Stating the general
+  rule again makes that doubt stop counting. If the judge still calls an exception the opposite, the
+  general rule is replaced; the notice `HiveMem replaced: …` shows it, and `restore` brings the
+  general rule back.
 - **Restating a replaced rule** brings it back and keeps the pair linked: the replacement gets one
   doubt that names the restated rule.
 - **The daily sweep** (shortly after start-up, then every 24 hours) marks rules that have fallen

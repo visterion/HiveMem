@@ -2102,8 +2102,8 @@ JUDGE_SYSTEM = """You compare one new working rule with a list of existing worki
 
 Answer with exactly one relation:
 - "same": an existing rule covers the same situation and gives the same instruction, even if worded differently or in another project. Set id to that rule.
-- "opposite": an existing rule covers the same situation but gives a contrary instruction, so both cannot hold. Set id to that rule.
-- "new": neither. Rules that only share a topic, or that could both be followed, are "new". When unsure, answer "new". Set id to an empty string."""
+- "opposite": an existing rule covers the same situation but the new rule gives a contrary instruction that replaces it as a whole, so both cannot hold. Set id to that rule.
+- "new": neither. Rules that only share a topic, or that could both be followed, are "new". So is an exception: a new rule that covers only part of the cases of an existing rule, which can still hold for the remaining cases, is "new" even if it contradicts that rule in its own cases. When unsure, answer "new". Set id to an empty string."""
 
 JUDGE_SCHEMA = '{"type": "object", "properties": {"relation": {"type": "string", "enum": ["same", "opposite", "new"]}, "id": {"type": "string"}}, "required": ["relation", "id"], "additionalProperties": false}'
 
