@@ -570,8 +570,9 @@ nothing was classified for three days although prompts were eligible.
 **The outbox.** An observation that cannot be delivered (no connection, timeout, 5xx, 401, 403, 408,
 429, or a failed judge call) waits in
 `${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/outbox.jsonl`: at most 50 entries (the oldest
-is dropped) and 14 days (removed by the next hook after that). Other 4xx answers and refusals drop
-it. Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
+is dropped) and 14 days (removed by the next hook after that). An entry that seems to come from the
+future, because the clock was set back, is kept when it is less than a day ahead. Other 4xx
+answers and refusals drop the observation. Everything dropped is counted. The outbox is sent at the end of each turn (`stop`, at most 5
 entries per run) and by `flush`.
 
 ### A refused token

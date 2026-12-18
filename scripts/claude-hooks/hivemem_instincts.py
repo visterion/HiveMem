@@ -1434,6 +1434,7 @@ def without_invented_project(rule, typed_prompt):
 DELIVERED, DROPPED, KEEP = "delivered", "dropped", "keep"
 OUTBOX_MAX_ENTRIES = 50
 OUTBOX_MAX_AGE = 14 * 86400
+OUTBOX_MAX_AHEAD = 86400  # a clock set back a little makes entries look queued in the future
 OUTBOX_LOCK_WAIT = 5.0
 DRAIN_ENTRIES = 5
 DRAIN_SECONDS = 120
@@ -1479,7 +1480,7 @@ class Outbox:
             if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)
                     and isinstance(entry.get("queued_at"), (int, float))):
                 continue
-            if 0 <= now - entry["queued_at"] < OUTBOX_MAX_AGE:
+            if -OUTBOX_MAX_AHEAD <= now - entry["queued_at"] < OUTBOX_MAX_AGE:
                 out.append(entry)
             else:
                 expired += 1
@@ -1489,8 +1490,8 @@ class Outbox:
         return self._load()[0]
 
     def expire(self):
-        """Takes entries past OUTBOX_MAX_AGE, and lines that are no entry, off the disk. Runs after
-        every hook, so it does not wait for a lock: the next hook tries again."""
+        """Takes entries past OUTBOX_MAX_AGE or OUTBOX_MAX_AHEAD, and lines that are no entry, off the
+        disk. Runs after every hook, so it does not wait for a lock: the next hook tries again."""
         try:
             with open(self.path, encoding="utf-8", errors="replace") as f:
                 lines = sum(1 for line in f if line.strip())

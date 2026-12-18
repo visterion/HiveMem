@@ -292,6 +292,17 @@ class OutboxTest(CaptureCase):
         self.flush()
         self.assertEqual([b["doubted_id"] for b in self.observed()], [doubt_entry(2)["doubted_id"]])
 
+    def test_a_small_step_of_the_clock_backwards_keeps_the_entries(self):
+        self.age_lines(-0.01, -0.9)
+        self.assertEqual(len(self.outbox.entries()), 2)
+        self.flush()
+        self.assertEqual(len(self.observed()), 2)
+        self.assertIsNone(self.health.reasons().get("dropped_expired"))
+
+    def test_an_entry_more_than_a_day_ahead_is_dropped(self):
+        self.age_lines(-1.1, 1)
+        self.assertEqual([e["id"] for e in self.outbox.entries()], ["id-1"])
+
     def test_a_corrupted_line_is_skipped(self):
         self.outbox.put(doubt_entry(1))
         path = os.path.join(self.outbox_dir, "outbox.jsonl")
