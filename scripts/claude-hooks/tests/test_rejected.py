@@ -217,6 +217,33 @@ class ReaderTokenTest(RejectedCase):
         self.assertEqual(self.paths(), [CONTEXT_PATH, DIGEST_PATH])
 
 
+class UntriedTokenTest(RejectedCase):
+    """A token that was never sent waits behind four 401s of others: one more would be the server's fifth."""
+
+    def four_refusals(self):
+        self.instance.default = (401, {})
+        for token in ("wrong-1", "wrong-2", "wrong-3", "wrong-4"):
+            self.session_start(self.env(HIVEMEM_HOOK_TOKEN=token))
+        self.assertEqual(len(self.instance.requests), 4)
+        self.instance.default = (200, CELLS)
+
+    def test_it_is_not_called_rejected(self):
+        self.four_refusals()
+        line = self.session_start()["systemMessage"]
+        self.assertNotIn("hook token rejected", line)
+        self.assertIn("was not sent", line)
+        self.assertIn("at most 16 min", line)
+        self.assertEqual(len(self.instance.requests), 4, "a fifth 401 would ban the address")
+        self.assertEqual(self.session_start(self.env(HIVEMEM_HOOK_TOKEN="wrong-1")), {"systemMessage": rejected(401)})
+
+    def test_the_line_counts_down_and_then_the_token_is_sent(self):
+        self.four_refusals()
+        self.let_the_pause_pass(700)
+        self.assertIn("at most 5 min", self.session_start()["systemMessage"])
+        self.let_the_pause_pass(261)
+        self.assertEqual(self.session_start(), CELLS)
+
+
 class LimiterTest(RejectedCase):
     """The pauses against the server's rule for a ban, on a clock the test moves."""
 

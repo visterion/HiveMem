@@ -552,6 +552,7 @@ nothing was classified for three days although prompts were eligible.
 | `HiveMem: hook token rejected (401) — context and instincts are off on this machine` at session start | The token is wrong, expired or revoked. See [A refused token](#a-refused-token). |
 | The same line with `(403)` | The server knows the token, but its role may not use the instinct endpoints (a `reader` token, for example). Instincts are off; the cell context of `/hooks/context` goes on, unless the server refuses that too (a realm-scoped token). |
 | `HiveMem: the server is refusing this address for now (429) — context and instincts pause; …` at session start | Too many requests with a wrong token came from this address (for 15 minutes after the last of them). Look for a session, a machine or another client behind the same address that still uses an old token. |
+| `HiveMem: this hook token was not sent — other tokens were rejected (401) from this machine, …` at session start | Nothing is known against this token. It waits because of earlier wrong ones; the line says for how long at most. See [A refused token](#a-refused-token). |
 | No rules, no notices, `status` shows nothing failing | The instinct endpoints answer 404 or 405: the feature is off on the server. The client stays quiet, and recognition pauses for 5 minutes at a time. |
 | `last_error: child_missing` | No `claude` on the `PATH` of the hook process. |
 | `last_error: child_timeout` | A model call took longer than 60 s. |
@@ -583,11 +584,14 @@ counts on as long as less than 15 minutes pass between them, so the client asks 
   one session start may try, so that a corrected server is noticed. A success ends the pause.
 - After the third 401 in such a row the pause lasts 16 minutes, for a session start too; the server
   has then forgotten the count. So one machine with one wrong token does not get its address banned.
-- A session start prints the line of the last refusal even when it sent nothing.
+- A session start prints the line of the token's last refusal even when it sent nothing.
 - Recognised rules stay in the outbox meanwhile (see above).
 - A 403 from an instinct endpoint stops only those; `/hooks/context` goes on.
 - A token the machine has not seen refused is sent at once: after you corrected it, new sessions work
-  without waiting, unless the server has already banned the address.
+  without waiting. There are two exceptions: the server has already banned the address, or four 401s
+  in such a row came from this machine, from several wrong tokens. A fifth would get the address
+  banned, so even a correct token then waits until the server has forgotten the count (at most 16
+  minutes after the last 401); a session start says so in a line of its own.
 
 **When you replace a token, close the old sessions first.** A running session keeps the token it was
 started with and goes on being refused with it, beside the new ones. Create the new token, put it into

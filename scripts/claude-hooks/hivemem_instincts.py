@@ -31,6 +31,7 @@ BREAKER_SECONDS = 300
 REJECTED_LONG_SECONDS = 960
 REJECTED_LONG_AFTER = 3
 REJECTED_MAX_FAILURES = 4
+UNTRIED = "untried"  # why a token waits that was never sent: REJECTED_MAX_FAILURES 401s of others
 MAX_RESPONSE_BYTES = 1 << 20
 MAX_SESSION_RULES = 12
 TAIL_CHARS = 1200
@@ -406,7 +407,9 @@ class Rejected:
     the server still counts. A refused token pauses for BREAKER_SECONDS, longer once the server's
     count gets close to a ban; a session start may ask once within a pause. After a pause one hook
     takes the next attempt and the others go on waiting. A token without an entry of its own, such as
-    a corrected one, is sent at once. A 403 from an instinct endpoint only means that the token may
+    a corrected one, is sent at once, except after REJECTED_MAX_FAILURES 401s in a row: if it were wrong
+    too, it would be the one that gets the address banned, so it waits until the count is gone, and a
+    session start says so (UNTRIED). A 403 from an instinct endpoint only means that the token may
     not use those: /hooks/context goes on.
     """
 
@@ -486,12 +489,19 @@ class Rejected:
         return verdict != "no"
 
     def refusal(self, path):
-        """The status of the refusal that keeps path waiting, or None. Changes nothing."""
+        """The status of the refusal that keeps path waiting, UNTRIED when only the count of 401s of
+        other tokens does, or None. Changes nothing."""
         data = self._load()
         if self._verdict(data, path, False) != "no":
             return None
         own = data["tokens"].get(self._token_key())
-        return own.get("status") if own else 401
+        return own.get("status") if own else UNTRIED
+
+    def minutes_left(self):
+        """Minutes, rounded up, until the server has forgotten the 401s it counts."""
+        failures = (self._load() or {"failures": []})["failures"]
+        left = failures[-1] + REJECTED_LONG_SECONDS - self.clock() if failures else 0
+        return max(1, int(-(-left // 60)))
 
     def settle(self, path, status):
         """Records what the server answered: a refusal starts a pause, any other answer ends it. No
@@ -1707,6 +1717,12 @@ def _rejected_line(status):
     return "HiveMem: hook token rejected (%d) \u2014 context and instincts are off on this machine" % status
 
 
+def _untried_line(minutes):
+    return ("HiveMem: this hook token was not sent \u2014 other tokens were rejected (401) from this machine, and one "
+            "more wrong one would get its address banned; context and instincts pause, next try in at most %d min"
+            % minutes)
+
+
 def cmd_session_start(ctx):
     path = "/hooks/instincts/digest"
     try:
@@ -1720,6 +1736,9 @@ def cmd_session_start(ctx):
         status, answer = request(path, payload, ctx.env, ctx.breaker, ctx.rejected, probe=True)
         if status == 0 and not ctx.breaker.open():
             status = ctx.rejected.refusal(path)  # nothing was sent while the last refusal stands
+        if status == UNTRIED:
+            _print_answer(ctx, {"systemMessage": _untried_line(ctx.rejected.minutes_left())})
+            return
         if status in (401, 403, 429):
             # The one deliberate output on failure: a refusal switches everything off silently.
             _print_answer(ctx, {"systemMessage": _rejected_line(status)})
