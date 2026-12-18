@@ -17,6 +17,7 @@ ORIGINAL_RUN_CHILD = hi.run_child
 UUID1 = "00000000-0000-0000-0000-0000000000a1"
 ACCEPTED = {"accepted": True, "reason": None, "instinct_id": UUID1, "created": True, "support_rows": 1,
             "strength": 40, "on": True, "scope_kind": "global"}
+ADMIN_TOKEN = "admin-token"
 PROJECT = "-work-demo"
 BODY_A = "Always run the formatter before committing changes.\n\nWhy: reviews stay small."
 BODY_B = "Never deploy on a Friday afternoon.\n\nWhy: nobody is around to watch it."
@@ -58,6 +59,9 @@ class ImportCase(HookTestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "git@example.com:team/demo.git"], check=True)
         self.child = self.use_child()
+
+    def env(self, **extra):
+        return super().env(**dict({"HIVEMEM_ADMIN_TOKEN": ADMIN_TOKEN}, **extra))
 
     def use_child(self, formulate=formulated, judge=None):
         child = FakeChild(formulate=formulate, judge=judge)
@@ -188,13 +192,21 @@ class DeliveryTest(ImportCase):
         self.assertEqual(self.child.messages(hi.JUDGE_SYSTEM), [])
         self.assertEqual(self.observed()[0]["relation"], "new")
 
-    def test_the_admin_token_is_used_and_the_hook_token_is_the_fallback(self):
+    def test_the_admin_token_is_sent_not_the_hook_token(self):
         self.write("top.md", BODY_A)
-        self.run_import(env=self.env(HIVEMEM_ADMIN_TOKEN="admin-token"))
-        self.assertEqual({r["headers"]["Authorization"] for r in self.instance.requests}, {"Bearer admin-token"})
-        self.instance.requests.clear()
-        self.run_import("--force")
-        self.assertEqual({r["headers"]["Authorization"] for r in self.instance.requests}, {"Bearer " + TOKEN})
+        self.run_import()
+        self.assertEqual({r["headers"]["Authorization"] for r in self.instance.requests}, {"Bearer " + ADMIN_TOKEN})
+
+    def test_without_an_admin_token_nothing_is_sent_and_no_model_is_called(self):
+        self.write("top.md", BODY_A)
+        for admin in ({}, {"HIVEMEM_ADMIN_TOKEN": ""}):
+            with self.subTest(admin=admin):
+                code, out, err = self.run_import(env=HookTestCase.env(self, **admin))
+                self.assertEqual(code, 1)
+                self.assertIn("HIVEMEM_ADMIN_TOKEN", err)
+                self.assertIn("admin token", err)
+                self.assertNotIn("HIVEMEM_HOOK_TOKEN", err)
+                self.assertEqual((self.instance.requests, self.child.calls, out), ([], [], ""))
 
     def test_a_second_run_skips_recorded_files_and_force_posts_the_same_keys(self):
         self.write("top.md", BODY_A)
@@ -261,18 +273,6 @@ class DeliveryTest(ImportCase):
 
 
 class StopTest(ImportCase):
-    def test_the_daily_cap_stops_the_import(self):
-        self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": False, "reason": "daily_cap"})
-        for n in range(3):
-            self.write("rule%d.md" % n, "Rule number %d is to keep the build green." % n)
-        self.write("rule9.md", "A user note, not feedback.", head=front("user"))
-        code, _, err = self.run_import()
-        self.assertNotEqual(code, 0)
-        self.assertEqual(len(self.observed()), 1)
-        self.assertIn("3 files remain", err)
-        self.assertIn("admin token", err)
-        self.assertFalse(os.path.exists(os.path.join(self.outbox_dir, "imported.json")))
-
     def test_another_refusal_skips_the_file_and_goes_on(self):
         self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": False, "reason": "invalid"})
         self.write("a.md", BODY_A)
@@ -301,13 +301,17 @@ class StopTest(ImportCase):
         self.assertNotEqual(code, 0)
         self.assertIn("server", err)
 
-    def test_without_a_server_configuration_only_a_dry_run_works(self):
+    def test_a_dry_run_needs_neither_a_server_nor_a_token(self):
         self.write("a.md", BODY_A)
-        env = {k: v for k, v in self.env().items() if k != "HIVEMEM_HOOK_TOKEN"}
+        env = {k: v for k, v in self.env().items() if not k.endswith("_TOKEN") and k != "HIVEMEM_URL"}
         code, _, err = self.run_import(env=env)
-        self.assertNotEqual(code, 0)
-        self.assertIn("HIVEMEM_ADMIN_TOKEN", err)
-        self.assertEqual(self.run_import("--dry-run", env=env)[0], 0)
+        self.assertEqual(code, 1)
+        self.assertIn("HIVEMEM_URL", err)
+        self.assertEqual(self.child.calls, [])
+        code, out, _ = self.run_import("--dry-run", env=env)
+        self.assertEqual(code, 0)
+        self.assertIn('"observe"', out)
+        self.assertEqual(self.instance.requests, [])
 
 
 class ProjectScopeTest(ImportCase):
@@ -578,16 +582,8 @@ class FixRoundOneTest(ImportCase):
                     self.assertIn("token rejected (%d)" % status, err)
                     self.assertNotIn("not available", err)
                     self.assertEqual(len([p for p in self.paths() if p == path]), 1)
-
-    def test_the_daily_cap_counts_only_files_still_to_import(self):
-        self.write("z.md", BODY_A)  # recorded, and after the file where the cap stops the run
-        self.run_import()
-        self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": False, "reason": "daily_cap"})
-        for n in range(2):
-            self.write("rule%d.md" % n, "Rule number %d is to keep the build green." % n)
-        code, _, err = self.run_import()
-        self.assertNotEqual(code, 0)
-        self.assertIn("2 files remain", err)
+                    self.assertFalse(os.path.exists(os.path.join(self.state_dir, "breaker-rejected")),
+                                     "a run by hand does not pause the hooks")
 
     def test_a_record_that_cannot_be_written_is_reported(self):
         self.write("a.md", BODY_A)

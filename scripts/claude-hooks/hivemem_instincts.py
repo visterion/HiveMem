@@ -1774,7 +1774,7 @@ NOT_FOUND = "project not found on this machine"
 
 
 class _ImportStop(Exception):
-    """Ends the import: the model or the server is not available, or the day's cap is reached."""
+    """Ends the import: the model or the server is not available, or the server refuses the token."""
 
 
 class _Uncounted:
@@ -1976,22 +1976,6 @@ def _read_memory_file(root, path):
     return info, parsed[0], parsed[1].strip()
 
 
-def _feedback_count(root, files, record=None):
-    """How many of files are usable feedback files still to import (not in record unchanged)."""
-    count = 0
-    for _, path in files:
-        try:
-            info, meta, _ = _read_memory_file(root, path)
-            if info is None or not is_feedback(meta):
-                continue
-            if record is not None and record.unchanged(os.path.abspath(path), info):
-                continue
-        except Exception:
-            continue
-        count += 1
-    return count
-
-
 def _mtime_iso(info):
     import datetime
 
@@ -2089,8 +2073,9 @@ def _import_args(argv, env):
 
 def cmd_import_memories(argv, env, stdout, stderr):
     """Imports the feedback files of Claude Code's auto-memory as instincts. Returns the exit code:
-    0 when every file was handled (imported or reported and skipped), 1 when the import stopped,
-    2 for a usage error."""
+    0 when every file was handled (imported or reported and skipped), 1 when the import did not
+    start or stopped, 2 for a usage error. Only HIVEMEM_ADMIN_TOKEN is used: the server takes
+    imports from an admin alone. A dry run sends nothing to it and needs neither token nor URL."""
     def say(text):
         stdout.write(text + "\n")
         stdout.flush()
@@ -2103,15 +2088,16 @@ def cmd_import_memories(argv, env, stdout, stderr):
     if error:
         warn(error)
         return 2
-    token = env.get("HIVEMEM_ADMIN_TOKEN") or env.get("HIVEMEM_HOOK_TOKEN")
+    token = env.get("HIVEMEM_ADMIN_TOKEN")
     if not options["dry_run"] and not (env.get("HIVEMEM_URL") and token):
-        warn("set HIVEMEM_URL and HIVEMEM_ADMIN_TOKEN (or HIVEMEM_HOOK_TOKEN), or use --dry-run")
+        warn("the import needs HIVEMEM_URL and an admin token in HIVEMEM_ADMIN_TOKEN (the server takes imports "
+             "from no other role); nothing was sent. --dry-run works without both")
         return 1
     root = options["root"]
     if not os.path.isdir(root):
         say("no auto-memory directory at %s: nothing to import" % root)
         return 0
-    run_env = dict(env, HIVEMEM_HOOK_TOKEN=token) if token else dict(env)
+    run_env = dict(env, HIVEMEM_HOOK_TOKEN=token or "")  # request() sends this one
     ctx = Context(run_env, {}, stdout)
     # Both configured tokens stay secrets, taken from the unchanged environment.
     ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
@@ -2123,7 +2109,6 @@ def cmd_import_memories(argv, env, stdout, stderr):
         return 1
     # Durable, next to the outbox: the runtime directory of the state files is gone after a reboot.
     record = ImportRecord(outbox_dir(env))
-    files = memory_files(root)
     counts = {"imported": 0, "already imported": 0, "not feedback": 0, "secret": 0, "skipped": 0}
 
     def skip(name, reason, counter="skipped"):
@@ -2133,7 +2118,7 @@ def cmd_import_memories(argv, env, stdout, stderr):
         else:
             warn("skipped %s: %s" % (name, reason))
 
-    for index, (project, path) in enumerate(files):
+    for project, path in memory_files(root):
         # As reported: a credential in a file or directory name is never printed.
         name = scrub(project + "/" + os.path.basename(path), ctx.secrets)
         try:
@@ -2173,11 +2158,6 @@ def cmd_import_memories(argv, env, stdout, stderr):
                 say("%s: imported (%s)" % (name, kind))
             elif answer.get("contradicts"):
                 skip(name, "contradicts an existing rule (%s), not imported" % answer["contradicts"])
-            elif answer.get("reason") == "daily_cap":
-                warn("stopped at %s: the server's daily cap of new instincts is reached; %d files remain. "
-                     "An admin token (HIVEMEM_ADMIN_TOKEN) is not capped; otherwise run again tomorrow."
-                     % (name, _feedback_count(root, files[index:], None if options["force"] else record)))
-                return 1
             else:
                 skip(name, "refused by the server (%s)" % answer.get("reason"))
         except _ImportStop as stop:

@@ -485,7 +485,7 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
   file turns the body into a rule; the usual checks apply, and a file holding a secret is skipped.
 - `--dry-run` prints, one JSON line per file, what would be sent. Nothing is sent to the HiveMem
   server and nothing is recorded, but the formulation call is made: the file's body goes to the model
-  as in a real import.
+  as in a real import. It needs the `claude` CLI, but neither `HIVEMEM_URL` nor a token.
 - An imported rule is always **scoped to the project the memory file belongs to**. A file whose
   project directory does not exist on this machine (or is not a git repository) is skipped and
   reported.
@@ -500,14 +500,17 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
   imported. An exception to a stored rule is imported as a new rule.
 - The same file on a second machine counts as a second source (its session id carries the machine
   name).
-- **Only an `admin` token can import**; the server answers any other with 403. Imported rules are not
-  held by the daily cap of new rules and do not count toward it, so the rules you state on the same
-  day are still accepted.
+- **Only an `admin` token can import**; the server answers any other with 403. The command reads it
+  from `HIVEMEM_ADMIN_TOKEN` (never from `HIVEMEM_HOOK_TOKEN`) and, without it or without
+  `HIVEMEM_URL`, stops before any request and any model call. Set it for this one command, as above,
+  not in `settings.json`. Imported rules are not held by the daily cap of new rules and do not count
+  toward it, so the rules you state on the same day are still accepted.
 - Imported files are recorded (path, size, modification time) in `imported.json` next to the
   outbox (`${XDG_STATE_HOME:-~/.local/state}/hivemem-instincts/`); a later run skips recorded files
   that have not changed.
-- Exit code 0 when every file was imported or reported, 1 when the import stopped (model call
-  failed, server not reachable, token rejected, daily cap), 2 for a usage error.
+- Exit code 0 when every file was imported or reported, 1 when the import did not start or stopped
+  (no server address or admin token, model call failed, server not reachable, token rejected), 2 for a
+  usage error.
 
 ## Health and troubleshooting
 

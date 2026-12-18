@@ -186,13 +186,6 @@ class RejectedTokenTest(RejectedCase):
         self.assertEqual(self.paths(), [DIGEST_PATH, CONTEXT_PATH])
         self.assertFalse(os.path.exists(self.record()))
 
-    def test_the_import_neither_waits_nor_pauses_the_hooks(self):
-        self.instance.default = (401, {})
-        self.context()
-        ctx = hi.Context(self.env(), {}, None)
-        ctx.rejected = None
-        self.assertEqual(hi.request(DIGEST_PATH, {}, ctx.env, None, ctx.rejected), (401, None))
-
 
 class ReaderTokenTest(RejectedCase):
     """/hooks/context serves every role; the instinct endpoints refuse all but hook and admin."""
