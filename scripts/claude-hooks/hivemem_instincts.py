@@ -66,17 +66,22 @@ def _patterns():
         flags = re.ASCII
         _compiled = {
             "plain": (
-                re.compile(r"\bgh" r"p_[A-Za-z0-9]{36}\b", flags),
+                # GitHub: classic, OAuth, user, server and refresh tokens, then fine-grained ones.
+                re.compile(r"\bgh" r"[opsur]_[A-Za-z0-9]{36,}", flags),
+                re.compile(r"\bgithub" r"_pat_[A-Za-z0-9_]{40,}", flags),
+                re.compile(r"\bxox" r"[abeoprs]-[0-9][A-Za-z0-9-]{19,}", flags),
                 re.compile(r"\bAK" r"IA[0-9A-Z]{16}\b", flags),
                 re.compile(r"\bsk-[A-Za-z0-9_-]{40,}", flags),
                 re.compile(r"\b[a-z][a-z0-9+.-]{0,31}://[^\s:/@]+:[^\s@/]+@", flags),
                 re.compile(r"\bbearer\s{1,16}" + token + r"{20,}", flags | re.IGNORECASE),
             ),
             # Only the part up to the value; _assignments measures the value and checks its digit.
+            # key=value, key: value, key => value; the key and the value may be quoted, and the
+            # quotes escaped, as in JSON inside a string.
             "assign": re.compile(
-                r"(?<![a-z0-9])(?:[a-z0-9]+[_-]){0,8}"
+                r"(?<![a-z0-9])(?:[a-z0-9]{1,64}[_-]){0,8}"
                 r"(?:api[_-]?key|access[_-]?key|secret|token|password|passwd|pwd)"
-                r"\s{0,16}[=:]\s{0,16}[\"']?",
+                r"\\{0,4}[\"']?\s{0,16}[=:]>?\s{0,16}\\{0,4}[\"']?",
                 flags | re.IGNORECASE),
             "token_run": re.compile(token + "+", flags),
             "pem": re.compile(r"-----BEGIN ([A-Z0-9 ]{1,64})-----", flags),

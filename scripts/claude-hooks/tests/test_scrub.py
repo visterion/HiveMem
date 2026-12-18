@@ -23,6 +23,16 @@ SECRETS = [
     "DB_PASSWORD=Sup3rSecretValue99",
     "client_secret=0a1b2c3d4e5f6a7b8c",
     "AWS_SECRET_ACCESS_KEY=0a1b2c3d4e5f6a7b8c9d0e1f",
+    '{"password": "Sup3rSecretValue99"}',
+    "{'api_key': '0a1b2c3d4e5f6a7b'}",
+    '{"client_secret" : "0a1b2c3d4e5f6a7b"}',
+    'body {\\"token\\": \\"0a1b2c3d4e5f6a7b\\"}',
+    "'password' => 'Sup3rSecretValue99'",
+    "password => Sup3rSecretValue99",
+    "token gh" + "o_" + "0123456789abcdefghijABCDEFGHIJ012345 here",
+    "token gh" + "s_" + "0123456789abcdefghijABCDEFGHIJ0123456789 here",
+    "token github" + "_pat_" + "0123456789abcdefghijAB_0123456789abcdefghijABCDEFGHIJ here",
+    "token xox" + "b-" + "000000000000-000000000000-abcdefghijABCDEFGHIJ here",
 ]
 
 HARMLESS = [
@@ -31,6 +41,13 @@ HARMLESS = [
     "Use the password manager",
     "Check the task-notification text",
     "Rotate the secret: ask the admin first",
+    'Keep the "password": "the one from the vault" line',
+    'Set "token": "required" in the form',
+    "Write 'api_key': 'your-api-key-here' in examples",
+    "Map password => ask the admin",
+    'The token \\"name\\": \\"alice\\" stays',
+    "Use a github" + "_pat_" + "style name for the variable",
+    "Name the bot token xox" + "b-like-tokens-are-called",
 ]
 
 
@@ -48,10 +65,13 @@ class ScrubTest(unittest.TestCase):
 
     def test_scrub_removes_the_value(self):
         for text in ("Authorization: Bearer abcdef0123456789abcdef", "api_key=0a1b2c3d4e5f6a7b",
-                     "postgres" + "://user:pw@host/db"):
+                     "postgres" + "://user:pw@host/db", '{"password": "Sup3rSecretValue99"}',
+                     'body {\\"token\\": \\"0a1b2c3d4e5f6a7b\\"}', "password => Sup3rSecretValue99"):
             with self.subTest(text=text):
                 out = hi.scrub(text)
                 self.assertFalse(hi.contains_secret(out))
+                self.assertNotIn("Sup3rSecretValue99", out)
+                self.assertNotIn("0a1b2c3d4e5f6a7b", out)
                 self.assertIn("[redacted]", out)
 
     def test_scrub_removes_a_whole_pem_block(self):
@@ -146,7 +166,7 @@ class ScrubTest(unittest.TestCase):
         self.assertEqual(hi.scrub(text), text)
 
     def test_pathological_input_returns_within_a_second(self):
-        units = ["a-", "secret=", "a.", "eyJaaaaa-", "eyJ" + "a" * 50 + ".", "x://a:", "a"]
+        units = ["a-", "secret=", '"secret": ', "secret\\", "xox" + "b-0", "a.", "eyJaaaaa-", "eyJ" + "a" * 50 + ".", "x://a:", "a"]
         for unit in units:
             text = unit * (200000 // len(unit))
             self.check_fast(unit, text)

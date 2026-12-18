@@ -365,9 +365,11 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   quote, the session id, the time, the machine name and the project key and label, for at most 14
   days; and `imported.json` with the path, size and time of each imported memory file.
 
-**Secrets.** The client scrubs credential-shaped values (keys, tokens, passwords in assignments,
-JWTs, private key blocks, URLs with credentials) and its own tokens before anything is sent to the
-model or stored. The server refuses an observation (`secret_detected`) whose texts match the same
+**Secrets.** The client scrubs credential-shaped values (keys, tokens and passwords in assignments
+such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private key
+blocks, URLs with credentials) and its own tokens before anything is sent to the model or stored. In
+an assignment the value must have 12 or more characters, one of them a digit, so a plain word after
+`password:` stays: do not rely on the scrubbing for a short password. The server refuses an observation (`secret_detected`) whose texts match the same
 patterns, contain the caller's own bearer token, or contain any API or OAuth token issued by the
 instance, revoked or expired ones included.
 
