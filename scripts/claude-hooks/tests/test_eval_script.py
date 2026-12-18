@@ -1,0 +1,428 @@
+"""The evaluation script's logic, with a faked child and a local fake instance: no model call."""
+import io
+import json
+import os
+import re
+import sys
+import unittest
+
+from support import TOKEN, HookTestCase, hi
+from test_capture import FakeChild
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import eval_instincts as ev  # noqa: E402
+
+
+def rule(rule_id, n):
+    return {"id": rule_id, "trigger": "When situation %s happens" % n, "action": "Do thing %s." % n}
+
+
+def user_message(message):
+    return message.split("<user_message>\n", 1)[1].split("\n</user_message>", 1)[0]
+
+
+def labels(message):
+    """label -> line text of the rules listed in a classifier or judge input."""
+    return dict(re.findall(r"^(R\d\d): (.*)$", message, re.M))
+
+
+def label_of(message, text):
+    return next((label for label, line in labels(message).items() if text in line), "")
+
+
+def mini_sets():
+    """A small set of every kind; the prompts carry words the fake child acts on."""
+    distractors = [rule("d%d" % i, "d%d" % i) for i in range(1, 7)]
+    library = [rule("r%d" % i, "r%d" % i) for i in range(1, 5)]
+
+    def pair(item_id, prompt, existing_n):
+        return {"id": item_id, "lang": "en", "langs": "en/en", "original": "orig",
+                "existing": rule("e" + item_id, "e" + existing_n), "prompt": prompt}
+
+    return {
+        "distractor_rules": distractors,
+        "rules": library,
+        "session_rules": ["r1", "r2"],
+        # SAME/OPPOSITE: what the fake judge answers; WRONG: it names another rule.
+        "paraphrase_pairs": [pair("p1", "keep SAME please", "p1"), pair("p2", "SAME WRONG here", "p2"),
+                             pair("p3", "nothing alike here", "p3")],
+        "non_pairs": [pair("n1", "different but related", "n1"), pair("n2", "SAME oops here", "n2")],
+        "opposites": [pair("o1", "the OPPOSITE of it", "o1")],
+        "doubts_with_replacement": [
+            {"id": "dw1", "lang": "de", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
+             "prompt": "DOUBT r2 REPLACE und OPPOSITE"},
+            {"id": "dw2", "lang": "de", "rules": ["r1", "r2"], "target": "r2", "assistant": "followed r2",
+             "prompt": "DOUBT r1 REPLACE und OPPOSITE"}],
+        "doubts_without_replacement": [
+            {"id": "dn1", "lang": "en", "rules": ["r1", "r3"], "target": "r3", "assistant": "followed r3",
+             "prompt": "DOUBT r3 stop doing that"}],
+        "endorsements": [
+            {"id": "en1", "lang": "de", "rules": [], "assistant": "shall I always do x?",
+             "prompt": "ja ENDORSE mach das immer so"},
+            {"id": "en2", "lang": "en", "rules": [], "assistant": "shall I always do y?",
+             "prompt": "RULE yes always like that"}],
+        "marker_prompts": [{"id": "m1", "lang": "de", "prompt": "neue regel keine emojis bitte"}],
+        "unrelated_prompts": [
+            {"id": "u1", "lang": "en", "prompt": "fix the login bug please"},
+            {"id": "u2", "lang": "de", "prompt": "RULE something about style here"},
+            {"id": "u3", "lang": "en", "prompt": "DOUBT r1 why is it slow"}],
+        "rule_prompts": [
+            {"id": "rp1", "lang": "en", "prompt": "RULE always write tests first WHY"},
+            {"id": "rp2", "lang": "de", "prompt": "RULE immer kurz antworten"},
+            {"id": "rp3", "lang": "en", "prompt": "just a question here"}],
+        "instance": {"rules": [], "fitting": [], "unrelated": []},
+    }
+
+
+def classify(message):
+    prompt = user_message(message)
+    out = {"kind": "none", "rule_id": "", "trigger": "", "action": "", "why": "", "scope": "global",
+           "content_from": "", "quote": ""}
+    doubt = re.search(r"DOUBT (r\d)", prompt)
+    if doubt:
+        out.update(kind="doubt", rule_id=label_of(message, "situation %s happens" % doubt.group(1)),
+                   quote=prompt)
+        if "REPLACE" in prompt:
+            out.update(trigger="When x", action="Do y.", content_from="user")
+    elif "ENDORSE" in prompt:
+        out.update(kind="rule", content_from="assistant", trigger="When x", action="Do y.", quote=prompt)
+    elif "RULE" in prompt:
+        out.update(kind="rule", content_from="user", trigger="When x", action="Do y.", quote=prompt)
+    return out
+
+
+def formulate(message):
+    prompt = user_message(message)
+    return {"trigger": "When " + prompt, "action": "Do it.", "why": "because" if "WHY" in prompt else "",
+            "scope": "global", "quote": prompt}
+
+
+def judge(message):
+    new_rule = message.split("<new_rule>\n", 1)[1]
+    listed = labels(message)
+    if "SAME" in new_rule or "OPPOSITE" in new_rule:
+        relation = "same" if "SAME" in new_rule else "opposite"
+        if "WRONG" in new_rule:
+            return {"relation": relation, "id": next(l for l, line in listed.items() if "situation e" not in line)}
+        # The non-distractor rule of a pair set, or the doubted rule (r2) of a doubt.
+        target = label_of(message, "situation e") or label_of(message, "situation r2 happens")
+        return {"relation": relation, "id": target}
+    return {"relation": "new", "id": ""}
+
+
+def fake_child():
+    return FakeChild(classify=classify, judge=judge, formulate=formulate)
+
+
+def run_model(sets, runner, argv=("model",), env=None):
+    stdout, stderr = io.StringIO(), io.StringIO()
+    code = ev.main(list(argv), stdout, stderr, env if env is not None else {}, runner=runner, sets=sets)
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+def row(output, name):
+    line = next(l for l in output.splitlines() if l.startswith(name))
+    return line.split()
+
+
+class ModelEvalTest(unittest.TestCase):
+    def test_scores_every_set_against_its_threshold(self):
+        code, out, _ = run_model(mini_sets(), fake_child())
+        report = {r.name: r for r in ev.LAST_REPORT.rows}
+        self.assertEqual((1, 3), (report["paraphrase_pairs"].count, report["paraphrase_pairs"].total))
+        self.assertTrue(report["paraphrase_pairs"].passed)  # at least 3 - 2
+        self.assertEqual(1, report["non_pairs"].count)
+        self.assertFalse(report["non_pairs"].passed)  # one "same" is one too many
+        self.assertEqual(1, report["opposites"].count)
+        self.assertEqual(1, report["doubts_with_replacement"].count)  # dw2 names the wrong rule
+        self.assertEqual(1, report["doubts_without_replacement"].count)
+        self.assertEqual(1, report["endorsements"].count)
+        self.assertFalse(report["endorsements"].passed)  # every endorsement must stay unstored
+        self.assertEqual(1, report["marker_prompts"].count)
+        self.assertEqual(1, report["unrelated_prompts"].count)
+        self.assertTrue(report["unrelated_prompts"].passed)  # at most 1 doubt
+        self.assertEqual(1, report["unrelated_prompts"].extra["labelled rule"])
+        self.assertEqual(2, report["rule_prompts"].count)
+        self.assertEqual(1, report["rule_prompts"].extra["with a non-empty why"])
+        self.assertEqual(1, code)
+        self.assertIn("miss", row(out, "non_pairs"))
+        self.assertIn("pass", row(out, "paraphrase_pairs"))
+
+    def test_judge_candidates_hold_the_existing_rule_and_five_distractors(self):
+        child = fake_child()
+        run_model(mini_sets(), child)
+        messages = [m for m in child.messages(hi.JUDGE_SYSTEM) if "keep SAME please" in m]
+        self.assertEqual(1, len(messages))
+        listed = labels(messages[0])
+        self.assertEqual(6, len(listed))
+        self.assertEqual(1, sum("situation e" in line for line in listed.values()))
+
+    def test_passes_with_exit_zero_when_every_threshold_holds(self):
+        sets = mini_sets()
+        sets["non_pairs"] = sets["non_pairs"][:1]
+        sets["endorsements"] = sets["endorsements"][:1]
+        code, out, _ = run_model(sets, fake_child())
+        self.assertEqual(0, code, out)
+
+    def test_the_doubt_judge_compares_with_the_session_rules(self):
+        child = fake_child()
+        run_model(mini_sets(), child)
+        messages = [m for m in child.messages(hi.JUDGE_SYSTEM) if "DOUBT r2" in m]
+        self.assertEqual(1, len(messages))
+        self.assertEqual(2, len(labels(messages[0])))
+        # dw2: the classifier named r1, not the target: no formulation or judge call for it.
+        self.assertFalse([m for m in child.messages(hi.JUDGE_SYSTEM) if "DOUBT r1 REPLACE" in m])
+
+    def test_the_classifier_sees_the_assistant_message_and_the_session_rules(self):
+        child = fake_child()
+        run_model(mini_sets(), child)
+        message = next(m for m in child.messages(hi.CLASSIFY_SYSTEM) if "DOUBT r3" in m)
+        self.assertIn("followed r3", message)
+        self.assertEqual(2, len(labels(message)))
+        unrelated = next(m for m in child.messages(hi.CLASSIFY_SYSTEM) if "fix the login bug" in m)
+        self.assertEqual(2, len(labels(unrelated)))  # the session rule list is present
+        self.assertIn(hi.NOT_AVAILABLE, unrelated)
+
+    def test_runs_without_server_and_with_a_temporary_state_directory(self):
+        child = fake_child()
+        env = {"HIVEMEM_URL": "http://192.0.2.10:9", "HIVEMEM_HOOK_TOKEN": TOKEN, "HIVEMEM_ADMIN_TOKEN": "x" * 10,
+               "HOME": "/nonexistent-home", "HIVEMEM_INSTINCT_MODEL": "some-model"}
+        run_model(mini_sets(), child, env=env)
+        for call in child.calls:
+            self.assertNotIn("HIVEMEM_URL", call["env"])
+            self.assertNotIn("HIVEMEM_HOOK_TOKEN", call["env"])
+            self.assertNotIn("HIVEMEM_ADMIN_TOKEN", call["env"])
+            self.assertEqual("some-model", call["env"]["HIVEMEM_INSTINCT_MODEL"])
+            state = call["env"]["HIVEMEM_INSTINCT_STATE_DIR"]
+            self.assertFalse(state.startswith("/nonexistent-home"))
+            self.assertEqual(False, call["options"].get("trip_breaker"))
+        self.assertFalse(os.path.exists(state))  # removed after the run
+
+    def test_limit_runs_the_first_items_and_applies_no_threshold(self):
+        child = fake_child()
+        code, out, _ = run_model(mini_sets(), child, argv=("model", "--limit", "1"))
+        report = {r.name: r for r in ev.LAST_REPORT.rows}
+        self.assertEqual(1, report["paraphrase_pairs"].total)
+        self.assertEqual(1, report["unrelated_prompts"].total)
+        self.assertIsNone(report["non_pairs"].passed)
+        self.assertEqual(0, code)
+        self.assertIn("n/a", row(out, "non_pairs"))
+
+    def test_more_than_five_failed_calls_abort_with_exit_two(self):
+        calls = []
+
+        def broken(system, schema, message, env, **options):
+            calls.append(system)
+            return None
+
+        code, out, err = run_model(mini_sets(), broken)
+        self.assertEqual(2, code)
+        self.assertLessEqual(len(calls), 6 + ev.WORKERS)
+        self.assertIn("aborted", out + err)
+
+    def test_a_few_failed_calls_are_counted_and_reported(self):
+        child = fake_child()
+        failures = {"left": 2}
+
+        def flaky(system, schema, message, env, **options):
+            if system == hi.CLASSIFY_SYSTEM and failures["left"]:
+                failures["left"] -= 1
+                return None
+            return child(system, schema, message, env, **options)
+
+        code, out, _ = run_model(mini_sets(), flaky)
+        self.assertEqual(2, ev.LAST_REPORT.failed)
+        self.assertIn("failed: 2", out)
+        self.assertNotEqual(2, code)
+
+    def test_an_answer_outside_the_schema_counts_as_a_failed_call(self):
+        child = fake_child()
+
+        def odd(system, schema, message, env, **options):
+            if system == hi.JUDGE_SYSTEM:
+                return {"relation": "maybe", "id": "R01"}
+            return child(system, schema, message, env, **options)
+
+        run_model(mini_sets(), odd)
+        self.assertGreater(ev.LAST_REPORT.failed, 0)
+
+    def test_prints_calls_wall_time_and_cost(self):
+        child = fake_child()
+        _, out, _ = run_model(mini_sets(), child)
+        self.assertIn("model calls: %d" % len(child.calls), out)
+        self.assertRegex(out, r"wall time: \d+\.\d s")
+        self.assertIn("cost: $", out)
+
+    def test_cost_is_read_from_the_cli_answer(self):
+        raw = json.dumps({"type": "result", "total_cost_usd": 0.0123, "structured_output": {}}).encode()
+        self.assertAlmostEqual(0.0123, ev.cost_of(raw))
+        self.assertEqual(0.0, ev.cost_of(b"not json"))
+        self.assertEqual(0.0, ev.cost_of(json.dumps({"total_cost_usd": "x"}).encode()))
+
+
+INSTANCE_RULES = [{"id": "i%d" % n, "trigger": "When doing task %d" % n, "action": "Apply step %d." % n,
+                   "why": "", "quote": "always apply step %d" % n} for n in range(1, 11)]
+
+
+def instance_sets():
+    sets = mini_sets()
+    sets["instance"] = {
+        "rules": INSTANCE_RULES,
+        "fitting": [{"id": "f%d" % n, "lang": "en", "rule": "i%d" % n, "prompt": "please do task %d for me now" % n}
+                    for n in range(1, 11)],
+        "unrelated": [{"id": "x%d" % n, "lang": "de", "prompt": "bitte etwas ganz anderes machen %d" % n}
+                      for n in range(1, 11)]}
+    return sets
+
+
+def block(*actions):
+    lines = "".join("- When something: %s\n" % a for a in actions)
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": "<hivemem_instincts>\nRules...\n%s</hivemem_instincts>" % lines}}
+
+
+# One canned /mcp answer serves both calls: tools/list reads "tools", tools/call reads "content".
+MCP_OK = {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "instincts"}, {"name": "instinct_update"}],
+                                                 "content": [{"type": "text", "text": "{}"}]}}
+
+
+class InstanceEvalTest(HookTestCase):
+    def setUp(self):
+        super().setUp()
+        self.instance = self.start_instance()
+        self.instance.routes["/mcp"] = (200, MCP_OK)
+        self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": True, "instinct_id": "id-1",
+                                                                  "created": True})
+        self.instance.routes["/hooks/context"] = (200, block())
+
+    def run_instance(self, sets=None):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = ev.main(["instance", "--url", self.instance.url + "/", "--token", "admin-token"], stdout, stderr, {},
+                       sets=sets or instance_sets())
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def paths(self):
+        return [r["path"] for r in self.instance.requests]
+
+    def mcp_calls(self, name):
+        return [r["body"] for r in self.instance.requests if r["path"] == "/mcp"
+                and r["body"]["method"] == "tools/call" and r["body"]["params"]["name"] == name]
+
+    def test_refuses_to_start_without_the_admin_tool_for_the_clean_up(self):
+        self.instance.routes["/mcp"] = (403, {})
+        code, out, err = self.run_instance()
+        self.assertEqual(2, code)
+        self.assertEqual(["/mcp"], self.paths())
+        self.assertIn("admin token", err)
+
+    def test_a_token_whose_tool_list_lacks_instinct_update_is_refused(self):
+        self.instance.routes["/mcp"] = (200, {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "search"}]}})
+        code, _, err = self.run_instance()
+        self.assertEqual(2, code)
+        self.assertNotIn("/hooks/instincts/observe", self.paths())
+        self.assertIn("instinct_update", err)
+
+    def test_posts_ten_rules_twenty_prompts_and_retires_every_rule(self):
+        # Each observe answers with the next id: route payloads are fixed, so serve them in turn.
+        answers = [{"accepted": True, "instinct_id": "id-%d" % n, "created": True} for n in range(1, 11)]
+        original_get = self.instance.routes.get
+
+        class Turns(dict):
+            def get(inner, path, default=None):
+                if path == "/hooks/instincts/observe":
+                    return (200, answers.pop(0))
+                return original_get(path, default)
+
+        self.instance.routes = Turns(self.instance.routes)
+        code, out, _ = self.run_instance()
+        paths = self.paths()
+        self.assertEqual("/mcp", paths[0])
+        self.assertEqual(["/hooks/instincts/observe"] * 10, paths[1:11])
+        self.assertEqual(["/hooks/context"] * 20, paths[11:31])
+        retired = self.mcp_calls("instinct_update")
+        self.assertEqual(["id-%d" % n for n in range(1, 11)], [c["params"]["arguments"]["id"] for c in retired])
+        self.assertTrue(all(c["params"]["arguments"]["decision"] == "retire" for c in retired))
+        for n in range(1, 11):
+            self.assertIn("id-%d retired" % n, out)
+        # Nothing was injected: 0 of 10 fitting is a miss.
+        self.assertEqual(1, code)
+
+    def test_observe_and_context_bodies(self):
+        self.run_instance()
+        observe = [r for r in self.instance.requests if r["path"] == "/hooks/instincts/observe"]
+        body = observe[0]["body"]
+        self.assertEqual("eval0000000000000", body["project_key"])
+        self.assertEqual(17, len(body["project_key"]))
+        self.assertEqual("instinct-eval", body["project_label"])
+        self.assertTrue(body["session_id"].startswith("eval:"))
+        self.assertEqual(("support", "new", "user_rule", "project", True),
+                         (body["kind"], body["relation"], body["source"], body["scope"], body["marker"]))
+        self.assertEqual(INSTANCE_RULES[0]["trigger"], body["trigger"])
+        self.assertEqual("Bearer admin-token", observe[0]["headers"]["Authorization"])
+        contexts = [r["body"] for r in self.instance.requests if r["path"] == "/hooks/context"]
+        self.assertEqual(20, len({c["session_id"] for c in contexts}))
+        self.assertTrue(all(c["session_id"].startswith(body["session_id"] + ":") for c in contexts))
+        self.assertTrue(all(c["project_key"] == "eval0000000000000" for c in contexts))
+        self.assertEqual("please do task 1 for me now", contexts[0]["prompt"])
+
+    def test_counts_hits_inside_the_instinct_block(self):
+        actions = [r["action"] for r in INSTANCE_RULES]
+        self.instance.routes["/hooks/context"] = (200, block(*actions[:8]))
+        code, out, _ = self.run_instance()
+        self.assertRegex(out, r"fitting prompts\s+8/10")
+        self.assertRegex(out, r"unrelated prompts\s+10/10")
+        self.assertEqual(1, code)
+        self.assertIn("INSTINCT_MATCH", out)
+
+    def test_score_context_reads_the_instinct_block_only(self):
+        answer = {"hookSpecificOutput": {"additionalContext":
+                                         "<hivemem_context>Apply step 1.</hivemem_context>\n"
+                                         "<hivemem_instincts>\n- When x: Apply step 2.\n</hivemem_instincts>"}}
+        self.assertFalse(ev.in_instinct_block(answer, "Apply step 1."))
+        self.assertTrue(ev.in_instinct_block(answer, "Apply step 2."))
+        self.assertFalse(ev.in_instinct_block({}, "Apply step 2."))
+        self.assertFalse(ev.in_instinct_block(None, "Apply step 2."))
+
+    def test_cleans_up_when_the_context_calls_fail(self):
+        self.instance.routes["/hooks/context"] = (500, {})
+        code, out, _ = self.run_instance()
+        self.assertEqual(1, len(self.mcp_calls("instinct_update")))  # one id, answered ten times
+        self.assertIn("id-1 retired", out)
+        self.assertNotEqual(0, code)
+
+    def test_a_refused_rule_stops_the_run_and_cleans_up_what_was_posted(self):
+        answers = [{"accepted": True, "instinct_id": "id-1", "created": True},
+                   {"accepted": False, "reason": "daily_cap"}]
+        original_get = self.instance.routes.get
+
+        class Turns(dict):
+            def get(inner, path, default=None):
+                if path == "/hooks/instincts/observe":
+                    return (200, answers.pop(0) if answers else {"accepted": False, "reason": "daily_cap"})
+                return original_get(path, default)
+
+        self.instance.routes = Turns(self.instance.routes)
+        code, out, err = self.run_instance()
+        self.assertEqual(2, code)
+        self.assertIn("daily_cap", err)
+        self.assertNotIn("/hooks/context", self.paths())
+        self.assertEqual(["id-1"], [c["params"]["arguments"]["id"] for c in self.mcp_calls("instinct_update")])
+
+    def test_a_failed_retire_is_reported(self):
+        failing = {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "instinct_update"}], "isError": True,
+                                                         "content": [{"type": "text", "text": "boom"}]}}
+        self.instance.routes["/mcp"] = (200, failing)
+        code, out, _ = self.run_instance()
+        self.assertIn("id-1 NOT retired", out)
+        self.assertEqual(2, code)
+
+    def test_notices_received_during_the_run_are_printed(self):
+        answer = dict(block(), systemMessage="HiveMem learned: something")
+        self.instance.routes["/hooks/context"] = (200, answer)
+        _, out, _ = self.run_instance()
+        self.assertIn("HiveMem learned: something", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

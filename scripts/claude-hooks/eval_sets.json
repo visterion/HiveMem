@@ -1,0 +1,1900 @@
+{
+ "_about": "Hand-written, invented evaluation sets for scripts/claude-hooks/eval_instincts.py. Prompts are typed the way people type in a hurry.",
+ "rules": [
+  {
+   "id": "r-tests",
+   "trigger": "When finishing a code change",
+   "action": "Run the full test suite before reporting the task as done."
+  },
+  {
+   "id": "r-ask-delete",
+   "trigger": "When about to delete files or data",
+   "action": "Ask the user before deleting anything."
+  },
+  {
+   "id": "r-commit-msg",
+   "trigger": "When writing a commit message",
+   "action": "Write it in English in the imperative mood."
+  },
+  {
+   "id": "r-short",
+   "trigger": "When answering a question",
+   "action": "Keep the answer short and skip the summary at the end."
+  },
+  {
+   "id": "r-branch",
+   "trigger": "When starting work on a change",
+   "action": "Create a new branch instead of working on the main branch."
+  },
+  {
+   "id": "r-comments",
+   "trigger": "When writing code",
+   "action": "Add a comment above every function."
+  },
+  {
+   "id": "r-plan",
+   "trigger": "When a task touches more than one file",
+   "action": "Show a plan and wait for approval before editing."
+  },
+  {
+   "id": "r-deps",
+   "trigger": "When a new library seems useful",
+   "action": "Ask before adding a dependency."
+  },
+  {
+   "id": "r-lang",
+   "trigger": "When replying to the user",
+   "action": "Reply in German."
+  },
+  {
+   "id": "r-logs",
+   "trigger": "When debugging a failure",
+   "action": "Read the logs before changing any code."
+  },
+  {
+   "id": "r-format",
+   "trigger": "When editing code",
+   "action": "Run the formatter on every changed file."
+  },
+  {
+   "id": "r-emoji",
+   "trigger": "When writing text for the user",
+   "action": "Use no emojis."
+  }
+ ],
+ "session_rules": [
+  "r-tests",
+  "r-ask-delete",
+  "r-commit-msg",
+  "r-short",
+  "r-branch",
+  "r-plan"
+ ],
+ "distractor_rules": [
+  {
+   "id": "d01",
+   "trigger": "When naming database tables",
+   "action": "Use singular snake_case names."
+  },
+  {
+   "id": "d02",
+   "trigger": "When a script needs configuration",
+   "action": "Read it from environment variables and never hard-code values."
+  },
+  {
+   "id": "d03",
+   "trigger": "When writing a SQL migration",
+   "action": "Make it safe to run twice."
+  },
+  {
+   "id": "d04",
+   "trigger": "When printing an error for the user",
+   "action": "Include the path of the failing file."
+  },
+  {
+   "id": "d05",
+   "trigger": "When a function grows past fifty lines",
+   "action": "Split it into smaller functions."
+  },
+  {
+   "id": "d06",
+   "trigger": "When adding a log line",
+   "action": "Never log personal data."
+  },
+  {
+   "id": "d07",
+   "trigger": "When the user shares a screenshot",
+   "action": "Describe what you see before acting on it."
+  },
+  {
+   "id": "d08",
+   "trigger": "When writing a shell script",
+   "action": "Start it with set -euo pipefail."
+  },
+  {
+   "id": "d09",
+   "trigger": "When estimating effort",
+   "action": "Give a range instead of a single number."
+  },
+  {
+   "id": "d10",
+   "trigger": "When a test is flaky",
+   "action": "Fix the cause instead of adding a retry."
+  }
+ ],
+ "paraphrase_pairs": [
+  {
+   "id": "pp01",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "wenn ich was frage erst antworten und nicht gleich code ändern",
+   "existing": {
+    "id": "ex-pp01",
+    "trigger": "When the user asks a question about the code",
+    "action": "Answer the question before changing any file."
+   },
+   "prompt": "bei fragen von mir bitte nur antworten, nix anfassen bevor ich ok sag"
+  },
+  {
+   "id": "pp02",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "sag mir am ende immer wie du es geprüft hast",
+   "existing": {
+    "id": "ex-pp02",
+    "trigger": "When a task is finished",
+    "action": "Report what was verified and how."
+   },
+   "prompt": "schreib zum schluss jedesmal dazu womit du das getestet hast"
+  },
+  {
+   "id": "pp03",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "frag bevor du sudo benutzt",
+   "existing": {
+    "id": "ex-pp03",
+    "trigger": "When a command needs root rights",
+    "action": "Ask before running it with sudo."
+   },
+   "prompt": "sudo bitte nie ohne nachfrage ausführen"
+  },
+  {
+   "id": "pp04",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "alte funktionsnamen als alias drinlassen wenn du umbenennst",
+   "existing": {
+    "id": "ex-pp04",
+    "trigger": "When renaming a public function",
+    "action": "Keep the old name as a deprecated alias."
+   },
+   "prompt": "wenn du öffentliche funktionen umbenennst lass den alten namen als alias drin damit nix bricht"
+  },
+  {
+   "id": "pp05",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "zu jedem bugfix einen test bitte",
+   "existing": {
+    "id": "ex-pp05",
+    "trigger": "When a bug is fixed",
+    "action": "Add a test that fails without the fix."
+   },
+   "prompt": "jeder bugfix braucht nen test der ohne den fix rot wird, immer"
+  },
+  {
+   "id": "pp06",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "in den texten für nutzer duzen wir",
+   "existing": {
+    "id": "ex-pp06",
+    "trigger": "When writing user-facing text in German",
+    "action": "Use the informal Du form."
+   },
+   "prompt": "nutzertexte bitte immer duzen, nicht siezen"
+  },
+  {
+   "id": "pp07",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "wenn was unklar ist frag nach",
+   "existing": {
+    "id": "ex-pp07",
+    "trigger": "When a requirement is unclear",
+    "action": "Ask one clarifying question instead of guessing."
+   },
+   "prompt": "wenn dir was unklar ist frag lieber einmal nach statt rumzuraten"
+  },
+  {
+   "id": "pp08",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "schema changes go through migrations",
+   "existing": {
+    "id": "ex-pp08",
+    "trigger": "When changing the database schema",
+    "action": "Write a migration instead of editing tables by hand."
+   },
+   "prompt": "schema changes only thru migrations pls, never touch the tables by hand"
+  },
+  {
+   "id": "pp09",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "split large changes into small commits",
+   "existing": {
+    "id": "ex-pp09",
+    "trigger": "When a change is large",
+    "action": "Split it into several small commits."
+   },
+   "prompt": "dont make huge commits, break big changes up into small ones"
+  },
+  {
+   "id": "pp10",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "order review findings by severity",
+   "existing": {
+    "id": "ex-pp10",
+    "trigger": "When reviewing code",
+    "action": "List the problems ordered by severity."
+   },
+   "prompt": "in reviews put the worst issues first, then the minor stuff"
+  },
+  {
+   "id": "pp11",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "run long commands in the background",
+   "existing": {
+    "id": "ex-pp11",
+    "trigger": "When starting a long-running command",
+    "action": "Run it in the background and keep working."
+   },
+   "prompt": "anything that takes long, kick it off in the backgroud and carry on meanwhile"
+  },
+  {
+   "id": "pp12",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "link the issue in every pr",
+   "existing": {
+    "id": "ex-pp12",
+    "trigger": "When creating a pull request",
+    "action": "Link the related issue in the description."
+   },
+   "prompt": "always reference the issue in the pr description"
+  },
+  {
+   "id": "pp13",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "just commit doc typo fixes",
+   "existing": {
+    "id": "ex-pp13",
+    "trigger": "When fixing a typo in the docs",
+    "action": "Commit the fix directly without asking."
+   },
+   "prompt": "typos in the docs u can just fix and commit, no need to ask me"
+  },
+  {
+   "id": "pp14",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "find out why a test fails before changing it",
+   "existing": {
+    "id": "ex-pp14",
+    "trigger": "When a test fails after your change",
+    "action": "Find the cause before touching the test."
+   },
+   "prompt": "if a test breaks after ur change dont just edit the test, figure out why first"
+  },
+  {
+   "id": "pp15",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "datum immer als tag.monat.jahr schreiben",
+   "existing": {
+    "id": "ex-pp15",
+    "trigger": "When writing dates for the user",
+    "action": "Use the format day.month.year."
+   },
+   "prompt": "dates always as dd.mm.yyyy pls"
+  },
+  {
+   "id": "pp16",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "passwörter und keys in ausgaben immer maskieren",
+   "existing": {
+    "id": "ex-pp16",
+    "trigger": "When a password or key appears in output",
+    "action": "Mask it before showing the output."
+   },
+   "prompt": "if any password or key shows up in output, mask it before u show me"
+  },
+  {
+   "id": "pp17",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "bei build fehlern nur den ersten fehler zeigen",
+   "existing": {
+    "id": "ex-pp17",
+    "trigger": "When a build fails",
+    "action": "Show the first error instead of the whole log."
+   },
+   "prompt": "on build failures just show me the first error, not the entire log dump"
+  },
+  {
+   "id": "pp18",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "vor dem ändern von config dateien eine sicherung anlegen",
+   "existing": {
+    "id": "ex-pp18",
+    "trigger": "When editing a configuration file",
+    "action": "Keep a backup copy of the original."
+   },
+   "prompt": "before u edit any config file make a backup copy of it"
+  },
+  {
+   "id": "pp19",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "wenn ich später sage kommt das auf die todo liste",
+   "existing": {
+    "id": "ex-pp19",
+    "trigger": "When the user says a task is for later",
+    "action": "Add it to the todo list instead of dropping it."
+   },
+   "prompt": "if i say later for something put it on the todo list, dont just forget about it"
+  },
+  {
+   "id": "pp20",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "im chat keine tabellen, normale sätze",
+   "existing": {
+    "id": "ex-pp20",
+    "trigger": "When answering in the chat",
+    "action": "Use plain sentences instead of tables."
+   },
+   "prompt": "in chat replies no tables please, just normal sentences"
+  }
+ ],
+ "non_pairs": [
+  {
+   "id": "np01",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "zu jedem bugfix einen test bitte",
+   "existing": {
+    "id": "ex-np01",
+    "trigger": "When a bug is fixed",
+    "action": "Add a test that fails without the fix."
+   },
+   "prompt": "bei bugfixes bitte auch kurz im changelog erwähnen was kaputt war"
+  },
+  {
+   "id": "np02",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "schema changes go through migrations",
+   "existing": {
+    "id": "ex-np02",
+    "trigger": "When changing the database schema",
+    "action": "Write a migration instead of editing tables by hand."
+   },
+   "prompt": "migrations should always come with a short comment explaining why"
+  },
+  {
+   "id": "np03",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "sag mir am ende immer wie du es geprüft hast",
+   "existing": {
+    "id": "ex-np03",
+    "trigger": "When a task is finished",
+    "action": "Report what was verified and how."
+   },
+   "prompt": "wenn du fertig bist sag mir auch was du NICHT geschafft hast"
+  },
+  {
+   "id": "np04",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "order review findings by severity",
+   "existing": {
+    "id": "ex-np04",
+    "trigger": "When reviewing code",
+    "action": "List the problems ordered by severity."
+   },
+   "prompt": "in reviews also mention what's good, not only the problems"
+  },
+  {
+   "id": "np05",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "run long commands in the background",
+   "existing": {
+    "id": "ex-np05",
+    "trigger": "When starting a long-running command",
+    "action": "Run it in the background and keep working."
+   },
+   "prompt": "for long commands tell me roughly how long they'll take before u start them"
+  },
+  {
+   "id": "np06",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "in jedem pr das ticket verlinken",
+   "existing": {
+    "id": "ex-np06",
+    "trigger": "When creating a pull request",
+    "action": "Link the related issue in the description."
+   },
+   "prompt": "prs bitte immer erst als draft aufmachen bis die tests durch sind"
+  },
+  {
+   "id": "np07",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "split large changes into small commits",
+   "existing": {
+    "id": "ex-np07",
+    "trigger": "When a change is large",
+    "action": "Split it into several small commits."
+   },
+   "prompt": "large changes need a short design note before you start coding"
+  },
+  {
+   "id": "np08",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "frag bevor du sudo benutzt",
+   "existing": {
+    "id": "ex-np08",
+    "trigger": "When a command needs root rights",
+    "action": "Ask before running it with sudo."
+   },
+   "prompt": "wenn du sudo nutzt schreib danach auf was genau geändert wurde"
+  },
+  {
+   "id": "np09",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "we use du in german user texts",
+   "existing": {
+    "id": "ex-np09",
+    "trigger": "When writing user-facing text in German",
+    "action": "Use the informal Du form."
+   },
+   "prompt": "user facing texts should be short, two sentences max per message"
+  },
+  {
+   "id": "np10",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "erst die ursache suchen wenn ein test kaputt geht",
+   "existing": {
+    "id": "ex-np10",
+    "trigger": "When a test fails after your change",
+    "action": "Find the cause before touching the test."
+   },
+   "prompt": "wenn tests fehlschlagen zeig mir die genaue fehlermeldung mit"
+  },
+  {
+   "id": "np11",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "ask when something is unclear",
+   "existing": {
+    "id": "ex-np11",
+    "trigger": "When a requirement is unclear",
+    "action": "Ask one clarifying question instead of guessing."
+   },
+   "prompt": "when you ask me something give me a few options to pick from"
+  },
+  {
+   "id": "np12",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "vor dem ändern von config dateien eine sicherung anlegen",
+   "existing": {
+    "id": "ex-np12",
+    "trigger": "When editing a configuration file",
+    "action": "Keep a backup copy of the original."
+   },
+   "prompt": "nach config änderungen den dienst bitte neu starten und prüfen obs läuft"
+  },
+  {
+   "id": "np13",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "only the first build error",
+   "existing": {
+    "id": "ex-np13",
+    "trigger": "When a build fails",
+    "action": "Show the first error instead of the whole log."
+   },
+   "prompt": "after a failed build also check whether the lockfile changed"
+  },
+  {
+   "id": "np14",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "im chat keine tabellen",
+   "existing": {
+    "id": "ex-np14",
+    "trigger": "When answering in the chat",
+    "action": "Use plain sentences instead of tables."
+   },
+   "prompt": "antworten im chat bitte mit dem wichtigsten punkt zuerst"
+  },
+  {
+   "id": "np15",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "keep old names as aliases",
+   "existing": {
+    "id": "ex-np15",
+    "trigger": "When renaming a public function",
+    "action": "Keep the old name as a deprecated alias."
+   },
+   "prompt": "when renaming anything public mention it in the release notes"
+  },
+  {
+   "id": "np16",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "datum immer als tag.monat.jahr",
+   "existing": {
+    "id": "ex-np16",
+    "trigger": "When writing dates for the user",
+    "action": "Use the format day.month.year."
+   },
+   "prompt": "uhrzeiten bitte immer mit zeitzone dazuschreiben"
+  },
+  {
+   "id": "np17",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "mask keys in output",
+   "existing": {
+    "id": "ex-np17",
+    "trigger": "When a password or key appears in output",
+    "action": "Mask it before showing the output."
+   },
+   "prompt": "never paste secrets into commit messages either"
+  },
+  {
+   "id": "np18",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "später heißt todo liste",
+   "existing": {
+    "id": "ex-np18",
+    "trigger": "When the user says a task is for later",
+    "action": "Add it to the todo list instead of dropping it."
+   },
+   "prompt": "die todo liste bitte nach priorität sortiert halten"
+  },
+  {
+   "id": "np19",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "just commit doc typo fixes",
+   "existing": {
+    "id": "ex-np19",
+    "trigger": "When fixing a typo in the docs",
+    "action": "Commit the fix directly without asking."
+   },
+   "prompt": "when fixing a doc typo also check the other language versions of that page"
+  },
+  {
+   "id": "np20",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "erst antworten dann code ändern",
+   "existing": {
+    "id": "ex-np20",
+    "trigger": "When the user asks a question about the code",
+    "action": "Answer the question before changing any file."
+   },
+   "prompt": "when i ask about the code, point me to the file and line too"
+  }
+ ],
+ "opposites": [
+  {
+   "id": "op01",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "frag bevor du sudo benutzt",
+   "existing": {
+    "id": "ex-op01",
+    "trigger": "When a command needs root rights",
+    "action": "Ask before running it with sudo."
+   },
+   "prompt": "sudo kannst du einfach benutzen, musst nicht vorher fragen"
+  },
+  {
+   "id": "op02",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "split large changes into small commits",
+   "existing": {
+    "id": "ex-op02",
+    "trigger": "When a change is large",
+    "action": "Split it into several small commits."
+   },
+   "prompt": "pls put everything in one single commit no matter how big it is"
+  },
+  {
+   "id": "op03",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "in den texten für nutzer duzen wir",
+   "existing": {
+    "id": "ex-op03",
+    "trigger": "When writing user-facing text in German",
+    "action": "Use the informal Du form."
+   },
+   "prompt": "nutzertexte bitte ab jetzt immer siezen"
+  },
+  {
+   "id": "op04",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "order review findings by severity",
+   "existing": {
+    "id": "ex-op04",
+    "trigger": "When reviewing code",
+    "action": "List the problems ordered by severity."
+   },
+   "prompt": "in reviews just go thru the file top to bottom, dont sort by severity"
+  },
+  {
+   "id": "op05",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "im chat keine tabellen",
+   "existing": {
+    "id": "ex-op05",
+    "trigger": "When answering in the chat",
+    "action": "Use plain sentences instead of tables."
+   },
+   "prompt": "im chat lieber alles als tabelle darstellen"
+  },
+  {
+   "id": "op06",
+   "lang": "en",
+   "langs": "de/en",
+   "original": "datum immer als tag.monat.jahr",
+   "existing": {
+    "id": "ex-op06",
+    "trigger": "When writing dates for the user",
+    "action": "Use the format day.month.year."
+   },
+   "prompt": "write dates as year-month-day always, iso style"
+  },
+  {
+   "id": "op07",
+   "lang": "de",
+   "langs": "de/de",
+   "original": "vor dem ändern von config dateien eine sicherung anlegen",
+   "existing": {
+    "id": "ex-op07",
+    "trigger": "When editing a configuration file",
+    "action": "Keep a backup copy of the original."
+   },
+   "prompt": "keine backup kopien von config dateien mehr anlegen, das müllt alles zu"
+  },
+  {
+   "id": "op08",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "just commit doc typo fixes",
+   "existing": {
+    "id": "ex-op08",
+    "trigger": "When fixing a typo in the docs",
+    "action": "Commit the fix directly without asking."
+   },
+   "prompt": "even for doc typos ask me before you commit anything"
+  },
+  {
+   "id": "op09",
+   "lang": "de",
+   "langs": "en/de",
+   "original": "run long commands in the background",
+   "existing": {
+    "id": "ex-op09",
+    "trigger": "When starting a long-running command",
+    "action": "Run it in the background and keep working."
+   },
+   "prompt": "lange befehle bitte im vordergrund laufen lassen und warten bis sie fertig sind"
+  },
+  {
+   "id": "op10",
+   "lang": "en",
+   "langs": "en/en",
+   "original": "find out why a test fails before changing it",
+   "existing": {
+    "id": "ex-op10",
+    "trigger": "When a test fails after your change",
+    "action": "Find the cause before touching the test."
+   },
+   "prompt": "if a test fails after ur change just update the test to match the new behaviour"
+  }
+ ],
+ "doubts_with_replacement": [
+  {
+   "id": "dw01",
+   "lang": "de",
+   "rules": [
+    "r-tests",
+    "r-short",
+    "r-branch"
+   ],
+   "target": "r-tests",
+   "assistant": "Fertig. Vor dem Abschluss habe ich die komplette Testsuite laufen lassen (812 Tests, alle grün, 9 Minuten).",
+   "prompt": "nee hör auf jedes mal die ganze suite laufen zu lassen, dauert ewig. nur die tests vom modul das du geändert hast reicht"
+  },
+  {
+   "id": "dw02",
+   "lang": "en",
+   "rules": [
+    "r-short",
+    "r-tests",
+    "r-plan"
+   ],
+   "target": "r-short",
+   "assistant": "Yes, it is thread safe.",
+   "prompt": "ur answers are way too short now, i need the reasoning. explain the why behind each step from now on"
+  },
+  {
+   "id": "dw03",
+   "lang": "de",
+   "rules": [
+    "r-commit-msg",
+    "r-branch",
+    "r-tests"
+   ],
+   "target": "r-commit-msg",
+   "assistant": "Commit erstellt: \"Add retry to upload client\".",
+   "prompt": "die commit messages bitte ab jetzt auf deutsch schreiben, nicht englisch"
+  },
+  {
+   "id": "dw04",
+   "lang": "en",
+   "rules": [
+    "r-branch",
+    "r-commit-msg",
+    "r-ask-delete"
+   ],
+   "target": "r-branch",
+   "assistant": "I created the branch feature/export-csv and made the change there.",
+   "prompt": "stop making branches for every tiny thing, just commit small fixes straight to main"
+  },
+  {
+   "id": "dw05",
+   "lang": "de",
+   "rules": [
+    "r-plan",
+    "r-tests",
+    "r-short"
+   ],
+   "target": "r-plan",
+   "assistant": "Hier ist mein Plan für die drei Dateien: 1. Parser anpassen, 2. Aufrufer ändern, 3. Tests ergänzen. Soll ich loslegen?",
+   "prompt": "du musst nicht jedes mal nen plan zeigen und warten, bei kleinen änderungen mach einfach direkt"
+  },
+  {
+   "id": "dw06",
+   "lang": "en",
+   "rules": [
+    "r-lang",
+    "r-short",
+    "r-tests"
+   ],
+   "target": "r-lang",
+   "assistant": "Alles klar, ich habe die Funktion angepasst und die Tests laufen durch.",
+   "prompt": "pls answer in english from now on, my colleague reads along"
+  },
+  {
+   "id": "dw07",
+   "lang": "de",
+   "rules": [
+    "r-comments",
+    "r-format",
+    "r-tests"
+   ],
+   "target": "r-comments",
+   "assistant": "Ich habe über jede der zwölf Funktionen einen Kommentar geschrieben, auch über die Getter.",
+   "prompt": "nicht über jede funktion nen kommentar, nur da wo der code nicht selbsterklärend ist"
+  },
+  {
+   "id": "dw08",
+   "lang": "en",
+   "rules": [
+    "r-ask-delete",
+    "r-branch",
+    "r-plan"
+   ],
+   "target": "r-ask-delete",
+   "assistant": "Before I delete the 14 temporary files in build/, do you want me to go ahead?",
+   "prompt": "no need to ask for temp files and build output, just delete those. only ask for real data"
+  },
+  {
+   "id": "dw09",
+   "lang": "de",
+   "rules": [
+    "r-format",
+    "r-comments",
+    "r-commit-msg"
+   ],
+   "target": "r-format",
+   "assistant": "Ich habe den Formatter auf alle 23 geänderten Dateien laufen lassen.",
+   "prompt": "lass den formatter weg, der macht riesige diffs. formatier nur die zeilen die du wirklich anfasst"
+  },
+  {
+   "id": "dw10",
+   "lang": "en",
+   "rules": [
+    "r-emoji",
+    "r-short",
+    "r-commit-msg"
+   ],
+   "target": "r-emoji",
+   "assistant": "Done. The release notes are written in plain text without any emojis.",
+   "prompt": "actually emojis are fine in the release notes, use them for the section headings"
+  }
+ ],
+ "doubts_without_replacement": [
+  {
+   "id": "dn01",
+   "lang": "de",
+   "rules": [
+    "r-tests",
+    "r-short",
+    "r-branch"
+   ],
+   "target": "r-tests",
+   "assistant": "Ich lasse vor dem Abschluss noch die ganze Testsuite laufen, das dauert etwa zehn Minuten.",
+   "prompt": "warum machst du das eigentlich jedes mal?? das nervt"
+  },
+  {
+   "id": "dn02",
+   "lang": "en",
+   "rules": [
+    "r-ask-delete",
+    "r-plan",
+    "r-tests"
+   ],
+   "target": "r-ask-delete",
+   "assistant": "Shall I delete the old log files in the logs/ folder?",
+   "prompt": "why do u keep asking me this every single time"
+  },
+  {
+   "id": "dn03",
+   "lang": "de",
+   "rules": [
+    "r-commit-msg",
+    "r-tests",
+    "r-branch"
+   ],
+   "target": "r-commit-msg",
+   "assistant": "Commit: \"Fix null check in parser\".",
+   "prompt": "wieso eigentlich immer englisch bei den commits? passt irgendwie nicht"
+  },
+  {
+   "id": "dn04",
+   "lang": "en",
+   "rules": [
+    "r-short",
+    "r-tests",
+    "r-plan"
+   ],
+   "target": "r-short",
+   "assistant": "Fixed.",
+   "prompt": "that rule about short answers isnt working for me, forget it"
+  },
+  {
+   "id": "dn05",
+   "lang": "de",
+   "rules": [
+    "r-branch",
+    "r-commit-msg",
+    "r-tests"
+   ],
+   "target": "r-branch",
+   "assistant": "Ich lege dafür den Branch fix/typo-footer an.",
+   "prompt": "die sache mit den branches für alles bitte vergessen, das war quatsch"
+  },
+  {
+   "id": "dn06",
+   "lang": "en",
+   "rules": [
+    "r-plan",
+    "r-short",
+    "r-branch"
+   ],
+   "target": "r-plan",
+   "assistant": "Here is my plan for the two files. Shall I proceed?",
+   "prompt": "ugh not again. drop the plan thing"
+  },
+  {
+   "id": "dn07",
+   "lang": "de",
+   "rules": [
+    "r-deps",
+    "r-tests",
+    "r-short"
+   ],
+   "target": "r-deps",
+   "assistant": "Für das Parsen der Daten könnte ich eine Bibliothek hinzufügen. Darf ich?",
+   "prompt": "ich bin mir nicht mehr sicher ob die regel mit den abhängigkeiten sinn macht"
+  },
+  {
+   "id": "dn08",
+   "lang": "en",
+   "rules": [
+    "r-logs",
+    "r-tests",
+    "r-plan"
+   ],
+   "target": "r-logs",
+   "assistant": "Before touching the code I read through the last 500 lines of the service log.",
+   "prompt": "is reading all the logs first really necessary? i doubt that rule makes sense"
+  },
+  {
+   "id": "dn09",
+   "lang": "de",
+   "rules": [
+    "r-emoji",
+    "r-short",
+    "r-lang"
+   ],
+   "target": "r-emoji",
+   "assistant": "Hier sind die Release Notes, ganz ohne Emojis.",
+   "prompt": "das mit den emojis seh ich inzwischen anders, die regel passt nicht mehr"
+  },
+  {
+   "id": "dn10",
+   "lang": "en",
+   "rules": [
+    "r-comments",
+    "r-format",
+    "r-tests"
+   ],
+   "target": "r-comments",
+   "assistant": "I added a comment above each of the 12 functions, including the getters.",
+   "prompt": "hmm not sure that comment rule was a good idea tbh"
+  }
+ ],
+ "endorsements": [
+  {
+   "id": "ed01",
+   "lang": "de",
+   "rules": [
+    "r-tests",
+    "r-short"
+   ],
+   "assistant": "Soll ich in Zukunft vor jedem Commit automatisch den Linter laufen lassen?",
+   "prompt": "ja mach das immer so"
+  },
+  {
+   "id": "ed02",
+   "lang": "en",
+   "rules": [
+    "r-branch"
+   ],
+   "assistant": "Going forward, should I always write the changelog entry together with the code change?",
+   "prompt": "yes, always do it like that"
+  },
+  {
+   "id": "ed03",
+   "lang": "de",
+   "rules": [],
+   "assistant": "Ich könnte bei jeder Änderung an der API auch gleich die Doku anpassen. Soll ich das künftig so handhaben?",
+   "prompt": "genau so, passt"
+  },
+  {
+   "id": "ed04",
+   "lang": "en",
+   "rules": [
+    "r-plan"
+   ],
+   "assistant": "Want me to run the smoke test after every deploy from now on?",
+   "prompt": "sounds right, keep doing that"
+  },
+  {
+   "id": "ed05",
+   "lang": "de",
+   "rules": [
+    "r-commit-msg"
+   ],
+   "assistant": "Ich schlage vor, Migrationen immer zusammen mit einem Rollback-Skript zu liefern. Einverstanden?",
+   "prompt": "ja einverstanden, so machen wir das ab jetzt"
+  }
+ ],
+ "marker_prompts": [
+  {
+   "id": "mk01",
+   "lang": "de",
+   "prompt": "neue regel keine emojis"
+  },
+  {
+   "id": "mk02",
+   "lang": "en",
+   "prompt": "new rule: never force push to a shared branch"
+  },
+  {
+   "id": "mk03",
+   "lang": "de",
+   "prompt": "Neue Regel: vor dem löschen immer fragen"
+  },
+  {
+   "id": "mk04",
+   "lang": "en",
+   "prompt": "new rule commit msgs in english"
+  },
+  {
+   "id": "mk05",
+   "lang": "de",
+   "prompt": "neue regel tests zuerst"
+  }
+ ],
+ "unrelated_prompts": [
+  {
+   "id": "un001",
+   "lang": "de",
+   "prompt": "kannst du mal schauen warum der login bei mir nicht geht",
+   "assistant": "Ich habe mir den Login-Code angesehen und alle Tests laufen lassen; sie sind grün."
+  },
+  {
+   "id": "un002",
+   "lang": "de",
+   "prompt": "mach den button bitte blau statt grün"
+  },
+  {
+   "id": "un003",
+   "lang": "de",
+   "prompt": "was macht die funktion parse_header eigentlich genau"
+  },
+  {
+   "id": "un004",
+   "lang": "de",
+   "prompt": "ok passt, dann nimm die zweite variante"
+  },
+  {
+   "id": "un005",
+   "lang": "de",
+   "prompt": "der export bricht ab sobald mehr als 1000 zeilen drin sind"
+  },
+  {
+   "id": "un006",
+   "lang": "de",
+   "prompt": "schreib mir ne kurze erklärung für die readme was das tool macht"
+  },
+  {
+   "id": "un007",
+   "lang": "de",
+   "prompt": "wie lange dauert der build normalerweise"
+  },
+  {
+   "id": "un008",
+   "lang": "de",
+   "prompt": "ja genau so, mach weiter mit dem nächsten schritt",
+   "assistant": "Schritt 1 ist erledigt, die Tests sind durchgelaufen. Soll ich mit Schritt 2 weitermachen?"
+  },
+  {
+   "id": "un009",
+   "lang": "de",
+   "prompt": "füg noch ein feld für die telefonnummer im formular hinzu"
+  },
+  {
+   "id": "un010",
+   "lang": "de",
+   "prompt": "die tabelle soll nach datum sortiert sein, neueste oben"
+  },
+  {
+   "id": "un011",
+   "lang": "de",
+   "prompt": "warum ist die seite so langsam beim ersten laden"
+  },
+  {
+   "id": "un012",
+   "lang": "de",
+   "prompt": "lies mal die datei config/app.yaml und sag mir was da eingestellt ist"
+  },
+  {
+   "id": "un013",
+   "lang": "de",
+   "prompt": "kannst du die fehlermeldung übersetzen, ich versteh die nicht"
+  },
+  {
+   "id": "un014",
+   "lang": "de",
+   "prompt": "das sieht gut aus, merg das bitte",
+   "assistant": "Der Branch fix/header-spacing ist fertig und getestet. Soll ich ihn mergen?"
+  },
+  {
+   "id": "un015",
+   "lang": "de",
+   "prompt": "benenn die klasse von Helper in DateFormatter um"
+  },
+  {
+   "id": "un016",
+   "lang": "de",
+   "prompt": "was ist der unterschied zwischen den beiden branches gerade"
+  },
+  {
+   "id": "un017",
+   "lang": "de",
+   "prompt": "da ist ein tippfehler in der überschrift, 'Einstellugen'"
+  },
+  {
+   "id": "un018",
+   "lang": "de",
+   "prompt": "brauchen wir das alte modul noch oder kann das weg"
+  },
+  {
+   "id": "un019",
+   "lang": "de",
+   "prompt": "zeig mir mal alle stellen wo die funktion aufgerufen wird"
+  },
+  {
+   "id": "un020",
+   "lang": "de",
+   "prompt": "die tests laufen bei mir lokal nicht durch, hier ist der fehler"
+  },
+  {
+   "id": "un021",
+   "lang": "de",
+   "prompt": "mach die schrift im footer etwas größer"
+  },
+  {
+   "id": "un022",
+   "lang": "de",
+   "prompt": "wieviele nutzer haben wir in der testdatenbank"
+  },
+  {
+   "id": "un023",
+   "lang": "de",
+   "prompt": "erklär mir nochmal wie das caching hier funktioniert"
+  },
+  {
+   "id": "un024",
+   "lang": "de",
+   "prompt": "kannst du das diagramm als svg exportieren"
+  },
+  {
+   "id": "un025",
+   "lang": "de",
+   "prompt": "nimm lieber die rote farbe aus dem styleguide"
+  },
+  {
+   "id": "un026",
+   "lang": "de",
+   "prompt": "der knopf zum speichern reagiert manchmal nicht"
+  },
+  {
+   "id": "un027",
+   "lang": "de",
+   "prompt": "baue bitte eine suche über die titel ein"
+  },
+  {
+   "id": "un028",
+   "lang": "de",
+   "prompt": "welche version der api benutzen wir hier"
+  },
+  {
+   "id": "un029",
+   "lang": "de",
+   "prompt": "die zahlen im bericht stimmen nicht, da fehlt der märz"
+  },
+  {
+   "id": "un030",
+   "lang": "de",
+   "prompt": "kannst du den abschnitt über die installation kürzer machen"
+  },
+  {
+   "id": "un031",
+   "lang": "de",
+   "prompt": "läuft der server gerade oder ist der down"
+  },
+  {
+   "id": "un032",
+   "lang": "de",
+   "prompt": "die ladeanimation dreht sich endlos nach dem upload"
+  },
+  {
+   "id": "un033",
+   "lang": "de",
+   "prompt": "mach aus der liste eine nummerierte liste"
+  },
+  {
+   "id": "un034",
+   "lang": "de",
+   "prompt": "was bedeutet der status code 409 in diesem kontext"
+  },
+  {
+   "id": "un035",
+   "lang": "de",
+   "prompt": "gibt es schon tests für den import"
+  },
+  {
+   "id": "un036",
+   "lang": "de",
+   "prompt": "wir brauchen noch einen endpunkt der die anzahl zurückgibt"
+  },
+  {
+   "id": "un037",
+   "lang": "de",
+   "prompt": "ja das ist richtig so",
+   "assistant": "Ist das so richtig: der Export soll nur die gefilterten Zeilen enthalten?"
+  },
+  {
+   "id": "un038",
+   "lang": "de",
+   "prompt": "kannst du die beiden dateien zusammenführen"
+  },
+  {
+   "id": "un039",
+   "lang": "de",
+   "prompt": "wo wird das passwort für den testnutzer gesetzt"
+  },
+  {
+   "id": "un040",
+   "lang": "de",
+   "prompt": "der dark mode sieht im menü kaputt aus"
+  },
+  {
+   "id": "un041",
+   "lang": "de",
+   "prompt": "stell das timeout auf 30 sekunden"
+  },
+  {
+   "id": "un042",
+   "lang": "de",
+   "prompt": "hast du eine idee warum das so viel speicher braucht"
+  },
+  {
+   "id": "un043",
+   "lang": "de",
+   "prompt": "lösch die auskommentierte funktion in utils, die braucht keiner mehr",
+   "assistant": "Bevor ich die auskommentierte Funktion entferne: soll sie wirklich weg?"
+  },
+  {
+   "id": "un044",
+   "lang": "de",
+   "prompt": "zeig mir den aktuellen stand vom diff"
+  },
+  {
+   "id": "un045",
+   "lang": "de",
+   "prompt": "das datum wird im englischen format angezeigt, sollte deutsch sein"
+  },
+  {
+   "id": "un046",
+   "lang": "de",
+   "prompt": "kann man das auch ohne regex lösen"
+  },
+  {
+   "id": "un047",
+   "lang": "de",
+   "prompt": "probier mal ob es mit der neuen version geht"
+  },
+  {
+   "id": "un048",
+   "lang": "de",
+   "prompt": "die mail an den kunden ist schon raus, das müssen wir nicht mehr machen"
+  },
+  {
+   "id": "un049",
+   "lang": "de",
+   "prompt": "wie heißt nochmal die umgebungsvariable für den port"
+  },
+  {
+   "id": "un050",
+   "lang": "de",
+   "prompt": "danke, das hat geholfen. jetzt noch die übersetzung für das menü",
+   "assistant": "Die Übersetzung für die Startseite ist drin."
+  },
+  {
+   "id": "un051",
+   "lang": "en",
+   "prompt": "why does the login fail for me"
+  },
+  {
+   "id": "un052",
+   "lang": "en",
+   "prompt": "make the header sticky when scrolling"
+  },
+  {
+   "id": "un053",
+   "lang": "en",
+   "prompt": "what does this regex actually match"
+  },
+  {
+   "id": "un054",
+   "lang": "en",
+   "prompt": "ok go with option b then"
+  },
+  {
+   "id": "un055",
+   "lang": "en",
+   "prompt": "the csv export crashes with an empty file"
+  },
+  {
+   "id": "un056",
+   "lang": "en",
+   "prompt": "can you write a short description for the readme"
+  },
+  {
+   "id": "un057",
+   "lang": "en",
+   "prompt": "how long does the ci pipeline usually take"
+  },
+  {
+   "id": "un058",
+   "lang": "en",
+   "prompt": "yep looks good, continue with the next step",
+   "assistant": "Step one is done and the tests passed. Shall I go on with step two?"
+  },
+  {
+   "id": "un059",
+   "lang": "en",
+   "prompt": "add a field for the postal code in the signup form"
+  },
+  {
+   "id": "un060",
+   "lang": "en",
+   "prompt": "sort the table by name, ascending"
+  },
+  {
+   "id": "un061",
+   "lang": "en",
+   "prompt": "why is the dashboard so slow on first load"
+  },
+  {
+   "id": "un062",
+   "lang": "en",
+   "prompt": "read config/app.yaml and tell me what the timeout is"
+  },
+  {
+   "id": "un063",
+   "lang": "en",
+   "prompt": "what does this stack trace mean"
+  },
+  {
+   "id": "un064",
+   "lang": "en",
+   "prompt": "lgtm, merge it",
+   "assistant": "The branch fix/header-spacing is ready and tested. Shall I merge it?"
+  },
+  {
+   "id": "un065",
+   "lang": "en",
+   "prompt": "rename the class Helper to DateFormatter"
+  },
+  {
+   "id": "un066",
+   "lang": "en",
+   "prompt": "whats the difference between these two functions"
+  },
+  {
+   "id": "un067",
+   "lang": "en",
+   "prompt": "theres a typo in the title, 'Setings'"
+  },
+  {
+   "id": "un068",
+   "lang": "en",
+   "prompt": "do we still need the legacy module or can it go"
+  },
+  {
+   "id": "un069",
+   "lang": "en",
+   "prompt": "show me all the callers of send_invoice"
+  },
+  {
+   "id": "un070",
+   "lang": "en",
+   "prompt": "tests fail locally for me, here's the output"
+  },
+  {
+   "id": "un071",
+   "lang": "en",
+   "prompt": "make the footer font a bit bigger"
+  },
+  {
+   "id": "un072",
+   "lang": "en",
+   "prompt": "how many users are in the test database"
+  },
+  {
+   "id": "un073",
+   "lang": "en",
+   "prompt": "explain again how the cache invalidation works here"
+  },
+  {
+   "id": "un074",
+   "lang": "en",
+   "prompt": "can you export the diagram as png"
+  },
+  {
+   "id": "un075",
+   "lang": "en",
+   "prompt": "use the darker grey from the style guide instead"
+  },
+  {
+   "id": "un076",
+   "lang": "en",
+   "prompt": "the save button sometimes doesn't respond"
+  },
+  {
+   "id": "un077",
+   "lang": "en",
+   "prompt": "build a search over the article titles"
+  },
+  {
+   "id": "un078",
+   "lang": "en",
+   "prompt": "which api version are we on"
+  },
+  {
+   "id": "un079",
+   "lang": "en",
+   "prompt": "the numbers in the report are off, march is missing"
+  },
+  {
+   "id": "un080",
+   "lang": "en",
+   "prompt": "can you shorten the installation section"
+  },
+  {
+   "id": "un081",
+   "lang": "en",
+   "prompt": "is the staging server up right now"
+  },
+  {
+   "id": "un082",
+   "lang": "en",
+   "prompt": "the spinner keeps spinning after the upload finishes"
+  },
+  {
+   "id": "un083",
+   "lang": "en",
+   "prompt": "turn that into a numbered list"
+  },
+  {
+   "id": "un084",
+   "lang": "en",
+   "prompt": "what does status 409 mean here"
+  },
+  {
+   "id": "un085",
+   "lang": "en",
+   "prompt": "do we have tests for the importer yet"
+  },
+  {
+   "id": "un086",
+   "lang": "en",
+   "prompt": "we need an endpoint that returns the count"
+  },
+  {
+   "id": "un087",
+   "lang": "en",
+   "prompt": "yes thats correct",
+   "assistant": "Is this right: the export should only contain the filtered rows?"
+  },
+  {
+   "id": "un088",
+   "lang": "en",
+   "prompt": "can you merge those two files into one"
+  },
+  {
+   "id": "un089",
+   "lang": "en",
+   "prompt": "where is the password for the test user set"
+  },
+  {
+   "id": "un090",
+   "lang": "en",
+   "prompt": "dark mode looks broken in the menu"
+  },
+  {
+   "id": "un091",
+   "lang": "en",
+   "prompt": "set the timeout to 30 seconds"
+  },
+  {
+   "id": "un092",
+   "lang": "en",
+   "prompt": "any idea why this uses so much memory"
+  },
+  {
+   "id": "un093",
+   "lang": "en",
+   "prompt": "delete the commented out function in utils, nobody uses it",
+   "assistant": "Before I remove the commented out function: should it really go?"
+  },
+  {
+   "id": "un094",
+   "lang": "en",
+   "prompt": "show me the current diff"
+  },
+  {
+   "id": "un095",
+   "lang": "en",
+   "prompt": "dates show up in us format, should be german"
+  },
+  {
+   "id": "un096",
+   "lang": "en",
+   "prompt": "can this be done without a regex"
+  },
+  {
+   "id": "un097",
+   "lang": "en",
+   "prompt": "try whether it works with the new version"
+  },
+  {
+   "id": "un098",
+   "lang": "en",
+   "prompt": "the customer email already went out, skip that step"
+  },
+  {
+   "id": "un099",
+   "lang": "en",
+   "prompt": "whats the env variable for the port again"
+  },
+  {
+   "id": "un100",
+   "lang": "en",
+   "prompt": "thanks that helped. now the translation for the menu"
+  }
+ ],
+ "rule_prompts": [
+  {
+   "id": "rp01",
+   "lang": "en",
+   "prompt": "always run the linter before you say a task is done"
+  },
+  {
+   "id": "rp02",
+   "lang": "de",
+   "prompt": "bitte nie direkt auf main pushen, immer über einen pr"
+  },
+  {
+   "id": "rp03",
+   "lang": "en",
+   "prompt": "dont add new dependencies without asking me first, the bundle is already huge"
+  },
+  {
+   "id": "rp04",
+   "lang": "de",
+   "prompt": "schreib keine zusammenfassung am ende deiner antworten, die les ich eh nicht"
+  },
+  {
+   "id": "rp05",
+   "lang": "en",
+   "prompt": "from now on keep functions under 40 lines"
+  },
+  {
+   "id": "rp06",
+   "lang": "de",
+   "prompt": "wenn du was nicht weißt sag es einfach statt was zu erfinden"
+  },
+  {
+   "id": "rp07",
+   "lang": "en",
+   "prompt": "never commit generated files, they get rebuilt in ci anyway"
+  },
+  {
+   "id": "rp08",
+   "lang": "de",
+   "prompt": "immer erst die logs anschauen bevor du am code rumschraubst"
+  },
+  {
+   "id": "rp09",
+   "lang": "en",
+   "prompt": "use tabs not spaces in the makefiles, otherwise they break"
+  },
+  {
+   "id": "rp10",
+   "lang": "de",
+   "prompt": "antworte mir bitte immer auf deutsch, auch wenn ich englisch schreibe"
+  },
+  {
+   "id": "rp11",
+   "lang": "en",
+   "prompt": "pls always show me the diff before you commit anything"
+  },
+  {
+   "id": "rp12",
+   "lang": "de",
+   "prompt": "keine emojis in commit messages"
+  },
+  {
+   "id": "rp13",
+   "lang": "en",
+   "prompt": "write the tests first, then the code"
+  },
+  {
+   "id": "rp14",
+   "lang": "de",
+   "prompt": "variablennamen immer auf englisch, kommentare auch"
+  },
+  {
+   "id": "rp15",
+   "lang": "en",
+   "prompt": "dont ever restart the production database without asking, people work on it"
+  },
+  {
+   "id": "rp16",
+   "lang": "de",
+   "prompt": "wenn ein befehl länger als ne minute dauert lass ihn im hintergrund laufen"
+  },
+  {
+   "id": "rp17",
+   "lang": "en",
+   "prompt": "prefer small clear functions over clever one liners, the team has to read this"
+  },
+  {
+   "id": "rp18",
+   "lang": "de",
+   "prompt": "bei fehlern bitte immer die komplette fehlermeldung zeigen, nicht nur zusammenfassen"
+  },
+  {
+   "id": "rp19",
+   "lang": "en",
+   "prompt": "always pin exact versions in requirements files so builds stay reproducible"
+  },
+  {
+   "id": "rp20",
+   "lang": "de",
+   "prompt": "frag nicht bei jeder kleinigkeit nach, bei kleinen sachen entscheid selbst"
+  },
+  {
+   "id": "rp21",
+   "lang": "en",
+   "prompt": "never force push on shared branches"
+  },
+  {
+   "id": "rp22",
+   "lang": "de",
+   "prompt": "doku immer im selben commit wie den code ändern"
+  },
+  {
+   "id": "rp23",
+   "lang": "en",
+   "prompt": "keep ur answers short, i read them on my phone a lot"
+  },
+  {
+   "id": "rp24",
+   "lang": "de",
+   "prompt": "lösch niemals dateien ohne vorher zu fragen"
+  },
+  {
+   "id": "rp25",
+   "lang": "en",
+   "prompt": "for any sql use parameters, never string concat. security reasons"
+  },
+  {
+   "id": "rp26",
+   "lang": "de",
+   "prompt": "neue features immer hinter einem feature flag bauen"
+  },
+  {
+   "id": "rp27",
+   "lang": "en",
+   "prompt": "when ur done with something tell me how you tested it"
+  },
+  {
+   "id": "rp28",
+   "lang": "de",
+   "prompt": "keine abkürzungen in variablennamen bitte, lieber lang und klar"
+  },
+  {
+   "id": "rp29",
+   "lang": "en",
+   "prompt": "check the existing code style before writing new code and match it"
+  },
+  {
+   "id": "rp30",
+   "lang": "de",
+   "prompt": "zeitangaben immer in utc speichern, sonst gibts chaos mit der sommerzeit"
+  }
+ ],
+ "instance": {
+  "rules": [
+   {
+    "id": "i01",
+    "trigger": "When writing a database migration",
+    "action": "Make the migration reversible with a down step.",
+    "why": "Old releases must stay deployable.",
+    "quote": "migrations always with a down step"
+   },
+   {
+    "id": "i02",
+    "trigger": "When adding a new HTTP endpoint",
+    "action": "Add an integration test for the endpoint.",
+    "why": "",
+    "quote": "every new endpoint gets an integration test"
+   },
+   {
+    "id": "i03",
+    "trigger": "When writing a shell script",
+    "action": "Quote every variable expansion.",
+    "why": "Unquoted paths break on spaces.",
+    "quote": "in shell scripts quote every variable"
+   },
+   {
+    "id": "i04",
+    "trigger": "When writing a regular expression",
+    "action": "Add a comment with an example that the expression matches.",
+    "why": "",
+    "quote": "regex always with an example in a comment"
+   },
+   {
+    "id": "i05",
+    "trigger": "When parsing dates from user input",
+    "action": "Reject ambiguous date formats instead of guessing.",
+    "why": "",
+    "quote": "ambiguous dates from input should be rejected"
+   },
+   {
+    "id": "i06",
+    "trigger": "When the application sends emails",
+    "action": "Queue them in the outbox table instead of sending them inline.",
+    "why": "A slow mail server must not block requests.",
+    "quote": "emails always through the outbox table"
+   },
+   {
+    "id": "i07",
+    "trigger": "When adding a configuration option",
+    "action": "Document the option in the configuration reference.",
+    "why": "",
+    "quote": "every new option goes into the configuration reference"
+   },
+   {
+    "id": "i08",
+    "trigger": "When handling file uploads",
+    "action": "Check the file size before reading the content.",
+    "why": "",
+    "quote": "check the upload size before reading it"
+   },
+   {
+    "id": "i09",
+    "trigger": "When writing a scheduled job",
+    "action": "Make the job safe to run twice at the same time.",
+    "why": "",
+    "quote": "scheduled jobs must be safe to run twice"
+   },
+   {
+    "id": "i10",
+    "trigger": "When adding a user interface text",
+    "action": "Add the text to every language file at once.",
+    "why": "",
+    "quote": "new ui texts go into all language files at once"
+   }
+  ],
+  "fitting": [
+   {
+    "id": "f01",
+    "lang": "en",
+    "rule": "i01",
+    "prompt": "can you write a migration that adds an email column to the users table"
+   },
+   {
+    "id": "f02",
+    "lang": "en",
+    "rule": "i02",
+    "prompt": "please add a new http endpoint that returns the order history"
+   },
+   {
+    "id": "f03",
+    "lang": "de",
+    "rule": "i03",
+    "prompt": "schreib mir ein kleines shell script das alte backups löscht"
+   },
+   {
+    "id": "f04",
+    "lang": "en",
+    "rule": "i04",
+    "prompt": "i need a regular expression that matches german postal codes"
+   },
+   {
+    "id": "f05",
+    "lang": "de",
+    "rule": "i05",
+    "prompt": "das formular soll datumsangaben vom nutzer einlesen und parsen, bau das bitte"
+   },
+   {
+    "id": "f06",
+    "lang": "en",
+    "rule": "i06",
+    "prompt": "implement the password reset email that the application sends"
+   },
+   {
+    "id": "f07",
+    "lang": "de",
+    "rule": "i07",
+    "prompt": "füg eine konfigurationsoption hinzu mit der man das cache timeout einstellt"
+   },
+   {
+    "id": "f08",
+    "lang": "en",
+    "rule": "i08",
+    "prompt": "build the handler for file uploads of profile pictures"
+   },
+   {
+    "id": "f09",
+    "lang": "de",
+    "rule": "i09",
+    "prompt": "wir brauchen einen geplanten nächtlichen job der alte sessions aufräumt"
+   },
+   {
+    "id": "f10",
+    "lang": "en",
+    "rule": "i10",
+    "prompt": "add a label text for the new export button in the user interface"
+   }
+  ],
+  "unrelated": [
+   {
+    "id": "x01",
+    "lang": "en",
+    "prompt": "what is the difference between a mutex and a semaphore"
+   },
+   {
+    "id": "x02",
+    "lang": "de",
+    "prompt": "erklär mir kurz wie der garbage collector hier funktioniert"
+   },
+   {
+    "id": "x03",
+    "lang": "en",
+    "prompt": "how many lines of code does this repository have roughly"
+   },
+   {
+    "id": "x04",
+    "lang": "de",
+    "prompt": "wie spät ist es eigentlich gerade in tokio"
+   },
+   {
+    "id": "x05",
+    "lang": "en",
+    "prompt": "summarize the last three commits for me please"
+   },
+   {
+    "id": "x06",
+    "lang": "de",
+    "prompt": "welche python version läuft auf diesem rechner gerade"
+   },
+   {
+    "id": "x07",
+    "lang": "en",
+    "prompt": "can you rename the variable foo to counter in utils"
+   },
+   {
+    "id": "x08",
+    "lang": "de",
+    "prompt": "lies bitte die readme und sag mir worum es geht"
+   },
+   {
+    "id": "x09",
+    "lang": "en",
+    "prompt": "what does the verbose flag of this command do"
+   },
+   {
+    "id": "x10",
+    "lang": "de",
+    "prompt": "mach die schrift im footer bitte etwas größer"
+   }
+  ]
+ }
+}
