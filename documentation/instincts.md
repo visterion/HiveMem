@@ -57,7 +57,13 @@ ignored.
 `capture` looks only at prompts that are worth it: not the first prompt of a session, at least
 three words once pasted blocks are removed, not a short acknowledgement such as "ok" or "weiter",
 and not starting with `<`, `/` or `!`. A prompt that starts with **`neue Regel`** / **`new rule`**
-(the *marker*) is always taken, whatever else holds.
+(the *marker*) is taken even when it is the first or a short one.
+
+Text that Claude Code or another agent puts in your place is never taken, with the marker neither:
+messages of other sessions, agents and teammates, task and system notifications, system reminders,
+the output of local commands and the summary after a compaction. The client recognises them by their
+tags (`<agent-message …>`, `<system-reminder>` and the like, outside pasted blocks) and by how they
+start, so a prompt in which you type such a tag yourself is not taken either.
 
 Then up to three small model calls run through `claude -p` (default model `haiku`):
 

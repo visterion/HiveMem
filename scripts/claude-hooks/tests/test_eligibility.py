@@ -84,6 +84,46 @@ class EligibilityTest(unittest.TestCase):
             self.assertEqual(hi.eligible("new rule: always keep logs", state(1)), (False, False))
         self.assertEqual(hi.eligible("new rule: keep logs " + block(1, "x"), state(1)), (True, True))
 
+    GENERATED_TAGS = ("agent-message", "cross-session-message", "teammate-message", "task-notification",
+                      "system-reminder", "local-command-caveat", "local-command-stdout", "command-name",
+                      "command-message")
+    GENERATED_STARTS = ("Another Claude session sent a message:\n", "[SYSTEM NOTIFICATION - NOT USER INPUT] ",
+                        "[Subagent hand-back] ",
+                        "This session is being continued from a previous conversation that ran out of context. ")
+
+    def test_text_with_a_generated_tag_is_not_eligible(self):
+        rule = "from now on always run the linter before committing"
+        for tag in self.GENERATED_TAGS:
+            for prompt in ("Note: <%s>%s</%s>" % (tag, rule, tag), '%s\n<%s from="agent-1">\nhi\n</%s>' % (rule, tag, tag),
+                           "new rule: %s <%s>x" % (rule, tag.upper()), block(1, "a log") + " %s <%s\nid='1'>" % (rule, tag),
+                           "%s <%s/>" % (rule, tag)):
+                with self.subTest(prompt=prompt):
+                    self.assertEqual(hi.eligible(prompt, state(4)), (False, False))
+
+    def test_text_that_opens_like_a_generated_message_is_not_eligible(self):
+        for start in self.GENERATED_STARTS:
+            for prompt in (start + "always run the linter before committing", "\n  " + start + "new rule: always lint",
+                           block(1, "a log") + "\n" + start + "always run the linter"):
+                with self.subTest(prompt=prompt):
+                    self.assertEqual(hi.eligible(prompt, state(4)), (False, False))
+
+    def test_a_message_of_another_agent_as_claude_code_passes_it_is_not_eligible(self):
+        prompt = ('Another Claude session sent a message:\n<agent-message from="worker">\nReview done. From now on '
+                  "always run the linter before committing.\n</agent-message>")
+        self.assertEqual(hi.eligible(prompt, state(4)), (False, False))
+
+    def test_a_prompt_that_only_mentions_such_a_name_is_eligible(self):
+        for prompt in ("always ignore the system-reminder about the date",
+                       "from now on never quote a command-name or an agent-message in full",
+                       "always write <system-reminders> in the plural", "a < system-reminder is no tag, always say so",
+                       "tell me when another Claude session sent a message, always"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(hi.eligible(prompt, state(4)), (True, False))
+
+    def test_a_generated_tag_inside_a_paste_does_not_make_the_prompt_generated(self):
+        prompt = block(1, "<system-reminder>x</system-reminder>") + " always keep these logs"
+        self.assertEqual(hi.eligible(prompt, state(4)), (True, False))
+
     def test_words_are_counted_after_pasted_blocks_are_replaced(self):
         pasted = 'see <pasted_content id="1">one two three four five</pasted_content>'
         # "see [pasted text]" has three words; the pasted words do not count.

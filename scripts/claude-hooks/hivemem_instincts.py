@@ -1009,9 +1009,26 @@ def _typed_start_ok(prompt):
     return strip_pasted(prompt).lstrip()[:1] not in ("<", "/", "!")
 
 
+GENERATED_STARTS = ("Another Claude session sent a message", "[SYSTEM NOTIFICATION", "[Subagent hand-back]",
+                    "This session is being continued from a previous conversation")
+
+
+def _generated(prompt):
+    """The prompt is text that Claude Code or another agent put in the user's place: outside pasted
+    blocks it holds an opening tag that only such text carries, or it opens like such a message. A
+    rule in it is not the user's."""
+    import re
+
+    text = _replace_pasted(prompt, " ")
+    return (text.lstrip().startswith(GENERATED_STARTS)
+            or re.search(r"<(?:agent-message|cross-session-message|teammate-message|task-notification|system-reminder"
+                         r"|local-command-caveat|local-command-stdout|command-name|command-message)(?=[\s/>]|$)",
+                         text, re.IGNORECASE) is not None)
+
+
 def eligible(prompt, state):
     """(eligible, marker) for a typed prompt, given the session state after its counter was raised."""
-    if not _typed_start_ok(prompt):
+    if not _typed_start_ok(prompt) or _generated(prompt):
         return False, False
     if _is_marker(prompt):
         return True, True
