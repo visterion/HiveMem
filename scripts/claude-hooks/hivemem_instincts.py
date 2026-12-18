@@ -762,26 +762,67 @@ META_PHRASES = frozenset((
     "verstanden", "understood", "got it", "sure", "sounds good",
     "wie geht's", "wie gehts", "wie geht es", "wie läuft's", "wie läufts",
     "what's up", "whats up", "was ist los"))
-PASTED_OPEN = "<pasted_content"
-PASTED_CLOSE = "</pasted_content>"
 PASTED_PLACEHOLDER = "[pasted text]"
 MIN_WORDS = 3
 
 
+_pasted_tag = None
+
+
+def _pasted_tags(prompt):
+    """(start, end, closing, id) of every pasted_content tag. Claude Code writes the block as a
+    `<pasted_content id="…">` line and a `</pasted_content id="…">` line; a tag of any other form
+    counts too, without an id. Each match reads a bounded stretch: linear."""
+    global _pasted_tag
+    if _pasted_tag is None:
+        import re
+
+        _pasted_tag = re.compile(r'<(/?)pasted_content(?: id="([^"\n]{1,200})">|[^<>\n]{0,200}>)?')
+    return [(m.start(), m.end(), m.group(1) == "/", m.group(2)) for m in _pasted_tag.finditer(prompt)]
+
+
+def _paired_blocks(tags):
+    """The blocks when every tag pairs up: each opening carries an id and ends at the next closing
+    tag with the same id, nothing stands outside a block. Otherwise None."""
+    if sum(1 for tag in tags if tag[2]) * 2 != len(tags):
+        return None
+    spans, i = [], 0
+    while i < len(tags):
+        start, _, closing, ident = tags[i]
+        if closing or ident is None:
+            return None
+        j = i + 1
+        while j < len(tags) and not (tags[j][2] and tags[j][3] == ident):
+            j += 1
+        if j == len(tags):
+            return None
+        spans.append((start, tags[j][1]))
+        i = j + 1
+    return spans
+
+
+def _pasted_spans(prompt):
+    """What counts as pasted. Ambiguity counts as pasted: when the tags do not pair up by id, all
+    from the first tag (from the start, when that is a closing tag) to the last closing tag (to
+    the end, when an opening tag comes last) is one block."""
+    tags = _pasted_tags(prompt)
+    if not tags:
+        return []
+    spans = _paired_blocks(tags)
+    if spans is not None:
+        return spans
+    start = 0 if tags[0][2] else tags[0][0]
+    end = tags[-1][1] if tags[-1][2] else len(prompt)
+    return [(start, end)]
+
+
 def _replace_pasted(prompt, placeholder):
-    """Every <pasted_content ...>...</pasted_content> block, or an unclosed one up to the end,
-    replaced by placeholder. One forward pass with str.find: linear."""
+    """Every pasted block replaced by placeholder."""
     out, pos = [], 0
-    while True:
-        start = prompt.find(PASTED_OPEN, pos)
-        if start < 0:
-            break
+    for start, end in _pasted_spans(prompt):
         out.append(prompt[pos:start])
         out.append(placeholder)
-        end = prompt.find(PASTED_CLOSE, start + len(PASTED_OPEN))
-        if end < 0:
-            return "".join(out)
-        pos = end + len(PASTED_CLOSE)
+        pos = end
     out.append(prompt[pos:])
     return "".join(out)
 
@@ -802,11 +843,12 @@ def eligible(prompt, state):
         return True, True
     if state.get("prompt_seq", 0) < 2:
         return False, False
-    if prompt.lstrip()[:1] in ("<", "/", "!"):
+    typed = strip_pasted(prompt)
+    if typed.lstrip()[:1] in ("<", "/", "!"):
         return False, False
-    if prompt.strip().lower().rstrip(".!") in META_PHRASES:
+    if typed.strip().lower().rstrip(".!") in META_PHRASES:
         return False, False
-    return len(strip_pasted(prompt).split()) >= MIN_WORDS, False
+    return len(typed.split()) >= MIN_WORDS, False
 
 
 # --------------------------------------------------------------------------------------------
@@ -825,9 +867,24 @@ FEATURE_BREAKER = "feature"
 _child = {"error": None}
 
 
-def _labelled(items):
+STRUCTURAL_TAGS = ("active_rules", "assistant_previous_message", "user_message", "existing_rules", "new_rule")
+
+
+def _neutral(text):
+    """text with the `<` of every opening or closing structural tag of the model inputs, in any
+    letter case, written as `&lt;`, so that no value can close or open a section. Nothing else changes."""
+    import re
+
+    return re.sub(r"<(?=/?(?:%s))" % "|".join(STRUCTURAL_TAGS), "&lt;", text, flags=re.IGNORECASE)
+
+
+def _clean(text, secrets=()):
+    return _neutral(scrub(text, secrets))
+
+
+def _labelled(items, secrets=()):
     """The lines "R01: <trigger> -> <action>" for the model, which never sees a server id."""
-    return "\n".join("R%02d: %s -> %s" % (n, item["trigger"], item["action"])
+    return "\n".join("R%02d: %s -> %s" % (n, _clean(item["trigger"], secrets), _clean(item["action"], secrets))
                      for n, item in enumerate(items, start=1))
 
 
@@ -838,8 +895,9 @@ def _id_for_label(label, items):
 
 
 def _typed_text(prompt, secrets):
-    """The typed prompt as the model sees it: pasted blocks replaced, scrubbed, first 1,500 characters."""
-    return scrub(strip_pasted(prompt)[:SCRUB_INPUT_CHARS], secrets)[:PROMPT_CHARS]
+    """The typed prompt as the model sees it: pasted blocks replaced, scrubbed, tags neutralised,
+    first 1,500 characters."""
+    return _clean(strip_pasted(prompt)[:SCRUB_INPUT_CHARS], secrets)[:PROMPT_CHARS]
 
 
 def classifier_input(prompt, state, secrets=()):
@@ -848,7 +906,7 @@ def classifier_input(prompt, state, secrets=()):
     tail = state["tail"] if fresh else NOT_AVAILABLE
     return ("<active_rules>\n%s\n</active_rules>\n<assistant_previous_message>\n%s\n"
             "</assistant_previous_message>\n<user_message>\n%s\n</user_message>"
-            % (scrub(_labelled(rules), secrets), scrub(tail, secrets), _typed_text(prompt, secrets)))
+            % (_labelled(rules, secrets), _clean(tail, secrets), _typed_text(prompt, secrets)))
 
 
 def formulation_input(prompt, secrets=()):
@@ -857,7 +915,7 @@ def formulation_input(prompt, secrets=()):
 
 def judge_input(items, rule):
     return ("<existing_rules>\n%s\n</existing_rules>\n<new_rule>\n%s -> %s\n</new_rule>"
-            % (_labelled(items), rule["trigger"], rule["action"]))
+            % (_labelled(items), _neutral(rule["trigger"]), _neutral(rule["action"])))
 
 
 def run_child(system, schema, message, env):
@@ -865,7 +923,9 @@ def run_child(system, schema, message, env):
 
     The child gets the hook's environment without the tokens plus HIVEMEM_INSTINCT_CHILD=1 (so that
     its own hooks, if any ran, would return at once), runs in the state directory (no project
-    memory is loaded there) in a session of its own, with stdin closed, for at most CHILD_TIMEOUT.
+    memory is loaded there) in a session of its own, for at most CHILD_TIMEOUT. The message goes
+    through standard input: the command line, which other local users can read in the process
+    list, carries only the flags, the system prompt and the schema.
     """
     import signal
     import subprocess
@@ -877,15 +937,15 @@ def run_child(system, schema, message, env):
     child_env["HIVEMEM_INSTINCT_CHILD"] = "1"
     argv = ["claude", "-p", "--model", env.get("HIVEMEM_INSTINCT_MODEL") or "haiku", "--output-format", "json",
             "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
-            "--settings", '{"disableAllHooks":true}', "--system-prompt", system, "--json-schema", schema, message]
+            "--settings", '{"disableAllHooks":true}', "--system-prompt", system, "--json-schema", schema]
     try:
-        proc = subprocess.Popen(argv, cwd=directory, env=child_env, stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(argv, cwd=directory, env=child_env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         _child["error"] = "child_missing"
         return None
     try:
-        out, _ = proc.communicate(timeout=CHILD_TIMEOUT)
+        out, _ = proc.communicate(input=message.encode("utf-8", "replace"), timeout=CHILD_TIMEOUT)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -959,7 +1019,7 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=()):
         doubted_id = _id_for_label(result.get("rule_id"), session_rules[:MAX_SESSION_RULES])
         if doubted_id is None:
             return fail("rule_id")
-    with_rule = kind == "rule" or bool(trigger and action)
+    with_rule = kind == "rule" or bool(action)
     if with_rule and result.get("content_from") != "user":
         return fail("assistant")
     if with_rule and not (trigger and action):
@@ -1244,22 +1304,49 @@ def _raise_prompt_seq(data):
     data["prompt_seq"] += 1
 
 
-def _distil(ctx, prompt, data, marker, health):
-    """One model call and the checks on its answer: the distilled observation, or None."""
-    if marker:
-        system, schema, message = FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(prompt, ctx.secrets)
-    else:
-        system, schema, message = CLASSIFY_SYSTEM, CLASSIFY_SCHEMA, classifier_input(prompt, data, ctx.secrets)
+def _ask(system, schema, message, ctx, health):
+    """One child call whose answer has the schema's shape, or None (counted as a child failure)."""
     _child["error"] = None
     answer = run_child(system, schema, message, ctx.env)
     if not _conforms(answer, schema):
         health.child_failed(_child["error"] if answer is None else "no_output")
         return None
-    health.child_ok()
-    if marker:
-        answer = dict(answer, kind="rule", rule_id="", content_from="user")  # the user marked it: always a rule
-    elif answer["kind"] == "none":
+    return answer
+
+
+def _distil(ctx, prompt, data, marker, health):
+    """The model calls and the checks on their answers: the distilled observation, or None.
+
+    Step 1, the classifier, sees the session rules and the assistant's message, which may carry
+    text from a tool result or a web page. It only decides: kind, the doubted rule, content_from,
+    and whether a doubt states a replacement. Rule text is never taken from it. Step 2, the
+    formulation prompt, sees only the typed text and writes trigger, action, why, scope and quote
+    whenever a rule is to be stored. The marker path is step 2 alone.
+    """
+    decision = {"kind": "rule", "rule_id": "", "content_from": "user"}  # the user marked it: always a rule
+    if not marker:
+        decision = _ask(CLASSIFY_SYSTEM, CLASSIFY_SCHEMA, classifier_input(prompt, data, ctx.secrets), ctx, health)
+        if decision is None:
+            return None
+        health.child_ok()
+        if decision["kind"] == "none":
+            return None
+        if decision["kind"] == "doubt" and not decision["action"].strip():
+            # A doubt without a replacement: only the doubt and its quote are stored.
+            doubt = dict(decision, trigger="", action="", why="")
+            return check_result(doubt, prompt, data["rules"], health.bump, ctx.secrets)
+        if decision["content_from"] != "user":
+            health.bump("dropped_assistant")
+            return None
+        if decision["kind"] == "doubt" and _id_for_label(decision["rule_id"], data["rules"]) is None:
+            health.bump("dropped_rule_id")
+            return None
+    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(prompt, ctx.secrets), ctx, health)
+    if rule is None:
         return None
+    if marker:
+        health.child_ok()
+    answer = dict(rule, kind=decision["kind"], rule_id=decision["rule_id"], content_from=decision["content_from"])
     return check_result(answer, prompt, data["rules"], health.bump, ctx.secrets)
 
 
