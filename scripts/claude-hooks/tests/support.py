@@ -79,6 +79,7 @@ class HookTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.state_dir = os.path.join(self._tmp.name, "state")
+        self.outbox_dir = os.path.join(self._tmp.name, "outbox")
         self.instance = None
 
     def start_instance(self):
@@ -89,6 +90,7 @@ class HookTestCase(unittest.TestCase):
     def env(self, **extra):
         env = {"HIVEMEM_URL": self.instance.url if self.instance else "http://127.0.0.1:9",
                "HIVEMEM_HOOK_TOKEN": TOKEN, "HIVEMEM_INSTINCT_STATE_DIR": self.state_dir,
+               "HIVEMEM_INSTINCT_OUTBOX_DIR": self.outbox_dir,
                "HOME": self._tmp.name}
         env.update(extra)
         return env

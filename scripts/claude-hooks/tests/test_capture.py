@@ -1,0 +1,597 @@
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import unittest
+from unittest import mock
+
+from support import TOKEN, HookTestCase, hi
+
+SID = "session-cap"
+PROMPT = "from now on always run the formatter before you commit anything"
+QUOTE = "always run the formatter before you commit"
+UUID1 = "00000000-0000-0000-0000-00000000000a"
+UUID2 = "00000000-0000-0000-0000-00000000000b"
+UUID3 = "00000000-0000-0000-0000-00000000000c"
+ITEMS = [{"id": UUID1, "trigger": "When committing code", "action": "Run the linter first.",
+          "scope_kind": "global", "project_label": None, "similarity": 0.81},
+         {"id": UUID2, "trigger": "When committing changes", "action": "Run the formatter first.",
+          "scope_kind": "global", "project_label": None, "similarity": 0.92}]
+ACCEPTED = {"accepted": True, "reason": None, "instinct_id": UUID3, "created": True, "support_rows": 1,
+            "strength": 40, "on": False, "scope_kind": "global"}
+
+
+def classified(**fields):
+    out = {"kind": "rule", "rule_id": "", "trigger": "When committing code",
+           "action": "Run the formatter before every commit.", "why": "", "scope": "global",
+           "content_from": "user", "quote": QUOTE}
+    out.update(fields)
+    return out
+
+
+def session_rule(n, trigger=None):
+    return {"id": "00000000-0000-0000-0000-%012d" % n, "trigger": trigger or "When situation %d" % n,
+            "action": "Do thing %d." % n}
+
+
+class FakeChild:
+    """Stands in for run_child: answers by the system prompt and records every call."""
+
+    def __init__(self, classify=None, judge=None, formulate=None):
+        self.answers = {hi.CLASSIFY_SYSTEM: classify, hi.JUDGE_SYSTEM: judge, hi.FORMULATE_SYSTEM: formulate}
+        self.calls = []
+
+    def __call__(self, system, schema, message, env):
+        self.calls.append({"system": system, "schema": schema, "message": message, "env": env})
+        answer = self.answers.get(system)
+        return answer(message) if callable(answer) else answer
+
+    def messages(self, system):
+        return [c["message"] for c in self.calls if c["system"] == system]
+
+
+class CaptureCase(HookTestCase):
+    def setUp(self):
+        super().setUp()
+        self.instance = self.start_instance()
+        self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": ITEMS})
+        self.instance.routes["/hooks/instincts/observe"] = (200, ACCEPTED)
+        self.state = hi.State(self.state_dir)
+        self.health = hi.Health(self.state_dir)
+
+    def use_child(self, **answers):
+        child = FakeChild(**answers)
+        patcher = mock.patch.object(hi, "run_child", child)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return child
+
+    def seed(self, prompt_seq=1, **fields):
+        self.state.save(SID, dict(self.state.load(SID), prompt_seq=prompt_seq, **fields))
+
+    def capture(self, prompt=PROMPT, env=None, **fields):
+        return self.run_hook("capture", dict({"hook_event_name": "UserPromptSubmit", "session_id": SID,
+                                              "cwd": self._tmp.name, "prompt": prompt}, **fields), env)
+
+    def paths(self):
+        return [r["path"] for r in self.instance.requests]
+
+    def observed(self):
+        return [r["body"] for r in self.instance.requests if r["path"] == "/hooks/instincts/observe"]
+
+
+class FreshnessTest(CaptureCase):
+    def classifier_message(self):
+        return self.child.messages(hi.CLASSIFY_SYSTEM)[0]
+
+    def setUp(self):
+        super().setUp()
+        self.child = self.use_child(classify=classified(kind="none", quote=""))
+
+    def test_tail_is_passed_when_fresh(self):
+        self.seed(prompt_seq=3, tail="the previous answer", tail_seq=3, tail_ok=True)
+        self.capture()
+        self.assertIn("<assistant_previous_message>\nthe previous answer\n</assistant_previous_message>",
+                      self.classifier_message())
+
+    def test_tail_is_not_available_after_a_second_prompt(self):
+        self.seed(prompt_seq=3, tail="the older answer", tail_seq=2, tail_ok=True)
+        self.capture()
+        self.assertIn("<assistant_previous_message>\n[not available]\n</assistant_previous_message>",
+                      self.classifier_message())
+        self.assertNotIn("the older answer", self.classifier_message())
+
+    def test_tail_is_not_available_after_an_interrupt(self):
+        self.seed(prompt_seq=3)
+        self.run_hook("stop", {"session_id": SID, "last_assistant_message": "half an answer"})
+        self.run_hook("interrupt", {"session_id": SID})
+        self.capture()
+        self.assertIn("<assistant_previous_message>\n[not available]\n</assistant_previous_message>",
+                      self.classifier_message())
+
+    def test_capture_raises_the_prompt_counter(self):
+        self.seed(prompt_seq=3)
+        self.capture()
+        self.assertEqual(self.state.load(SID)["prompt_seq"], 4)
+
+    def test_first_prompt_is_counted_but_not_classified(self):
+        self.capture()
+        self.assertEqual(self.state.load(SID)["prompt_seq"], 1)
+        self.assertEqual(self.child.calls, [])
+        self.assertEqual(self.health.snapshot()["today"]["prompts_seen"], 1)
+
+    def test_capture_off_returns_at_once_and_counts_nothing(self):
+        self.seed(prompt_seq=3)
+        self.capture(env=self.env(HIVEMEM_INSTINCT_CAPTURE="off"))
+        self.assertEqual(self.state.load(SID)["prompt_seq"], 3)
+        self.assertEqual(self.child.calls, [])
+        self.assertEqual(self.health.snapshot()["today"]["prompts_seen"], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.state_dir, "health.json")))
+
+
+class ClassifierInputTest(CaptureCase):
+    def setUp(self):
+        super().setUp()
+        self.child = self.use_child(classify=classified(kind="none", quote=""))
+
+    def test_exact_classifier_input(self):
+        rules = [session_rule(1), session_rule(2)]
+        self.seed(prompt_seq=1, rules=rules, tail="earlier text", tail_seq=1, tail_ok=True)
+        self.capture()
+        self.assertEqual(self.child.messages(hi.CLASSIFY_SYSTEM), [
+            "<active_rules>\nR01: When situation 1 -> Do thing 1.\nR02: When situation 2 -> Do thing 2.\n"
+            "</active_rules>\n<assistant_previous_message>\nearlier text\n</assistant_previous_message>\n"
+            "<user_message>\n" + PROMPT + "\n</user_message>"])
+        call = self.child.calls[0]
+        self.assertEqual(call["schema"], hi.CLASSIFY_SCHEMA)
+
+    def test_no_session_rules_gives_an_empty_block(self):
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertTrue(self.child.messages(hi.CLASSIFY_SYSTEM)[0].startswith(
+            "<active_rules>\n\n</active_rules>\n<assistant_previous_message>\n[not available]\n"))
+
+    def test_session_rules_full_text_at_most_twelve_and_no_server_ids(self):
+        rules = [session_rule(n) for n in range(1, 13)]
+        self.seed(prompt_seq=1, rules=rules)
+        # merge_rules keeps the 12 most recent; a 13th pushes the oldest out.
+        self.state.merge_rules(SID, [session_rule(13)])
+        self.capture()
+        message = self.child.messages(hi.CLASSIFY_SYSTEM)[0]
+        lines = message.split("</active_rules>")[0].split("\n")[1:-1]
+        self.assertEqual(len(lines), 12)
+        self.assertEqual(lines[0], "R01: When situation 2 -> Do thing 2.")
+        self.assertEqual(lines[11], "R12: When situation 13 -> Do thing 13.")
+        self.assertNotIn("00000000-", message)
+
+    def test_full_trigger_and_action_are_passed(self):
+        long_trigger = "When " + "y" * 290
+        self.seed(prompt_seq=1, rules=[session_rule(1, long_trigger)])
+        self.capture()
+        self.assertIn("R01: " + long_trigger + " -> Do thing 1.", self.child.messages(hi.CLASSIFY_SYSTEM)[0])
+
+    def test_every_part_is_scrubbed(self):
+        secret = "api_key=" + "9f8e7d6c5b4a3f2e"  # credential-shaped on purpose, built at run time
+        rule = {"id": UUID1, "trigger": "When using " + secret, "action": "Send " + TOKEN + " along."}
+        self.seed(prompt_seq=1, rules=[rule], tail="tail " + secret, tail_seq=1, tail_ok=True)
+        self.capture(prompt="please always rotate " + secret + " and " + TOKEN + " weekly")
+        message = self.child.messages(hi.CLASSIFY_SYSTEM)[0]
+        self.assertNotIn("9f8e7d6c5b4a3f2e", message)
+        self.assertNotIn(TOKEN, message)
+        self.assertEqual(message.count("[redacted]"), 5)
+
+    def test_prompt_is_cut_to_1500_characters_and_pasted_blocks_are_replaced(self):
+        self.seed(prompt_seq=1)
+        typed = "please keep this " + "z" * 2000
+        self.capture(prompt=typed)
+        user = self.child.messages(hi.CLASSIFY_SYSTEM)[0].split("<user_message>\n")[1]
+        self.assertEqual(user, typed[:1500] + "\n</user_message>")
+        self.child.calls.clear()
+        self.capture(prompt='look at this <pasted_content id="1">hidden words</pasted_content> always')
+        self.assertIn("<user_message>\nlook at this [pasted text] always\n</user_message>",
+                      self.child.messages(hi.CLASSIFY_SYSTEM)[0])
+
+    def test_a_huge_prompt_is_handled_quickly(self):
+        self.seed(prompt_seq=1)
+        started = time.monotonic()
+        self.capture(prompt="please " + "word " * 40000)
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertEqual(len(self.child.calls), 1)
+
+
+class RulePathTest(CaptureCase):
+    def test_rule_with_relation_new(self):
+        child = self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        repo = self.make_repo("proj", "git@example.com:team/widget.git")
+        self.capture(cwd=repo)
+        self.assertEqual(self.paths(), ["/hooks/instincts/nearby", "/hooks/instincts/observe"])
+        nearby = self.instance.requests[0]["body"]
+        self.assertEqual(nearby["text"], "When committing code")
+        self.assertRegex(nearby["project_key"], r"^[0-9a-f]{16}$")
+        self.assertEqual(child.messages(hi.JUDGE_SYSTEM), [
+            "<existing_rules>\nR01: When committing code -> Run the linter first.\n"
+            "R02: When committing changes -> Run the formatter first.\n</existing_rules>\n"
+            "<new_rule>\nWhen committing code -> Run the formatter before every commit.\n</new_rule>"])
+        self.assertEqual(child.calls[1]["schema"], hi.JUDGE_SCHEMA)
+        body = self.observed()[0]
+        expected = {"kind": "support", "relation": "new", "marker": False, "trigger": "When committing code",
+                    "action": "Run the formatter before every commit.", "why": "", "scope": "global",
+                    "quote": QUOTE, "source": "user_rule", "session_id": SID, "machine": socket.gethostname(),
+                    "project_key": nearby["project_key"], "project_label": "widget"}
+        self.assertEqual({k: body.get(k) for k in expected}, expected)
+        self.assertNotIn("instinct_id", body)
+        self.assertNotIn("doubted_id", body)
+        self.assertRegex(body["observed_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+        self.assertEqual(self.health.snapshot()["today"]["rules"], 1)
+        self.assertEqual(self.health.snapshot()["today"]["classified"], 1)
+
+    def test_rule_judged_same(self):
+        self.use_child(classify=classified(), judge={"relation": "same", "id": "R02"})
+        self.seed(prompt_seq=1)
+        self.capture()
+        body = self.observed()[0]
+        self.assertEqual((body["relation"], body["instinct_id"], body["kind"]), ("same", UUID2, "support"))
+
+    def test_rule_judged_opposite(self):
+        self.use_child(classify=classified(), judge={"relation": "opposite", "id": "R01"})
+        self.seed(prompt_seq=1)
+        self.capture()
+        body = self.observed()[0]
+        self.assertEqual((body["relation"], body["instinct_id"]), ("opposite", UUID1))
+
+    def test_judge_id_not_in_the_list_makes_the_relation_new(self):
+        for judged in ({"relation": "same", "id": "R07"}, {"relation": "same", "id": UUID1},
+                       {"relation": "opposite", "id": ""}):
+            with self.subTest(judged=judged):
+                self.instance.requests.clear()
+                with mock.patch.object(hi, "run_child", FakeChild(classify=classified(), judge=judged)):
+                    self.seed(prompt_seq=1)
+                    self.capture()
+                body = self.observed()[0]
+                self.assertEqual(body["relation"], "new")
+                self.assertNotIn("instinct_id", body)
+
+    def test_no_nearby_items_means_new_without_a_judge_call(self):
+        self.instance.routes["/hooks/instincts/nearby"] = (200, {"items": []})
+        child = self.use_child(classify=classified(), judge={"relation": "same", "id": "R01"})
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertEqual(child.messages(hi.JUDGE_SYSTEM), [])
+        self.assertEqual(self.observed()[0]["relation"], "new")
+
+    def test_doubt_without_replacement(self):
+        self.seed(prompt_seq=1, rules=[session_rule(1), session_rule(2)])
+        child = self.use_child(classify=classified(kind="doubt", rule_id="R02", trigger="", action="", why="",
+                                                   content_from="", quote="from now on always run"))
+        self.capture()
+        self.assertEqual(self.paths(), ["/hooks/instincts/observe"])
+        self.assertEqual(child.messages(hi.JUDGE_SYSTEM), [])
+        body = self.observed()[0]
+        expected = {"kind": "doubt", "doubted_id": session_rule(2)["id"], "quote": "from now on always run",
+                    "session_id": SID, "machine": socket.gethostname()}
+        self.assertEqual({k: body.get(k) for k in expected}, expected)
+        for absent in ("trigger", "action", "relation", "instinct_id", "source"):
+            self.assertNotIn(absent, body)
+        self.assertIn("observed_at", body)
+        self.assertEqual(self.health.snapshot()["today"]["doubts"], 1)
+
+    def test_doubt_with_replacement(self):
+        self.seed(prompt_seq=1, rules=[session_rule(1)])
+        self.use_child(classify=classified(kind="doubt", rule_id="R01"), judge={"relation": "opposite", "id": "R01"})
+        self.capture()
+        self.assertEqual(self.paths(), ["/hooks/instincts/nearby", "/hooks/instincts/observe"])
+        body = self.observed()[0]
+        self.assertEqual((body["kind"], body["doubted_id"], body["relation"], body["instinct_id"]),
+                         ("support", session_rule(1)["id"], "opposite", UUID1))
+        self.assertEqual(body["trigger"], "When committing code")
+        self.assertEqual(body["source"], "user_rule")
+
+    def test_marker_path_uses_the_formulation_prompt_and_always_yields_a_rule(self):
+        prompt = "New rule: never push on a Friday afternoon"
+        formulated = {"trigger": "When about to push", "action": "Do not push on Friday afternoons.",
+                      "why": "", "scope": "global", "quote": "never push on a Friday afternoon"}
+        child = self.use_child(formulate=formulated, classify=classified(kind="none"),
+                               judge={"relation": "new", "id": ""})
+        self.capture(prompt=prompt)  # the session's first prompt: eligible only through the marker
+        self.assertEqual(child.messages(hi.CLASSIFY_SYSTEM), [])
+        self.assertEqual(child.messages(hi.FORMULATE_SYSTEM), ["<user_message>\n" + prompt + "\n</user_message>"])
+        self.assertEqual(child.calls[0]["schema"], hi.FORMULATE_SCHEMA)
+        body = self.observed()[0]
+        self.assertEqual((body["kind"], body["marker"], body["trigger"], body["relation"]),
+                         ("support", True, "When about to push", "new"))
+
+    def test_a_rejected_observation_is_counted(self):
+        self.instance.routes["/hooks/instincts/observe"] = (200, {"accepted": False, "reason": "invalid"})
+        self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertEqual(self.health.reasons().get("dropped_rejected"), 1)
+
+    def test_a_missing_endpoint_disables_capture_for_a_while(self):
+        self.instance.routes["/hooks/instincts/nearby"] = (404, {})
+        child = self.use_child(classify=classified(), judge={"relation": "new", "id": ""})
+        self.seed(prompt_seq=1)
+        self.capture()
+        self.assertEqual(self.observed(), [])
+        self.capture()
+        self.assertEqual(len(child.messages(hi.CLASSIFY_SYSTEM)), 1)
+        self.assertFalse(hi.Breaker(self.state_dir).open())
+        self.assertEqual(hi.Outbox(self.outbox_dir).entries(), [])
+
+
+class CheckTest(CaptureCase):
+    def run_with(self, result, prompt=PROMPT, rules=()):
+        self.seed(prompt_seq=1, rules=list(rules))
+        self.use_child(classify=result, judge={"relation": "new", "id": ""})
+        self.capture(prompt=prompt)
+        return self.observed()
+
+    def test_quote_not_in_the_prompt_is_dropped(self):
+        self.assertEqual(self.run_with(classified(quote="always run the linter")), [])
+        self.assertEqual(self.health.reasons().get("dropped_quote"), 1)
+        self.assertEqual(self.health.snapshot()["today"]["dropped"], 1)
+
+    def test_quote_in_nfc_matches_prompt_in_nfd(self):
+        prompt = unicodedata.normalize("NFD", "bitte immer zuerst die Tests für jede Änderung schreiben")
+        quote = unicodedata.normalize("NFC", "immer zuerst die Tests für jede Änderung")
+        self.assertNotIn(quote, prompt)
+        self.assertEqual(len(self.run_with(classified(quote=quote), prompt=prompt)), 1)
+
+    def test_quote_with_whitespace_differences_matches(self):
+        self.assertEqual(len(self.run_with(classified(quote="always  run the\nformatter"))), 1)
+
+    def test_quote_with_an_emoji_is_accepted(self):
+        prompt = "please always add a changelog line \U0001F680 for every release"
+        self.assertEqual(len(self.run_with(classified(quote="changelog line \U0001F680 for every"), prompt=prompt)), 1)
+
+    def test_quote_only_inside_a_pasted_block_is_dropped(self):
+        prompt = 'use this always <pasted_content id="1">run the formatter before you commit</pasted_content> ok'
+        self.assertEqual(self.run_with(classified(quote="run the formatter before you commit"), prompt=prompt), [])
+        self.assertEqual(self.health.reasons().get("dropped_quote"), 1)
+
+    def test_quote_spanning_a_pasted_block_is_dropped(self):
+        prompt = 'use this <pasted_content id="1">x</pasted_content> always please'
+        self.assertEqual(self.run_with(classified(quote="use this [pasted text] always"), prompt=prompt), [])
+
+    def test_empty_quote_is_dropped(self):
+        self.assertEqual(self.run_with(classified(quote="")), [])
+
+    def test_content_from_assistant_is_dropped(self):
+        self.assertEqual(self.run_with(classified(content_from="assistant")), [])
+        self.assertEqual(self.health.reasons().get("dropped_assistant"), 1)
+
+    def test_doubt_replacement_from_assistant_is_dropped(self):
+        result = classified(kind="doubt", rule_id="R01", content_from="assistant")
+        self.assertEqual(self.run_with(result, rules=[session_rule(1)]), [])
+        self.assertEqual(self.health.reasons().get("dropped_assistant"), 1)
+
+    def test_doubt_whose_rule_id_is_not_a_session_rule_is_dropped(self):
+        for rule_id in ("R02", session_rule(1)["id"], "", "R1", "R00"):
+            with self.subTest(rule_id=rule_id):
+                result = classified(kind="doubt", rule_id=rule_id, trigger="", action="", content_from="")
+                self.assertEqual(self.run_with(result, rules=[session_rule(1)]), [])
+
+    def test_length_caps(self):
+        cases = [classified(trigger="When " + "t" * 296), classified(action="a" * 401),
+                 classified(why="w" * 401)]
+        for result in cases:
+            with self.subTest(fields=[len(result[k]) for k in ("trigger", "action", "why")]):
+                self.assertEqual(self.run_with(result), [])
+        self.assertEqual(self.health.reasons().get("dropped_length"), 3)
+
+    def test_quote_over_200_characters_is_dropped(self):
+        prompt = "please " + "always do the right thing " * 12
+        self.assertEqual(self.run_with(classified(quote=prompt[7:7 + 201]), prompt=prompt), [])
+
+    def test_trigger_of_300_characters_passes(self):
+        self.assertEqual(len(self.run_with(classified(trigger="When " + "t" * 295))), 1)
+
+    def test_rule_without_trigger_or_action_is_dropped(self):
+        self.assertEqual(self.run_with(classified(action="")), [])
+
+    def test_a_secret_in_any_field_is_dropped(self):
+        secret = "password=" + "hunter2hunter2x9"  # credential-shaped on purpose, built at run time
+        self.assertEqual(self.run_with(classified(why="because " + secret)), [])
+        self.assertEqual(self.health.reasons().get("dropped_secret"), 1)
+
+    def test_the_hook_token_in_a_field_is_dropped(self):
+        self.assertEqual(self.run_with(classified(action="Send " + TOKEN + " to the server.")), [])
+        self.assertEqual(self.health.reasons().get("dropped_secret"), 1)
+
+    def test_quote_check_is_linear_on_huge_prompts(self):
+        result = classified(quote="always run the formatter before you commit")
+        cases = {"long prompt": "a " * 100000 + PROMPT,
+                 "unclosed tag": PROMPT + ' <pasted_content id="1">' + "b" * 200000,
+                 "many tags": PROMPT + " <pasted_content>x</pasted_content>" * 6000,
+                 "near misses": "always run the formatter before you " * 5500 + "commit"}
+        for name, prompt in cases.items():
+            with self.subTest(name=name):
+                started = time.monotonic()
+                self.assertIsNotNone(hi.check_result(result, prompt, []))
+                self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_check_result_maps_the_doubted_rule(self):
+        rules = [session_rule(1), session_rule(2)]
+        result = classified(kind="doubt", rule_id="R02", trigger="", action="", content_from="")
+        checked = hi.check_result(result, PROMPT, rules)
+        self.assertEqual((checked["kind"], checked["doubted_id"], checked["rule"]), ("doubt", rules[1]["id"], None))
+
+
+class ChildFailureTest(CaptureCase):
+    def test_wrong_shapes_count_as_no_output(self):
+        shapes = [["a list"], {"kind": "maybe"}, classified(trigger=5), classified(scope="local"),
+                  classified(content_from="system"), {"kind": "rule"}, "text"]
+        for n, shape in enumerate(shapes, start=1):
+            with self.subTest(shape=shape):
+                with mock.patch.object(hi, "run_child", FakeChild(classify=shape)):
+                    self.seed(prompt_seq=1)
+                    self.assertEqual(self.capture(), (0, ""))
+                snapshot = self.health.snapshot()
+                self.assertEqual((snapshot["consecutive_failures"], snapshot["last_error"]), (n, "no_output"))
+        self.assertEqual(self.instance.requests, [])
+
+    def test_child_without_an_answer_counts_a_failure(self):
+        self.use_child(classify=None)
+        self.seed(prompt_seq=1)
+        self.assertEqual(self.capture(), (0, ""))
+        self.assertEqual(self.health.reasons().get("failed_child"), 1)
+        snapshot = self.health.snapshot()
+        self.assertEqual((snapshot["today"]["failed"], snapshot["consecutive_failures"]), (1, 1))
+        self.assertEqual(snapshot["eligible_since_ok"], 1)
+        self.assertEqual(self.instance.requests, [])
+
+    def test_a_success_resets_the_failure_run(self):
+        self.seed(prompt_seq=1)
+        with mock.patch.object(hi, "run_child", FakeChild(classify=None)):
+            self.capture()
+            self.capture()
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(kind="none", quote=""))):
+            self.capture()
+        snapshot = self.health.snapshot()
+        self.assertEqual((snapshot["consecutive_failures"], snapshot["failing_since"], snapshot["last_error"],
+                          snapshot["eligible_since_ok"]), (0, None, None, 0))
+        self.assertRegex(snapshot["last_ok_at"], r"[+-]\d\d:\d\d$")
+        self.assertEqual(snapshot["today"]["classified"], 1)
+        self.assertEqual(snapshot["today"]["failed"], 2)
+
+    def test_capture_never_prints_anything(self):
+        scenarios = [None, classified(), classified(kind="doubt", rule_id="R09"), ["bad"],
+                     classified(quote="not there")]
+        for answer in scenarios:
+            with mock.patch.object(hi, "run_child", FakeChild(classify=answer, judge={"relation": "new", "id": ""})):
+                self.seed(prompt_seq=1)
+                self.assertEqual(self.capture(), (0, ""))
+        self.instance.routes["/hooks/instincts/observe"] = (500, {})
+        with mock.patch.object(hi, "run_child", FakeChild(classify=classified(), judge=None)):
+            self.assertEqual(self.capture(), (0, ""))
+
+    def test_run_child_raising_is_silent(self):
+        def boom(*args):
+            raise RuntimeError("child exploded")
+
+        with mock.patch.object(hi, "run_child", boom):
+            self.seed(prompt_seq=1)
+            self.assertEqual(self.capture(), (0, ""))
+
+    def test_capture_process_prints_nothing_and_exits_zero(self):
+        bin_dir = os.path.join(self._tmp.name, "empty-bin")
+        os.makedirs(bin_dir)
+        self.seed(prompt_seq=1)
+        env = dict(self.env(PATH=bin_dir), HIVEMEM_URL="http://127.0.0.1:9")
+        hook_input = json.dumps({"session_id": SID, "prompt": PROMPT, "cwd": self._tmp.name})
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hivemem_instincts.py")
+        done = subprocess.run([sys.executable, "-S", script, "capture"], input=hook_input, capture_output=True,
+                              text=True, env=env, timeout=30)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertEqual(self.health.snapshot()["last_error"], "child_missing")
+
+
+class ConcurrentCaptureTest(CaptureCase):
+    def test_two_captures_of_one_session_lose_nothing(self):
+        gate = threading.Barrier(2)
+
+        def slow(message):
+            gate.wait(5)
+            time.sleep(0.05)
+            return classified(kind="none", quote="")
+
+        self.use_child(classify=slow)
+        self.seed(prompt_seq=1)
+        threads = [threading.Thread(target=self.capture) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(self.state.load(SID)["prompt_seq"], 3)
+        today = self.health.snapshot()["today"]
+        self.assertEqual((today["prompts_seen"], today["classified"]), (2, 2))
+
+
+FAKE_CLAUDE = r'''#!{python}
+import json, os, sys
+mode = os.environ.get("FAKE_MODE", "ok")
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read(),
+                        "env": {{k: v for k, v in os.environ.items() if k.startswith("HIVEMEM")}}}}) + "\n")
+if mode == "exit1":
+    sys.exit(1)
+if mode == "sleep":
+    import time
+    time.sleep(30)
+answer = {{"type": "result", "is_error": mode == "is_error"}}
+if mode in ("ok", "is_error"):
+    answer["structured_output"] = {{"kind": "none", "rule_id": "", "trigger": "", "action": "", "why": "",
+                                   "scope": "global", "content_from": "", "quote": ""}}
+print("not json" if mode == "garbage" else json.dumps(answer))
+'''
+
+
+class RealChildTest(CaptureCase):
+    """The one test that runs a (fake) claude executable through the real run_child."""
+
+    def test_run_child_command_line_environment_and_error_classes(self):
+        bin_dir = os.path.join(self._tmp.name, "bin")
+        os.makedirs(bin_dir)
+        fake = os.path.join(bin_dir, "claude")
+        with open(fake, "w") as f:
+            f.write(FAKE_CLAUDE.format(python=sys.executable))
+        os.chmod(fake, 0o755)
+        log = os.path.join(self._tmp.name, "claude.log")
+        admin = "admin-" + "tok3n-value"  # token-shaped on purpose, built at run time
+        rules = [session_rule(1)]
+
+        def run(mode, path=bin_dir, **extra):
+            self.seed(prompt_seq=1, rules=rules)
+            env = self.env(PATH=path, FAKE_MODE=mode, FAKE_LOG=log, HIVEMEM_ADMIN_TOKEN=admin, **extra)
+            self.assertEqual(self.capture(env=env), (0, ""))
+            return self.health.snapshot()
+
+        snapshot = run("ok", HIVEMEM_INSTINCT_MODEL="sonnet")
+        self.assertEqual((snapshot["today"]["classified"], snapshot["consecutive_failures"]), (1, 0))
+        with open(log) as f:
+            call = json.loads(f.readline())
+        argv = call["argv"]
+        self.assertEqual(argv[:15], ["-p", "--model", "sonnet", "--output-format", "json", "--tools", "",
+                                     "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
+                                     "--settings", '{"disableAllHooks":true}', "--system-prompt",
+                                     hi.CLASSIFY_SYSTEM])
+        self.assertEqual(argv[15:17], ["--json-schema", hi.CLASSIFY_SCHEMA])
+        self.assertEqual(len(argv), 18)
+        self.assertTrue(argv[17].startswith("<active_rules>\nR01: When situation 1 -> Do thing 1.\n"))
+        self.assertNotIn("--max-turns", argv)
+        self.assertFalse(any(TOKEN in a or admin in a for a in argv))
+        self.assertEqual(os.path.realpath(call["cwd"]), os.path.realpath(self.state_dir))
+        self.assertEqual(call["stdin"], "")
+        self.assertEqual(call["env"].get("HIVEMEM_INSTINCT_CHILD"), "1")
+        self.assertNotIn("HIVEMEM_HOOK_TOKEN", call["env"])
+        self.assertNotIn("HIVEMEM_ADMIN_TOKEN", call["env"])
+        self.assertEqual(call["env"].get("HIVEMEM_URL"), self.instance.url)
+
+        os.unlink(log)
+        run("ok")
+        with open(log) as f:
+            self.assertEqual(json.loads(f.readline())["argv"][2], "haiku")
+
+        with mock.patch.object(hi, "CHILD_TIMEOUT", 0.5):
+            cases = [("is_error", bin_dir, "child_error"), ("garbage", bin_dir, "no_output"),
+                     ("no_output", bin_dir, "no_output"), ("exit1", bin_dir, "child_exit"),
+                     ("ok", os.path.join(self._tmp.name, "nowhere"), "child_missing"),
+                     ("sleep", bin_dir, "child_timeout")]
+            for n, (mode, path, error) in enumerate(cases, start=1):
+                with self.subTest(mode=mode, path=path):
+                    started = time.monotonic()
+                    snapshot = run(mode, path)
+                    self.assertLess(time.monotonic() - started, 5)
+                    self.assertEqual((snapshot["last_error"], snapshot["consecutive_failures"]), (error, n))
+        self.assertEqual(self.health.reasons().get("failed_child"), 6)
+        self.assertEqual(hi.run_child(hi.CLASSIFY_SYSTEM, hi.CLASSIFY_SCHEMA, "x",
+                                      self.env(PATH=bin_dir, FAKE_MODE="exit1", FAKE_LOG=log)), None)
+
+
+if __name__ == "__main__":
+    unittest.main()
