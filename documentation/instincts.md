@@ -136,12 +136,17 @@ All numbers are the defaults of `hivemem.instincts.*` (see the
   rule until further doubts switch it off or you retire it.
 - **Exception.** When you carve one case out of a rule ("no need to ask for temp files" against "ask
   before deleting anything"), the judge is to call the new rule an exception. The general rule then
-  **stays** and gets one doubt, and the exception is stored as a rule of its own. Stating the general
-  rule again makes that doubt stop counting. If the judge still calls an exception the opposite, the
-  general rule is replaced; the notice `HiveMem replaced: …` shows it, and `restore` brings the
-  general rule back.
+  **stays**, and the exception is stored as a rule of its own. The general rule gets one doubt only
+  when it was listed in the session and your prompt was taken for a doubt about it; otherwise it
+  keeps its strength. Stating the general rule again makes that doubt stop counting. If the judge
+  still calls an exception the opposite of a doubted rule, the general rule is replaced; the notice
+  `HiveMem replaced: …` shows it, and `restore` brings the general rule back. That does not give you
+  both: `restore` counts as stating the general rule, so it links the two as opposites and puts a
+  doubt on the exception, and the exception is then **not injected while the general rule is on**.
+  Stating the exception again turns that round. To have both, restore the general rule and write the
+  exception into it with `edit`.
 - **Restating a replaced rule** brings it back and keeps the pair linked: the replacement gets one
-  doubt that names the restated rule.
+  doubt that names the restated rule, and is not injected while the restated rule is on.
 - **The daily sweep** (shortly after start-up, then every 24 hours) marks rules that have fallen
   below the threshold as switched off and retires rules switched off for longer than the dormant
   period.
@@ -243,6 +248,8 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
    `/admin`, no `/sync`, no web login, no OAuth. With it a client can read the cell context of
    `/hooks/context` (as a `reader` token can), read stored rules, and record rules and doubts; see
    [what a `hook` token holder can do](#privacy-and-security) and [Authentication](auth.md#roles).
+   Before you ever go back to an older server image, see
+   [Going back](auth.md#going-back-to-a-server-image-without-the-hook-role).
 
 3. **Copy the script** somewhere stable, for example:
 
@@ -398,13 +405,18 @@ the assistant).
   announces: those need an `admin` token;
 - post **doubts on any rule**, which no cap limits: a few of them switch a rule off;
 - **replace** any rule, with a statement that names it both as doubted and as the opposite;
-- restate any rule, which strengthens it and, with the marker, lifts a retirement made by hand.
+- restate any rule, which strengthens it, switches a switched-off or replaced rule on again and, with
+  the marker, lifts a retirement made by hand;
+- make a project rule **global**: a statement that the judge called `same`, sent with another
+  project's key, does that without a notice.
 
 New rules, doubts and replacements are announced to you (see [Notices](#notices)), but each notice
-goes once to whichever client asks next, and that can be the token holder; a restatement is not
-announced at all. The token cannot call MCP tools, so it cannot use `instincts` or
-`instinct_update`, and it reaches no endpoint outside `/hooks`. When a token may have leaked, revoke
-it and look through the rules with `/instincts` or the `instincts` tool (`status: all`).
+goes once to whichever client asks next, and that can be the token holder. A restatement is not
+announced itself, whatever it changes: strength, scope, or a rule that is on again (only the doubt
+it puts on a rule that had replaced it is). The token cannot call MCP tools, so it cannot use
+`instincts` or `instinct_update`, and it reaches no endpoint outside `/hooks`. When a token may have
+leaked, revoke it and look through the rules with `/instincts` or the `instincts` tool (`status:
+all`).
 
 ## Looking at and changing rules
 
@@ -519,15 +531,15 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
 ## Health and troubleshooting
 
 The client counts its recognition work in `health.json` in its state directory
-(`$XDG_RUNTIME_DIR/hivemem-instincts/`, or `~/.cache/hivemem-instincts/`): failed model calls in
-a row and since when, the last success, the class of the last error (`child_missing`,
-`child_exit`, `child_error`, `child_timeout`, `no_output`), eligible prompts since the last
-success, and today's prompts seen, classified, rules, doubts, dropped and failed (with reasons).
-`status` prints them; `session-start` sends them to the server.
+(`$XDG_RUNTIME_DIR/hivemem-instincts/`, or `~/.cache/hivemem-instincts/`): failed prompts in a row
+and since when, the last success, the class of the last error (`child_missing`, `child_exit`,
+`child_error`, `child_timeout`, `no_output`), eligible prompts since the last success, and today's
+prompts seen, classified, rules, doubts, dropped and failed (with reasons). `status` prints them;
+`session-start` sends them to the server.
 
 The server turns them into a notice at session start (**`HiveMem capture is failing on …`**) when
-five model calls in a row have failed, or when nothing was classified for three days although
-prompts were eligible.
+five prompts in a row have failed (a prompt fails when any model call it needed failed), or when
+nothing was classified for three days although prompts were eligible.
 
 | Symptom | Meaning |
 |---|---|
@@ -598,8 +610,9 @@ up on the server, and no client can see the others' attempts. To drop the pause 
   module you changed" against "run the full test suite"). It then often answers exception, so the old
   rule is not replaced: both rules stay on, the old one with one doubt. This is the safer side to
   err on, because a general rule is not lost. When Claude keeps following the old rule, retire it
-  with `/instincts`. On the evaluation script's sets, the doubts with a replacement do not reach
-  their threshold in every run for this reason, and the opposites now and then miss theirs.
+  with `/instincts`. On the evaluation script's sets, the doubts with a replacement usually miss
+  their threshold, mostly because a reversal is taken for an exception; the opposites now and then
+  miss theirs.
 - Instincts are not synced between HiveMem instances; `instinct_update` writes no `ops_log` row.
 - How well the model calls work for you is not stated here as a figure: measure it with the
   evaluation script below.

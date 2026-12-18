@@ -62,6 +62,7 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
     @Autowired RateLimiter rateLimiter;
     @Autowired WriteToolService writeToolService;
     @Autowired SpyInstinctRepository repository;
+    @Autowired InstinctService service;
 
     private final RestTemplate http = new RestTemplate();
 
@@ -339,6 +340,27 @@ class InstinctInjectionIntegrationTest extends InstinctTestSupport {
         support(imported, "import:box-1:-work-demo/tagging.md", now.minusDays(1));
 
         assertThat(sessionRuleIds(context(session(), PROMPT, null, null))).containsExactly(stated.toString());
+    }
+
+    @Test
+    void aRestoredGeneralRuleKeepsTheExceptionThatReplacedItOut() throws Exception {
+        UUID general = rule("global", null, null, TRIGGER, "Ask before deleting anything.", "", vector(1f, 0f, 0f));
+        UUID exception = rule("global", null, null, TRIGGER, "Delete temp files without asking.", "",
+                vector(1f, 0.3f, 0f));
+        OffsetDateTime now = OffsetDateTime.now();
+        support(general, "s-general", now.minusDays(3));
+        support(exception, "s-exception", now.minusDays(2));
+        repository.supersede(general, exception);
+
+        service.restore(new AuthPrincipal("admin-token", AuthRole.ADMIN), general);
+
+        assertThat(sessionRuleIds(digest(Map.of("session_id", session()), "hook-token")))
+                .containsExactly(general.toString());
+
+        // Switched off, the general rule no longer stands in the exception's way.
+        repository.setOffSince(general, now);
+        assertThat(sessionRuleIds(digest(Map.of("session_id", session()), "hook-token")))
+                .containsExactly(exception.toString());
     }
 
     /** The judge called the statement behind {@code statedId} the opposite of {@code doubtedId}. */
