@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -77,6 +78,44 @@ class EntryPointTest(HookTestCase):
         proc = subprocess.run([sys.executable, SCRIPT, b"\xff\xfe"], input=INPUT, capture_output=True,
                               text=True, env=self.child_env(), timeout=20)
         self.assert_quiet(proc)
+
+    def copy_script(self, *names):
+        directory = os.path.join(self._tmp.name, "installed")
+        os.makedirs(directory)
+        for name in names:
+            shutil.copy(os.path.join(os.path.dirname(SCRIPT), name), directory)
+        return os.path.join(directory, "hivemem_instincts.py")
+
+    def run_import(self, script, command="import-sessions"):
+        env = dict(self.child_env(), HIVEMEM_ADMIN_TOKEN="t")
+        return subprocess.run([sys.executable, "-S", script, command, "--root", os.path.join(self._tmp.name, "none")],
+                              capture_output=True, text=True, env=env, timeout=20)
+
+    def test_the_imports_need_their_file_beside_the_script_and_the_hooks_do_not(self):
+        script = self.copy_script("hivemem_instincts.py")
+        for command in ("import-sessions", "import-memories"):
+            proc = self.run_import(script, command)
+            self.assertEqual((proc.returncode, proc.stdout), (1, ""))
+            self.assertIn("copy hivemem_instincts_import.py", proc.stderr)
+        proc = subprocess.run([sys.executable, "-S", script, "context"], input=INPUT, capture_output=True, text=True,
+                              env=self.child_env(), timeout=20)
+        self.assertIn("<ctx>", proc.stdout)
+
+    def test_an_installed_copy_of_both_files_runs_the_imports(self):
+        script = self.copy_script("hivemem_instincts.py", "hivemem_instincts_import.py")
+        link = os.path.join(self._tmp.name, "link.py")
+        os.symlink(script, link)
+        for path in (script, link):
+            proc = self.run_import(path)
+            self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+            self.assertIn("nothing to import", proc.stdout)
+
+    def test_a_hook_never_loads_the_imports(self):
+        code = ("import sys, runpy, os; sys.argv = [%r, 'context']; os._exit = lambda c: print("
+                "'hivemem_instincts_import' in sys.modules); runpy.run_path(%r, run_name='__main__')" % (SCRIPT, SCRIPT))
+        proc = subprocess.run([sys.executable, "-c", code], input=INPUT, capture_output=True, text=True,
+                              env=self.child_env(), timeout=20)
+        self.assertIn("False", proc.stdout, proc.stderr)
 
     def test_binary_garbage_on_stdin(self):
         proc = subprocess.run([sys.executable, SCRIPT, "context"], input=b"\xff\xfe\x00{", capture_output=True,

@@ -14,12 +14,14 @@ from unittest import mock
 from support import TOKEN, HookTestCase, hi
 from test_capture import FakeChild
 
+import hivemem_instincts_import as imp
+
 ADMIN_TOKEN = "admin-token-value"
 SID = "00000000-0000-4000-8000-000000000001"
 SID2 = "00000000-0000-4000-8000-000000000002"
 NOW = datetime.datetime.now(datetime.timezone.utc)
 NEW = {"relation": "new", "id": ""}
-ORIGINAL_REQUEST, ORIGINAL_TEMP_ROOT = hi.request, hi._temp_root
+ORIGINAL_REQUEST, ORIGINAL_TEMP_ROOT = hi.request, imp._temp_root
 SERVER_LIMIT = datetime.timedelta(days=14)
 
 
@@ -106,7 +108,7 @@ class SessionsCase(HookTestCase):
         self.child = self.use_child()
 
     def patch(self, name, value):
-        patcher = mock.patch.object(hi, name, value)
+        patcher = mock.patch.object(imp if hasattr(imp, name) else hi, name, value)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -160,7 +162,7 @@ class SessionsCase(HookTestCase):
         return path
 
     def prompts(self, **options):
-        return hi.chat_prompts(self.root, self.env(), ())[0]
+        return imp.chat_prompts(self.root, self.env(), ())[0]
 
     def texts(self):
         return [p["text"] for p in self.prompts()]
@@ -224,7 +226,7 @@ class ParserTest(SessionsCase):
         self.write(*(bad + good))
         self.assertEqual(sorted(self.texts()), ["always four\nin blocks", "always one is typed",
                                                 "always three is remote", "always two is queued"])
-        counts = hi.chat_prompts(self.root, self.env(), ())[1]
+        counts = imp.chat_prompts(self.root, self.env(), ())[1]
         self.assertEqual(counts["without origin"], 1)
 
     def test_which_queued_commands_count(self):
@@ -533,7 +535,7 @@ class SendTest(SessionsCase):
         self.assertEqual(code, 0, err)
         machine = socket.gethostname()
         body, = self.server.sent
-        self.assertEqual(hi._chat_time(body.pop("observed_at")), hi._chat_time(said))
+        self.assertEqual(imp._chat_time(body.pop("observed_at")), imp._chat_time(said))
         self.assertEqual(body, {
             "kind": "support", "relation": "new", "marker": False, "source": "import", "scope": "global",
             "trigger": "When always run the short suite first", "action": "always run the short suite first", "why": "",
@@ -642,11 +644,11 @@ class SendTest(SessionsCase):
         later = hi.time.time() + 7200  # resumed two hours later
         with mock.patch.object(hi.time, "time", lambda: later):
             self.run_sessions()
-        times = [hi._chat_time(b["observed_at"]) for b in self.server.sent]
+        times = [imp._chat_time(b["observed_at"]) for b in self.server.sent]
         self.assertEqual(len(times), 5)
         self.assertEqual(times, sorted(times, reverse=True))
         self.assertEqual(len(set(times)), 5)
-        self.assertEqual(times[1], hi._chat_time(ago(days=12)))
+        self.assertEqual(times[1], imp._chat_time(ago(days=12)))
         self.assertGreater(times[-1], (NOW - SERVER_LIMIT).timestamp() + 3600)
 
     def test_a_stopped_run_resumes_without_sending_twice(self):
@@ -758,16 +760,16 @@ class WireTest(SessionsCase):
 class ProjectTest(SessionsCase):
     def test_a_directory_that_is_gone_belongs_to_the_repository_above_it(self):
         key = hi.project_key(self.repo)
-        self.assertEqual(hi._chat_project(os.path.join(self.repo, "gone", "deeper"), self.env(), None), key)
-        self.assertEqual(hi._chat_project(self.repo, self.env(), None), key)
-        self.assertEqual(hi._chat_project(os.path.join(self._tmp.name, "gone"), self.env(), None), (None, None))
-        self.assertEqual(hi._chat_project(None, self.env(), None), (None, None))
+        self.assertEqual(imp._chat_project(os.path.join(self.repo, "gone", "deeper"), self.env(), None), key)
+        self.assertEqual(imp._chat_project(self.repo, self.env(), None), key)
+        self.assertEqual(imp._chat_project(os.path.join(self._tmp.name, "gone"), self.env(), None), (None, None))
+        self.assertEqual(imp._chat_project(None, self.env(), None), (None, None))
 
     def test_a_home_directory_under_git_claims_no_vanished_project(self):
         subprocess.run(["git", "init", "-q", self._tmp.name], check=True)
         os.makedirs(os.path.join(self._tmp.name, "work"))
         for gone in (("gone",), ("work", "gone")):
-            self.assertEqual(hi._chat_project(os.path.join(self._tmp.name, *gone), self.env(), None), (None, None))
+            self.assertEqual(imp._chat_project(os.path.join(self._tmp.name, *gone), self.env(), None), (None, None))
 
 
 if __name__ == "__main__":

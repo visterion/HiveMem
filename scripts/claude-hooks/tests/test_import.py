@@ -12,6 +12,8 @@ from unittest import mock
 from support import TOKEN, HookTestCase, hi
 from test_capture import FakeChild
 
+import hivemem_instincts_import as imp
+
 ORIGINAL_RUN_CHILD = hi.run_child
 
 UUID1 = "00000000-0000-0000-0000-0000000000a1"
@@ -51,7 +53,7 @@ class ImportCase(HookTestCase):
         os.makedirs(self.root)
         # The filesystem PROJECT ("-work-demo") is resolved against: a repository at <fs>/work/demo.
         self.fs = os.path.join(self._tmp.name, "fs")
-        patcher = mock.patch.object(hi, "IMPORT_FS_ROOT", self.fs)
+        patcher = mock.patch.object(imp, "IMPORT_FS_ROOT", self.fs)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.repo = os.path.join(self.fs, "work", "demo")
@@ -389,56 +391,56 @@ class ResolverTest(unittest.TestCase):
 
     def test_plain_path(self):
         path = self.make("srv", "work", "demo")
-        self.assertEqual(hi.resolve_project_dir("-srv-work-demo", self.fs), path)
+        self.assertEqual(imp.resolve_project_dir("-srv-work-demo", self.fs), path)
 
     def test_dash_underscore_and_dot_inside_a_name(self):
         for name in ("my-tool", "my_tool", "my.tool"):
             with self.subTest(name=name):
                 path = self.make("p", name)
-                self.assertEqual(hi.resolve_project_dir("-p-my-tool", self.fs), path)
+                self.assertEqual(imp.resolve_project_dir("-p-my-tool", self.fs), path)
                 os.rmdir(path)
 
     def test_a_hidden_directory(self):
         path = self.make("home", ".config", "demo")
-        self.assertEqual(hi.resolve_project_dir("-home--config-demo", self.fs), path)
+        self.assertEqual(imp.resolve_project_dir("-home--config-demo", self.fs), path)
 
     def test_a_separator_that_leads_nowhere_falls_back_to_a_literal(self):
         self.make("srv", "app")  # /srv/app exists, but the project is /srv/app-two
         path = self.make("srv", "app-two")
-        self.assertEqual(hi.resolve_project_dir("-srv-app-two", self.fs), path)
+        self.assertEqual(imp.resolve_project_dir("-srv-app-two", self.fs), path)
 
     def test_no_match(self):
         self.make("srv")
-        self.assertIsNone(hi.resolve_project_dir("-srv-absent", self.fs))
-        self.assertIsNone(hi.resolve_project_dir("not-encoded", self.fs))
-        self.assertIsNone(hi.resolve_project_dir("", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("-srv-absent", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("not-encoded", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("", self.fs))
 
     def test_a_file_is_not_a_project_directory(self):
         self.make("srv")
         open(os.path.join(self.fs, "srv", "demo"), "w").close()
-        self.assertIsNone(hi.resolve_project_dir("-srv-demo", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("-srv-demo", self.fs))
 
     def test_a_component_with_ten_underscores_resolves(self):
         path = self.make("p", "a_b_c_d_e_f_g_h_i_j_k")
         started = time.monotonic()
-        self.assertEqual(hi.resolve_project_dir("-p-a-b-c-d-e-f-g-h-i-j-k", self.fs), path)
+        self.assertEqual(imp.resolve_project_dir("-p-a-b-c-d-e-f-g-h-i-j-k", self.fs), path)
         self.assertLess(time.monotonic() - started, 1)
 
     def test_a_dot_dot_shape_never_resolves(self):
         self.make("srv")
         self.make("etc2")
-        self.assertIsNone(hi.resolve_project_dir("-srv----etc2", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("-srv----etc2", self.fs))
 
     def test_an_ambiguous_pair_resolves_to_the_nested_path(self):
         nested = self.make("a", "b")
         self.make("a-b")
         # Entries are tried in sorted order, depth first: "a" before "a-b", so a/b wins.
-        self.assertEqual(hi.resolve_project_dir("-a-b", self.fs), nested)
+        self.assertEqual(imp.resolve_project_dir("-a-b", self.fs), nested)
 
     def test_a_symlink_is_followed_only_when_it_stays_under_the_root(self):
         target = self.make("real", "demo")
         os.symlink(os.path.join(self.fs, "real"), os.path.join(self.fs, "link"))
-        self.assertEqual(hi.resolve_project_dir("-link-demo", self.fs), os.path.join(self.fs, "link", "demo"))
+        self.assertEqual(imp.resolve_project_dir("-link-demo", self.fs), os.path.join(self.fs, "link", "demo"))
         self.assertTrue(os.path.isdir(target))
         import tempfile
         outside = tempfile.mkdtemp()
@@ -446,23 +448,23 @@ class ResolverTest(unittest.TestCase):
         self.addCleanup(os.rmdir, os.path.join(outside, "demo"))
         os.mkdir(os.path.join(outside, "demo"))
         os.symlink(outside, os.path.join(self.fs, "away"))
-        self.assertIsNone(hi.resolve_project_dir("-away-demo", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("-away-demo", self.fs))
         os.symlink(os.path.join(outside, "demo"), os.path.join(self.fs, "awaydemo"))
-        self.assertIsNone(hi.resolve_project_dir("-awaydemo", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("-awaydemo", self.fs))
 
     def test_gives_up_after_2000_listed_entries(self):
         for n in range(2100):
             os.mkdir(os.path.join(self.fs, "a%04d" % n))
         self.make("b")
         started = time.monotonic()
-        self.assertIsNone(hi.resolve_project_dir("-b", self.fs))
+        self.assertIsNone(imp.resolve_project_dir("-b", self.fs))
         self.assertLess(time.monotonic() - started, 5)
 
     def test_a_small_directory_is_within_the_bound(self):
         for n in range(100):
             os.mkdir(os.path.join(self.fs, "a%04d" % n))
         path = self.make("b")
-        self.assertEqual(hi.resolve_project_dir("-b", self.fs), path)
+        self.assertEqual(imp.resolve_project_dir("-b", self.fs), path)
 
 
 class RobustnessTest(ImportCase):
@@ -506,30 +508,30 @@ class RobustnessTest(ImportCase):
 
 class FrontMatterTest(unittest.TestCase):
     def test_top_level_and_metadata(self):
-        meta, body = hi.parse_front_matter("---\nname: a\ntype: 'feedback'\n---\nbody\n")
+        meta, body = imp.parse_front_matter("---\nname: a\ntype: 'feedback'\n---\nbody\n")
         self.assertEqual((meta["type"], body), ("feedback", "body\n"))
-        meta, _ = hi.parse_front_matter("---\nmetadata:\n  type: \"feedback\"\n  other: x\nname: n\n---\n")
+        meta, _ = imp.parse_front_matter("---\nmetadata:\n  type: \"feedback\"\n  other: x\nname: n\n---\n")
         self.assertEqual(meta["metadata"], {"type": "feedback", "other": "x"})
-        self.assertTrue(hi.is_feedback(meta))
+        self.assertTrue(imp.is_feedback(meta))
 
     def test_without_or_unterminated(self):
-        self.assertIsNone(hi.parse_front_matter("no front matter"))
-        self.assertIsNone(hi.parse_front_matter("---\ntype: feedback\n"))
-        self.assertFalse(hi.is_feedback({"type": "user", "metadata": {"type": "project"}}))
+        self.assertIsNone(imp.parse_front_matter("no front matter"))
+        self.assertIsNone(imp.parse_front_matter("---\ntype: feedback\n"))
+        self.assertFalse(imp.is_feedback({"type": "user", "metadata": {"type": "project"}}))
 
     def test_only_the_first_level_under_metadata_counts(self):
-        meta, _ = hi.parse_front_matter("---\ntype: project\nmetadata:\n  origin:\n    type: feedback\n---\nx")
-        self.assertFalse(hi.is_feedback(meta))
+        meta, _ = imp.parse_front_matter("---\ntype: project\nmetadata:\n  origin:\n    type: feedback\n---\nx")
+        self.assertFalse(imp.is_feedback(meta))
         self.assertNotIn("type", meta["metadata"])
         self.assertNotIn("origin", meta["metadata"])
-        meta, _ = hi.parse_front_matter("---\nmetadata:\n  origin:\n    kind: x\n  type: feedback\n---\nx")
-        self.assertTrue(hi.is_feedback(meta))
-        meta, _ = hi.parse_front_matter("---\nmetadata:\n    type: user\n  type: feedback\n---\nx")
+        meta, _ = imp.parse_front_matter("---\nmetadata:\n  origin:\n    kind: x\n  type: feedback\n---\nx")
+        self.assertTrue(imp.is_feedback(meta))
+        meta, _ = imp.parse_front_matter("---\nmetadata:\n    type: user\n  type: feedback\n---\nx")
         self.assertEqual(meta["metadata"], {"type": "user"})
 
     def test_indented_lines_belong_only_to_metadata(self):
-        meta, _ = hi.parse_front_matter("---\nname: n\n  type: feedback\n---\nx")
-        self.assertFalse(hi.is_feedback(meta))
+        meta, _ = imp.parse_front_matter("---\nname: n\n  type: feedback\n---\nx")
+        self.assertFalse(imp.is_feedback(meta))
 
 
 
@@ -587,7 +589,7 @@ class FixRoundOneTest(ImportCase):
 
     def test_a_record_that_cannot_be_written_is_reported(self):
         self.write("a.md", BODY_A)
-        with mock.patch.object(hi.ImportRecord, "add", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(imp.ImportRecord, "add", side_effect=OSError(28, "No space left on device")):
             code, out, err = self.run_import()
         self.assertEqual(code, 0)
         self.assertEqual(len(self.observed()), 1)
