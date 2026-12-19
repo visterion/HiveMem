@@ -939,19 +939,26 @@ def _send_chat_rule(ctx, observation, place_named, prompt, inactive, record):
 
     The rules go out newest first and an import never replaces a rule, so the latest statement stays. An
     opposite is held back where the stored rule is on and applies, or was stated again later than this
-    prompt while it is switched off. Any other opposite says nothing about the remaining candidates, so
-    the judge is asked again without it."""
+    prompt while it is switched off. Any other opposite, or the same rule in another project, says nothing
+    about the remaining candidates, so the judge is asked again without it; the first "same" stands
+    when no opposite to hold back turns up."""
     switched_off = "not active", "matches a switched-off or retired rule, not active"
-    without = set()
+    without, same_elsewhere = set(), None
     while True:
         refusal, relation, instinct_id = _import_judged(ctx, observation, place_named, without)
         if refusal is not None:
             return "refused", refusal
-        if relation != "opposite":
+        if relation == "new":
             break
         stored, known = ctx.judged, record.server["rules"].get(instinct_id)
         elsewhere = (stored.get("scope_kind") == "project" and bool(stored.get("project_label"))
                      and stored["project_label"] != observation.get("project_label"))
+        if relation == "same":
+            if not elsewhere or instinct_id in inactive:
+                break
+            same_elsewhere = same_elsewhere or instinct_id
+            without.add(instinct_id)
+            continue
         reason = None
         if elsewhere:
             pass
@@ -963,6 +970,8 @@ def _send_chat_rule(ctx, observation, place_named, prompt, inactive, record):
         if reason:
             return "contradicts", "%s | stored rule %s: %s" % (reason, instinct_id, _rule_text(stored))
         without.add(instinct_id)
+    if same_elsewhere:
+        relation, instinct_id = "same", same_elsewhere
     if relation == "same":
         if instinct_id in inactive:
             record.heard(instinct_id, prompt["at"])
@@ -1095,6 +1104,8 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
     wanted = [p for p in prompts if (since is None or p["at"] >= since)
               and (options["until"] is None or p["at"] < options["until"])]
     batch, passed, left = _chat_batch(options, wanted, record)
+    if passed["excluded"] and not dry_run:
+        record.save()  # before anything can stop the run: the next one may come without --exclude
     counts = dict.fromkeys(("rules", "imported", "already supported by the same chat", "not active", "contradicts",
                             "refused", "project not found", "doubt without a rule", "dropped", "no rule"), 0)
     counts.update(passed)
@@ -1168,7 +1179,8 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
                     record.save()
             if not dry_run and n % CHAT_PROGRESS == 0:
                 warn("handled %d of %d prompts" % (n, len(batch)))
-        record.server["reports"] = {}  # this run came to its end: all of it has been printed
+        if not dry_run:
+            record.server["reports"] = {}  # this run came to its end: all of it has been printed
     finally:
         record.save()
     if left:

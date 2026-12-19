@@ -1039,6 +1039,53 @@ class HeldBackTest(SessionsCase):
                 self.run_all("--force")
                 self.assertEqual([(b["relation"], b["instinct_id"]) for b in self.server.sent], [("same", rule_id(91))])
 
+    def test_the_same_rule_of_another_project_hides_no_blocking_opposite(self):
+        for second, sent in (("opposite", []), ("new", [("same", rule_id(90))]), ("same", [("same", rule_id(90))])):
+            with self.subTest(second=second):
+                shutil.rmtree(self.outbox_dir, ignore_errors=True)
+                self.server.rules, self.server.sent = {}, []
+                self.server.add(rule_id(90), action="first stored", scope="project", label="other")
+                self.server.add(rule_id(91), action="second stored")
+                self.judge_by({("long notes", "first stored"): "same", ("long notes", "second stored"): second})
+                self.write(self.user("always write long notes"))
+                _, out, _ = self.run_all()
+                self.assertEqual([(b["relation"], b["instinct_id"]) for b in self.server.sent], sent)
+                self.assertEqual("contradicts an existing rule" in out, not sent)
+                self.assertEqual(len(hi.run_child.messages(hi.JUDGE_SYSTEM)), 2)
+
+    def test_the_same_rule_of_this_project_is_judged_once(self):
+        self.server.add(rule_id(90), scope="project", label="demo")
+        self.server.add(rule_id(91))
+        self.use_child(judge={"relation": "same", "id": "R01"})
+        self.write(self.user("always write long notes"))
+        self.run_all()
+        self.assertEqual(len(hi.run_child.messages(hi.JUDGE_SYSTEM)), 1)
+        self.assertEqual([b["instinct_id"] for b in self.server.sent], [rule_id(90)])
+
+    def test_a_dry_run_keeps_the_reports_of_a_stopped_run(self):
+        self.use_child(classify=lambda m: decide("doubt", action="", quote=typed_part(m))
+                       if "not want" in m else classify(m))
+        self.write(self.user("I do not want that any more", at=ago(days=1)),
+                   self.user("never push on a Friday", at=ago(days=3)))
+        self.server.stop_after = 0
+        self.assertEqual(self.run_all()[0], 1)
+        self.assertEqual(self.run_sessions("--dry-run")[0], 0)
+        self.server.stop_after = None
+        self.assertIn("I do not want that any more", self.run_sessions()[1])
+
+    def test_an_exclusion_outlives_a_stop_at_the_server_check(self):
+        self.write(self.user("always write long notes"), self.user("never push on a Friday"))
+        self.run_sessions("--dry-run")
+        listing = os.path.join(self._tmp.name, "exclude.txt")
+        with open(listing, "w") as f:
+            f.write(uid(1))
+        real = self.server.request
+        self.patch("request", lambda *args, **kw: (403, None))
+        self.assertEqual(self.run_sessions("--exclude", listing)[0], 1)
+        self.patch("request", real)
+        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual([b["quote"] for b in self.server.sent], ["never push on a Friday"])
+
     def test_an_older_opposite_of_a_newer_statement_of_an_inactive_rule_is_held_back(self):
         self.server.add(rule_id(90), action="stored and off")
         self.server.off = [rule_id(90)]
