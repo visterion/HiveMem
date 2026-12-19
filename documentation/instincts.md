@@ -247,6 +247,14 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
    setting off, the hook answers, the MCP tool list and the scheduled jobs are as without the
    feature.
 
+   With Docker Compose, an entry in `.env` alone does nothing: the shipped `docker-compose.yml`
+   does not pass this variable on. Add it under `environment` of the `hivemem` service, then run
+   `docker compose up -d`:
+
+   ```yaml
+   HIVEMEM_INSTINCTS_ENABLED: "true"
+   ```
+
 2. **Create a token with the `hook` role**:
 
    ```bash
