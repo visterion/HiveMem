@@ -7,10 +7,11 @@ One script, Python 3 standard library only, started by Claude Code once per hook
 
 Hook subcommands: session-start, context, capture, stop, interrupt, session-end. By hand: status
 (prints the capture health, the outbox length and the project of the working directory), flush
-(sends the outbox) and import-memories (imports the feedback files of Claude Code's auto-memory).
+(sends the outbox), import-memories (imports the feedback files of Claude Code's auto-memory) and
+import-sessions (imports the rules stated in old chats, from Claude Code's transcripts).
 Every hook subcommand returns 0 and prints nothing when anything goes wrong. The two synchronous
 ones (session-start, context) print one JSON object on success, status prints its report; the
-others never print. import-memories alone prints progress and problems and may exit non-zero.
+others never print. Only the two imports print progress and problems and may exit non-zero.
 
 The script is started before every prompt, so module level imports are limited to what every
 subcommand needs. Everything else is imported inside the function that uses it.
@@ -2538,6 +2539,399 @@ def chat_prompts(root, env, secrets):
     return sorted(prompts.values(), key=lambda p: (p["at"], p["uuid"]), reverse=True), counts
 
 
+CHAT_RECORD = "imported-chats.json"
+CHAT_WORKERS = 4
+CHAT_PROGRESS = 25
+CHAT_LIST_LIMIT = 200  # the most rules the instincts tool returns
+CHAT_LIST_TIMEOUT = 30.0
+# The server moves an observed_at of more than 14 days ago forward to that limit, which would turn the
+# order of old statements around. They are sent as this old, one second apart.
+CHAT_OLD_AGE = 13 * 86400
+CHAT_CLOCK_SECONDS = 20 * 3600  # how long a resumed import counts from the first run's start
+CHAT_USAGE = ("import-sessions [--dry-run] [--days N] [--until ISO-TIME] [--limit N] [--exclude FILE] [--force] "
+              "[--root DIR]")
+
+
+class ChatRecord:
+    """imported-chats.json in the durable directory of the outbox.
+
+    "verdicts", shared by all servers: prompt uuid -> what the model calls gave, until the prompt is
+    finished. It holds the checked rule and quote, never the prompt. "servers", by a hash of the
+    address: "done" (uuid -> outcome of every finished prompt), "supports" (chat session -> ids of
+    the rules it supports), "rules" (rule id -> time of its newest statement seen here) and "clock"
+    (the start of the import, see clock()). One run at a time uses it: its whole run holds a lock."""
+
+    def __init__(self, directory, url, key):
+        self.dir = directory
+        self.path = os.path.join(directory, CHAT_RECORD)
+        self.key = key  # of the model and its prompts: a verdict of any other is void
+        data = _read_json(self.path)
+        self.data = data if isinstance(data, dict) else {}
+        for name in ("verdicts", "servers"):
+            if not isinstance(self.data.get(name), dict):
+                self.data[name] = {}
+        self.server_key = _digest(_server_address(url)) if url else None
+        stored = self.data["servers"].get(self.server_key)
+        self.server = stored if isinstance(stored, dict) else {}
+        for name in ("done", "supports", "rules"):
+            if not isinstance(self.server.get(name), dict):
+                self.server[name] = {}
+
+    def save(self):
+        _private_dir(self.dir)
+        _atomic_write(self.path, json.dumps(self.data))
+
+    def verdict(self, uuid):
+        verdict = self.data["verdicts"].get(uuid)
+        return verdict if isinstance(verdict, dict) and verdict.get("key") == self.key else None
+
+    def put_verdict(self, uuid, verdict):
+        self.data["verdicts"][uuid] = dict(verdict, key=self.key)
+        self.save()
+
+    def finish(self, uuid, outcome):
+        self.data["servers"][self.server_key] = self.server
+        self.server["done"][uuid] = outcome
+        self.data["verdicts"].pop(uuid, None)
+
+    def supports(self, session, instinct_id):
+        return instinct_id in self.server["supports"].get(session, ())
+
+    def stated(self, session, instinct_id, at):
+        """Remembers that the chat said the rule at that time."""
+        if not self.supports(session, instinct_id):
+            self.server["supports"].setdefault(session, []).append(instinct_id)
+        self.server["rules"][instinct_id] = max(at, self.server["rules"].get(instinct_id, at))
+
+    def clock(self):
+        """The time from which the age of old statements counts: the start of the import, also for a run
+        that resumes it within CHAT_CLOCK_SECONDS, so that their order holds over both."""
+        now, stored = time.time(), self.server.get("clock")
+        if not isinstance(stored, (int, float)) or not 0 <= now - stored < CHAT_CLOCK_SECONDS:
+            self.server["clock"] = now
+        return self.server["clock"]
+
+
+def _server_address(url):
+    """host[:port][/prefix] of a server URL, without credentials."""
+    authority, _, path = url.split("://", 1)[-1].partition("/")
+    return (authority.rpartition("@")[2].lower() + "/" + path.strip("/")).rstrip("/")
+
+
+def _chat_project(cwd, env, cache_dir):
+    """The project of a prompt's working directory. One that is gone (a removed worktree) belongs to the
+    repository its nearest remaining parent is in, unless that is the home directory or the root."""
+    if not cwd or not os.path.isabs(cwd):
+        return None, None
+    if not os.path.isdir(cwd):
+        barred = {os.path.realpath(env.get("HOME") or os.path.expanduser("~")), os.path.realpath(os.sep)}
+        while not os.path.isdir(cwd):
+            cwd = os.path.dirname(cwd)
+        try:
+            code, top = _git(cwd, "rev-parse", "--show-toplevel")
+        except Exception:  # no git, or subprocess.TimeoutExpired
+            return None, None
+        if code != 0 or not top or os.path.realpath(top) in barred:
+            return None, None
+    return project_key(cwd, cache_dir)
+
+
+class _Reasons(_Uncounted):
+    """Collects why a check dropped an answer."""
+
+    def __init__(self):
+        self.names = []
+
+    def bump(self, name):
+        self.names.append(name[len("dropped_"):])
+
+
+def _chat_verdict(ctx, prompt, label):
+    """What the model calls make of one prompt: {"verdict": "none"}, {"verdict": "dropped", "reason"},
+    {"verdict": "doubt", "quote"} or {"verdict": "rule", "rule", "quote", "place_named"}. A failed
+    call is tried once more; then raises _ImportStop."""
+    state = {"rules": [], "tail": prompt["tail"], "tail_ok": bool(prompt["tail"]), "tail_seq": 1, "prompt_seq": 2}
+    for _ in range(2):
+        reasons, tally = _Reasons(), {"ok": False, "error": None}
+        found = _distil(ctx, prompt["text"], state, prompt["marker"], reasons, tally, from_chat=True)
+        if tally["error"] is None:
+            break
+    else:
+        raise _ImportStop("the model call failed (%s) at prompt %s; when only this prompt fails, leave it out with "
+                          "--exclude" % (tally["error"], prompt["uuid"]))
+    if reasons.names:
+        return {"verdict": "dropped", "reason": reasons.names[0]}
+    if found is None:
+        return {"verdict": "none"}
+    if found["rule"] is None:
+        return {"verdict": "doubt", "quote": found["quote"]}
+    return {"verdict": "rule", "rule": found["rule"], "quote": found["quote"],
+            "place_named": names_place(prompt["text"], label)}
+
+
+def _read_chats(ctx, batch, project_of, record, warn):
+    """Gives every prompt of batch its verdict, at most CHAT_WORKERS at a time, and stores each when it is
+    there. Raises the first _ImportStop after the calls already running have ended."""
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    unread = [p for p in batch if record.verdict(p["uuid"]) is None]
+    todo, read, running, stop = iter(unread), len(batch) - len(unread), {}, None
+    with ThreadPoolExecutor(CHAT_WORKERS) as pool:
+        while True:
+            while stop is None and len(running) < CHAT_WORKERS:
+                prompt = next(todo, None)
+                if prompt is None:
+                    break
+                # git runs in this thread only; the model calls share nothing but the class of their last error.
+                key, label = project_of(prompt)
+                running[pool.submit(_chat_verdict, ctx, prompt, label)] = (prompt, key, label)
+            if not running:
+                break
+            for future in wait(running, return_when=FIRST_COMPLETED).done:
+                prompt, key, label = running.pop(future)
+                try:
+                    verdict = future.result()
+                except _ImportStop as e:
+                    stop = stop or e
+                    continue
+                record.put_verdict(prompt["uuid"], dict(verdict, at=prompt["at"], project_key=key, project_label=label))
+                read += 1
+                if read % CHAT_PROGRESS == 0:
+                    warn("read %d of %d prompts" % (read, len(batch)))
+    if stop is not None:
+        raise stop
+
+
+def _inactive_rules(ctx, warn):
+    """The ids of the rules that are switched off, replaced or retired, from the MCP tool instincts. Raises
+    _ImportStop when the server cannot tell."""
+    inactive = set()
+    for wanted in ("off", "retired"):
+        status, data = request("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "instincts", "arguments": {"status": wanted, "limit": CHAT_LIST_LIMIT}}}, ctx.env,
+            timeout=CHAT_LIST_TIMEOUT)
+        _stop_on_status(status, "/mcp")
+        if not 200 <= status < 300:
+            raise _ImportStop("the server was not available (/mcp, status %d)" % status)
+        try:
+            if data["result"].get("isError"):
+                raise ValueError
+            rules = json.loads(data["result"]["content"][0]["text"])
+            inactive.update(rule["id"] for rule in rules)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            raise _ImportStop("the server has no working `instincts` tool: it needs HiveMem 9.46.0 or newer with "
+                              "hivemem.instincts.enabled=true") from None
+        if len(rules) >= CHAT_LIST_LIMIT:
+            warn("the server lists only %d rules that are %s; any other counts as on" % (CHAT_LIST_LIMIT, wanted))
+    return inactive
+
+
+def _rule_text(rule):
+    return " ".join(("%s -> %s" % (rule["trigger"], rule["action"])).split())
+
+
+def _send_chat_rule(ctx, observation, place_named, prompt, inactive, record):
+    """(counter, message) for one rule: nearby, the judge and, unless that forbids it, observe.
+
+    The rules go out newest first and an import never replaces a rule, so the latest statement stays. An
+    opposite is held back only where the stored rule is on and applies; elsewhere it is a new rule."""
+    switched_off = "not active", "matches a switched-off or retired rule, not active"
+    refusal, relation, instinct_id = _import_judged(ctx, observation, place_named)
+    if refusal is not None:
+        return "refused", refusal
+    if relation == "same":
+        if instinct_id in inactive:
+            return switched_off
+        if record.supports(prompt["session"], instinct_id):
+            record.stated(prompt["session"], instinct_id, prompt["at"])
+            return "already supported by the same chat", None
+    elif relation == "opposite":
+        stored = ctx.judged
+        elsewhere = (stored.get("scope_kind") == "project" and bool(stored.get("project_label"))
+                     and stored["project_label"] != observation.get("project_label"))
+        if instinct_id not in inactive and not elsewhere:
+            known = record.server["rules"].get(instinct_id)
+            return "contradicts", "%s | stored rule %s: %s" % (
+                "NEWER statement not applied, change by hand" if known is not None and prompt["at"] > known
+                else "contradicts an existing rule, not imported", instinct_id, _rule_text(stored))
+        relation, instinct_id = "new", None
+    answer = _import_observe(ctx, observation, relation, instinct_id)
+    if answer.get("accepted") is not True:
+        return "refused", "refused by the server (%s)" % answer.get("reason")
+    if isinstance(answer.get("instinct_id"), str):
+        record.stated(prompt["session"], answer["instinct_id"], prompt["at"])
+        if answer.get("on") is False:
+            inactive.add(answer["instinct_id"])
+    if answer.get("on") is False:
+        return switched_off
+    return "imported", "imported (%s)" % ("new instinct" if answer.get("created") else "support")
+
+
+def _exclude_arg(path):
+    """The uuids in a file: one per line, blank lines and lines starting with # aside."""
+    with open(os.path.expanduser(path), encoding="utf-8") as f:
+        return {line.strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
+
+
+def _positive_arg(text):
+    if int(text) <= 0:
+        raise ValueError("not positive")
+    return int(text)
+
+
+def cmd_import_sessions(argv, env, stdout, stderr):
+    """Imports the rules a user stated in the Claude Code chats whose transcripts are still on this machine.
+    Returns the exit code, as import-memories does; 1 also when no transcript has a known format. Two
+    steps: the model reads every prompt (4 at a time, verdicts are cached), then the rules go to the
+    server one by one, newest first. A dry run ends after the first and prints the rules."""
+    say, warn = _printer(stdout), _printer(stderr)
+    config = env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude")
+    options, error = _import_args(
+        argv, {"dry_run": False, "force": False, "days": None, "until": None, "limit": None, "exclude": set(),
+               "root": os.path.join(config, "projects")},
+        {"days": _positive_arg, "until": _chat_time, "limit": _positive_arg, "exclude": _exclude_arg,
+         "root": _directory_arg}, CHAT_USAGE)
+    if error:
+        warn(error)
+        return 2
+    if not _import_allowed(options, env, warn):
+        return 1
+    if not os.path.isdir(options["root"]):
+        say("no transcripts at %s: nothing to import" % options["root"])
+        return 0
+    ctx = _import_context(env, stdout, warn)
+    if ctx is None:
+        return 1
+    key = _digest("\0".join((env.get("HIVEMEM_INSTINCT_MODEL") or "haiku", CLASSIFY_SYSTEM, CLASSIFY_SCHEMA,
+                             FORMULATE_SYSTEM, FORMULATE_SCHEMA)))
+    try:
+        prompts, found = chat_prompts(options["root"], env, ctx.secrets)
+        if not found["human"]:
+            warn("no entry below %s has the expected format of a typed prompt: there are no chats, or this version of "
+                 "Claude Code writes its transcripts in another format (entries without an origin: %d)"
+                 % (options["root"], found["without origin"]))
+            return 1
+        unknown = options["exclude"] - {p["uuid"] for p in prompts}
+        if unknown:
+            warn("no prompt has the id %s of the --exclude file; nothing was done"
+                 % ", ".join(scrub(u[:MAX_ID_CHARS], ctx.secrets) for u in sorted(unknown)))
+            return 2
+        directory = outbox_dir(env)
+        _private_dir(directory)
+        with _locked(os.path.join(directory, CHAT_RECORD + ".lock"), 0):
+            record = ChatRecord(directory, env.get("HIVEMEM_URL"), key)
+            return _import_chats(ctx, options, prompts, found, record, say, warn)
+    except _ImportStop as stop:
+        warn("stopped: %s; what is done stays recorded, run the command again to go on" % stop)
+    except BlockingIOError:
+        warn("another import-sessions is running; nothing was done")
+    except KeyboardInterrupt:
+        warn("stopped; what is done stays recorded")
+    except Exception as e:  # never silent: main() would turn it into success
+        warn("stopped: failed (%s); what is done stays recorded" % type(e).__name__)
+    return 1
+
+
+def _import_chats(ctx, options, prompts, found, record, say, warn):
+    """Both steps of cmd_import_sessions for the prompts (newest first) not finished yet."""
+    dry_run, projects = options["dry_run"], {}
+    counts = dict.fromkeys(("rules", "imported", "already supported by the same chat", "not active", "contradicts",
+                            "refused", "project not found", "doubt without a rule", "dropped", "no rule", "excluded",
+                            "already finished"), 0)
+
+    def project_of(prompt):
+        cwd = prompt["cwd"]
+        if cwd not in projects:
+            projects[cwd] = _chat_project(cwd, ctx.env, ctx.dir)
+        return projects[cwd]
+
+    batch, unread, left = [], 0, 0
+    since = time.time() - options["days"] * 86400 if options["days"] else None
+    wanted = [p for p in prompts if (since is None or p["at"] >= since)
+              and (options["until"] is None or p["at"] < options["until"])]
+    for n, prompt in enumerate(wanted):
+        uuid = prompt["uuid"]
+        if uuid in options["exclude"]:
+            counts["excluded"] += 1
+            if not dry_run:
+                record.finish(uuid, "excluded")
+        elif uuid in record.server["done"] and not options["force"]:
+            counts["already finished"] += 1
+        else:
+            if record.verdict(uuid) is None:
+                if unread == options["limit"]:
+                    # Nothing older goes out before this one is read: it could say the opposite.
+                    left = len(wanted) - n
+                    break
+                unread += 1
+            batch.append(prompt)
+    _read_chats(ctx, batch, project_of, record, warn)
+
+    clock = record.clock()
+    oldest = clock - CHAT_OLD_AGE
+    old_rank = {p["uuid"]: n for n, p in enumerate(p for p in prompts if p["at"] < oldest)}
+    inactive = None
+    try:
+        for n, prompt in enumerate(batch, start=1):
+            verdict, uuid = record.verdict(prompt["uuid"]), prompt["uuid"]
+            kind, rule, quote = verdict["verdict"], verdict.get("rule"), verdict.get("quote")
+            key, label = verdict.get("project_key"), verdict.get("project_label")
+            if not key:
+                key, label = project_of(prompt)
+            shown = {"uuid": uuid, "date": _local_iso(prompt["at"])[:10],
+                     "project": scrub(label or os.path.basename((prompt["cwd"] or "").rstrip("/")), ctx.secrets)}
+            # A dry run may not have known the tokens that the real run has.
+            texts = [quote] + ([rule["trigger"], rule["action"], rule["why"]] if rule else [])
+            if any(contains_secret(text, ctx.secrets) for text in texts):
+                kind = "dropped"
+            if kind == "none":
+                outcome = "no rule"
+            elif kind == "dropped":
+                outcome = "dropped"
+            elif kind == "doubt":
+                outcome = "doubt without a rule"
+                say(json.dumps(dict(shown, doubt=quote), ensure_ascii=False))
+            else:
+                counts["rules"] += 1
+                line = dict(shown, **rule, quote=quote)
+                if rule["scope"] == "project" and not key:
+                    outcome = "project not found"  # the server would store it as global
+                    say(json.dumps(dict(line, skipped=NOT_FOUND), ensure_ascii=False))
+                elif dry_run:
+                    outcome = None
+                    say(json.dumps(line, ensure_ascii=False))
+                else:
+                    if inactive is None:
+                        say("importing into %s" % scrub(_server_address(ctx.env["HIVEMEM_URL"]), ctx.secrets))
+                        inactive = _inactive_rules(ctx, warn)
+                    at = oldest - old_rank[uuid] if uuid in old_rank else prompt["at"]
+                    observation = _import_entry(rule, quote, "chat/%s/%s" % (prompt["session"], uuid), key, label,
+                                                _local_iso(at))
+                    outcome, message = _send_chat_rule(ctx, observation, verdict["place_named"], prompt, inactive,
+                                                       record)
+                    if message:
+                        say(scrub("%s %s (%s): %s | %s" % (shown["date"], uuid, shown["project"], _rule_text(rule),
+                                                           message), ctx.secrets))
+            if outcome:
+                counts[outcome] += 1
+            if not dry_run:
+                record.finish(uuid, outcome)
+                if kind == "rule":
+                    record.save()
+                if n % CHAT_PROGRESS == 0:
+                    warn("handled %d of %d prompts" % (n, len(batch)))
+    finally:
+        if not dry_run:
+            record.save()
+    if left:
+        say("%d prompts left: run the command again for the older ones" % left)
+    say("done: " + ", ".join("%s: %d" % item for item in counts.items()))
+    if found["unreadable files"] or found["without origin"]:
+        warn("not read: %(unreadable files)d files; passed over: %(without origin)d entries without an origin (older "
+             "format or not typed)" % found)
+    return 0
+
+
 COMMANDS = {
     "session-start": cmd_session_start,
     "context": cmd_context,
@@ -2548,6 +2942,7 @@ COMMANDS = {
 }
 # Run by hand, without hook input on stdin. status needs no server configuration.
 COMMANDS_WITHOUT_INPUT = {"status": cmd_status, "flush": cmd_flush}
+IMPORTS = {"import-memories": cmd_import_memories, "import-sessions": cmd_import_sessions}
 
 
 def _run(handler, ctx):
@@ -2559,13 +2954,13 @@ def _run(handler, ctx):
 
 def main(argv, stdin, stdout, env, stderr=None):
     """Runs one subcommand; argv is the argument list without the program name. Returns 0, except
-    for import-memories, which is run by hand and returns its own exit code."""
+    for the two imports, which are run by hand and return their own exit code."""
     try:
         name = argv[0] if argv else None
         if env.get("HIVEMEM_INSTINCT_CHILD") == "1":
             return 0
-        if name == "import-memories":
-            return cmd_import_memories(argv[1:], env, stdout, stderr if stderr is not None else stdout)
+        if name in IMPORTS:
+            return IMPORTS[name](argv[1:], env, stdout, stderr if stderr is not None else stdout)
         if name == "status":
             cmd_status(Context(env, {}, stdout))
             return 0
