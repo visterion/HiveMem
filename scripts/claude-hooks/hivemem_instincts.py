@@ -2379,6 +2379,165 @@ def cmd_import_memories(argv, env, stdout, stderr):
     return 0
 
 
+# --------------------------------------------------------------------------------------------
+# Import of old chats (run by hand: import-sessions). The only place that reads transcripts; their
+# format is Claude Code's own and may change, so an entry counts only when it has a known shape.
+# --------------------------------------------------------------------------------------------
+
+NOT_TYPED_FLAGS = ("textNotTyped", "mayNotBeTyped", "hostSaysNotTyped", "fromConnector")
+NOT_CHAT_FLAGS = ("isMeta", "isCompactSummary", "isSidechain", "toolUseResult")
+PROMPT_SOURCES = ("typed", "queued", "sdk", "suggestion_accepted")
+QUEUED_COMMAND = "queued_command"
+MAX_ID_CHARS = 100
+
+
+def _temp_root(env):
+    import tempfile
+
+    return os.path.realpath(env.get("TMPDIR") or tempfile.gettempdir())
+
+
+def _block_text(content):
+    """The text of a message: a string as it is, of a block list the text blocks; None when it has no
+    usable shape or holds a tool result."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list) or any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+        return None
+    return "\n".join(b["text"] for b in content
+                     if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str))
+
+
+def _human_prompt(entry, counts):
+    """{"shape", "text", "typed"} of an entry that holds a human prompt, else None.
+
+    Two shapes exist: a user entry, and an attachment for a prompt sent while Claude was working.
+    typed is False for text that a person sent without typing it, and for `claude -p`, whose
+    entries say "human" too but name no client platform."""
+    shape = entry.get("type")
+    held = entry.get("attachment") if shape == "attachment" else entry
+    if shape not in ("user", "attachment") or not isinstance(held, dict):
+        return None
+    if any(e.get(flag) for flag in NOT_CHAT_FLAGS for e in (entry, held)):
+        return None
+    origin = held.get("origin") or entry.get("origin")
+    if shape == "user":
+        message = entry.get("message")
+        text = _block_text(message.get("content")) if isinstance(message, dict) else None
+        if text is not None and origin is None:
+            counts["without origin"] += 1
+    else:
+        text = _block_text(held.get("prompt"))
+        if (held.get("type"), held.get("commandMode"), held.get("humanTurn")) != (QUEUED_COMMAND, "prompt", True):
+            return None
+    if text is None or not isinstance(origin, dict) or origin.get("kind") != "human":
+        return None
+    source = entry.get("promptSource")
+    if shape == "user" and source not in PROMPT_SOURCES:
+        return None
+    typed = (shape == "attachment" or source in ("typed", "queued")
+             or source == "sdk" and bool(entry.get("clientPlatform")))
+    return {"shape": QUEUED_COMMAND if shape == "attachment" else shape, "text": text,
+            "typed": typed and not any(e.get(flag) for flag in NOT_TYPED_FLAGS for e in (entry, held))}
+
+
+def _chat_time(value):
+    """The seconds since the epoch of an ISO-8601 time; a time without offset is local. ValueError when
+    it is none."""
+    import datetime
+
+    if not isinstance(value, str):
+        raise ValueError("no time")
+    # Python before 3.11 does not read the Z.
+    return datetime.datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value).timestamp()
+
+
+def _read_transcript(path, secrets, temp_root, counts):
+    """The human prompts of one transcript in their order, each with the assistant's last text before it.
+    Read line by line; nothing else of a line is kept. A session started below temp_root has none."""
+    found, said, started = [], "", False
+    with open(path, "rb") as f:
+        for line in f:
+            try:
+                entry = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(entry, dict):
+                continue
+            cwd = entry.get("cwd") if isinstance(entry.get("cwd"), str) else None
+            if cwd and not started:
+                started = True
+                if _is_below(os.path.realpath(os.path.join("/", cwd)), temp_root):
+                    return []
+            if entry.get("type") == "assistant":
+                message = entry.get("message")
+                if isinstance(message, dict) and not entry.get("isSidechain") and not entry.get("isApiErrorMessage"):
+                    said = _block_text(message.get("content")) or said
+                continue
+            prompt = _human_prompt(entry, counts)
+            if prompt is None:
+                continue
+            ids = entry.get("uuid"), entry.get("sessionId")
+            if not all(isinstance(i, str) and 0 < len(i) <= MAX_ID_CHARS and i.isprintable() for i in ids):
+                continue
+            try:
+                at = _chat_time(entry.get("timestamp"))
+            except (ValueError, OverflowError, OSError):
+                continue
+            counts["human"] += 1
+            found.append(dict(prompt, uuid=ids[0], session=ids[1], at=at, cwd=cwd, tail=_tail_of(said, secrets)))
+    return found
+
+
+def _transcript_files(root):
+    """<root>/<project>/*.jsonl, sorted: regular files that do not lead out of root. Subagent transcripts
+    lie deeper and are not listed."""
+    import stat
+
+    real_root, found = os.path.realpath(root), []
+    for project in sorted(os.listdir(root)):
+        directory = os.path.join(root, project)
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for name in names:
+            real = os.path.realpath(os.path.join(directory, name))
+            try:
+                if name.endswith(".jsonl") and _is_below(real, real_root) and stat.S_ISREG(os.stat(real).st_mode):
+                    found.append(real)
+            except OSError:
+                continue
+    return found
+
+
+def chat_prompts(root, env, secrets):
+    """(prompts, counts): every prompt below root that live capture would have looked at, newest first.
+
+    A prompt that stands in several files (a resumed session copies them) counts once, by uuid; one
+    sent while Claude was working counts once when it stands there as a user entry too. The order,
+    by time over all files, does not depend on the files' names."""
+    counts = {"human": 0, "without origin": 0, "unreadable files": 0}
+    files, temp_root = [], _temp_root(env)
+    for path in _transcript_files(root):
+        try:
+            files.append(_read_transcript(path, secrets, temp_root, counts))
+        except OSError:
+            counts["unreadable files"] += 1
+    entered = {(p["session"], p["text"].strip()) for found in files for p in found if p["shape"] == "user"}
+    prompts = {}
+    for found in files:
+        seq = 0
+        for prompt in found:
+            if prompt["shape"] == QUEUED_COMMAND and (prompt["session"], prompt["text"].strip()) in entered:
+                continue
+            seq += 1
+            ok, marker = eligible(prompt["text"], {"prompt_seq": seq})
+            if ok and prompt["typed"]:
+                prompts.setdefault(prompt["uuid"], dict(prompt, marker=marker))
+    return sorted(prompts.values(), key=lambda p: (p["at"], p["uuid"]), reverse=True), counts
+
+
 COMMANDS = {
     "session-start": cmd_session_start,
     "context": cmd_context,
