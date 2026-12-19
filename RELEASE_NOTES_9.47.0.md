@@ -42,7 +42,7 @@ The complete setup, with the `settings.json` block, costs and privacy, is in the
 
 ## Upgrade
 
-**Server:** use the image `ghcr.io/visterion/hivemem:9.47.0`. Coming from 9.46.0, nothing else changes. Coming from an older version, the database migrations up to 9.46.0 run at the first start.
+**Server:** use the image `ghcr.io/visterion/hivemem:9.47.0`. Coming from 9.46.0, nothing else changes. Coming from an older version, the database migrations up to 9.46.0 run at the first start. Coming from a version before 9.42.0 with the ONNX embedding backend (the default in `docker-compose.yml`), also read the upgrade warning in the [notes for 9.42.0](https://github.com/visterion/HiveMem/blob/v9.47.0/RELEASE_NOTES_9.42.0.md): with the newer embeddings image, all stored texts are re-encoded once.
 
 **Each client machine with the instinct hooks:** the client now consists of two files. Copy **both**, always from the same version. The hooks work without the second one, but both imports need it, also `import-memories`, which was part of the first file before. From a checkout of `v9.47.0`:
 
