@@ -84,7 +84,7 @@ Extended Mind, Forgetting Curve, Zettelkasten, PARA).
 [![License: Sustainable Use](https://img.shields.io/badge/license-Sustainable%20Use-blue)](https://github.com/visterion/HiveMem/blob/main/LICENSE)
 [![SafeSkill](https://safeskill.dev/api/badge/visterion-hivemem)](https://safeskill.dev/scan/visterion-hivemem)
 
-**Docker images:** [`ghcr.io/visterion/hivemem:main`](https://github.com/visterion/HiveMem/pkgs/container/hivemem) for the rolling `main` branch, plus semver tags such as `ghcr.io/visterion/hivemem:9.1.5` for cut releases.
+**Docker images:** [`ghcr.io/visterion/hivemem:main`](https://github.com/visterion/HiveMem/pkgs/container/hivemem) for the rolling `main` branch, plus semver tags such as `ghcr.io/visterion/hivemem:9.47.0` for cut releases.
 
 ## Benchmark: LongMemEval
 
@@ -153,7 +153,7 @@ Published figures as read from the linked pages on 2026-11-15.
 - **[Append-Only Versioning + Time Machine](documentation/structure.md)** — No data is ever deleted. Query your knowledge at any point in time.
 - **[Agent Fleet + Approval Workflow](documentation/auth.md)** — Agents write pending suggestions; only admins approve. Every write is human-gated.
 - **[Auto-Inject Hook for Claude Code](documentation/hook/)** — Relevant memories injected into every session automatically, before you even ask.
-- **[Instincts](documentation/instincts.md)** — Rules you state while working ("always ask before deleting") are recognised, kept with their evidence, scaled down when you doubt them, and brought back in later sessions. Opt-in.
+- **[Instincts](documentation/instincts.md)** — Rules you state while working ("always ask before deleting") are recognised, kept with their evidence, scaled down when you doubt them, and brought back in later sessions. Rules from old chats can be imported once with `/instincts-import`. Opt-in.
 - **[Full instance portability](documentation/backup.md)** — Export the entire HiveMem instance (Postgres + attachments + identity) into one tar.gz, restore it on another host with one command. Mission promise made provable.
 - **In-browser cell editor + Obsidian import** — edit any cell inline (CodeMirror, append-only `revise_cell` with a pre-save diff), create cells, manage tags/tunnels, export a cell as `.md`, and **bulk-import an Obsidian vault** from a `.zip`: each note becomes a cell, `[[wiki-links]]` become tunnels (missing targets stubbed), `#tags` become tags, and frontmatter `created` becomes `valid_from`. Fully client-side — no backend changes.
 - **Bilingual UI** (German/English, German-first) with a backend-configured default language.
@@ -180,6 +180,7 @@ for details on every 🟡 / 🔴 row.
 | [Append-Only Versioning + Time Machine](documentation/structure.md) | ✅ Stable | `time_machine` queries by event time and ingestion time |
 | [Agent Approval Workflow](documentation/auth.md) | ✅ Stable | every agent write lands as `pending` until an admin approves |
 | [Auto-Inject Hook (Claude Code)](documentation/hook/) | ✅ Stable | 6-stage filter pipeline, Bearer-token auth |
+| [Instincts](documentation/instincts.md) | 🆕 New | working rules you state to Claude Code, learned with their evidence and brought back in later sessions; live since 9.46.0 and still young. Opt-in (`hivemem.instincts.enabled=false` by default); needs the command hooks, not the plain `http` hook |
 | [Full Instance Portability](documentation/backup.md) | ✅ Stable | one-command tar.gz of Postgres + attachments + identity |
 | [OAuth Custom Connector](documentation/oauth.md) | ✅ Stable | RFC 8414 / 9728 discovery, PKCE; Claude.ai, ChatGPT, and Grok supported (Gemini not — no custom MCP connectors from Google) |
 | Temporal Knowledge Graph | 🟡 Partial | bi-temporal facts and multi-hop traversal ship; automatic contradiction detection (throttled two-stage Vistierie sweep, `resolve_contradiction`, deterministic freshness) is implemented end-to-end but **not yet verified against a live Vistierie run**; gated off by default (`hivemem.contradiction.enabled=false`) |
