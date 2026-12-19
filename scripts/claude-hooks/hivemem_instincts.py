@@ -7,10 +7,13 @@ One script, Python 3 standard library only, started by Claude Code once per hook
 
 Hook subcommands: session-start, context, capture, stop, interrupt, session-end. By hand: status
 (prints the capture health, the outbox length and the project of the working directory), flush
-(sends the outbox) and import-memories (imports the feedback files of Claude Code's auto-memory).
+(sends the outbox), import-memories (imports the feedback files of Claude Code's auto-memory) and
+import-sessions (imports the rules stated in old chats, from Claude Code's transcripts).
 Every hook subcommand returns 0 and prints nothing when anything goes wrong. The two synchronous
 ones (session-start, context) print one JSON object on success, status prints its report; the
-others never print. import-memories alone prints progress and problems and may exit non-zero.
+others never print. The two imports print progress and problems and may exit non-zero.
+
+The imports are in hivemem_instincts_import.py, which must lie beside this file.
 
 The script is started before every prompt, so module level imports are limited to what every
 subcommand needs. Everything else is imported inside the function that uses it.
@@ -679,7 +682,7 @@ def project_key(cwd, cache_dir=None):
 # --------------------------------------------------------------------------------------------
 
 
-def request(path, payload, env, breaker=None, rejected=None, probe=False):
+def request(path, payload, env, breaker=None, rejected=None, probe=False, timeout=None, connect=None):
     """POSTs payload as JSON to HIVEMEM_URL + path. Returns (status, data).
 
     status 0 means no answer (not configured, breaker open, refused, timed out, malformed);
@@ -687,6 +690,7 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False):
     a read timeout, a missed deadline and any 5xx answer trip the breaker; a 4xx answer does not.
     rejected (a Rejected record) is asked before the request and told the answer; while it refuses,
     nothing is sent. probe marks the request of a session start, which may ask once within a pause.
+    timeout and connect replace TOTAL_TIMEOUT and CONNECT_TIMEOUT for a command run by hand.
 
     The exchange runs in a daemon worker thread. This thread waits on hard deadlines measured on
     a monotonic clock: name resolved and connected within CONNECT_TIMEOUT plus a little slack, the
@@ -714,13 +718,15 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False):
                "Content-Length": str(len(body))}
 
     started = time.monotonic()
+    total = TOTAL_TIMEOUT if timeout is None else timeout
+    connect = CONNECT_TIMEOUT if connect is None else connect
     shared = {"conn": None, "result": (0, None, False)}
     connected, done = threading.Event(), threading.Event()
 
     def work():
         try:
-            shared["result"] = _exchange(scheme, host, target, body, headers, started + TOTAL_TIMEOUT,
-                                         shared, connected)
+            shared["result"] = _exchange(scheme, host, target, body, headers, connect,
+                                         started + total, shared, connected)
         except BaseException:
             shared["result"] = (0, None, False)
         finally:
@@ -728,8 +734,8 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False):
             done.set()
 
     threading.Thread(target=work, daemon=True).start()
-    in_time = (connected.wait(CONNECT_TIMEOUT + CONNECT_SLACK)
-               and done.wait(max(0.0, started + TOTAL_TIMEOUT - time.monotonic())))
+    in_time = (connected.wait(connect + CONNECT_SLACK)
+               and done.wait(max(0.0, started + total - time.monotonic())))
     if not in_time:
         _abandon(shared)
         if breaker is not None:
@@ -754,7 +760,7 @@ def _abandon(shared):
         pass
 
 
-def _exchange(scheme, host, target, body, headers, deadline, shared, connected):
+def _exchange(scheme, host, target, body, headers, connect, deadline, shared, connected):
     """The worker: resolve, connect, send, read. Returns (status, data, trips_breaker)."""
     import http.client
 
@@ -764,13 +770,13 @@ def _exchange(scheme, host, target, body, headers, deadline, shared, connected):
             import ssl
 
             context = ssl.create_default_context()
-            conn = shared["conn"] = http.client.HTTPSConnection(host, timeout=CONNECT_TIMEOUT, context=context)
+            conn = shared["conn"] = http.client.HTTPSConnection(host, timeout=connect, context=context)
             http.client.HTTPConnection.connect(conn)  # name resolution and TCP only
             connected.set()
             _bound(conn, deadline)
             conn.sock = context.wrap_socket(conn.sock, server_hostname=conn.host)
         else:
-            conn = shared["conn"] = http.client.HTTPConnection(host, timeout=CONNECT_TIMEOUT)
+            conn = shared["conn"] = http.client.HTTPConnection(host, timeout=connect)
             conn.connect()
             connected.set()
         _bound(conn, deadline)
@@ -1070,8 +1076,29 @@ CAPTURE_BREAKER = "capture"  # capture's own server calls, apart from context an
 CHILD_SECRETS = ("HIVEMEM_HOOK_TOKEN", "HIVEMEM_ADMIN_TOKEN")
 FEATURE_BREAKER = "feature"
 
+
+class _PerThread:
+    """A dict whose values belong to the thread that set them; a missing one is None."""
+
+    def __init__(self):
+        self.values = {}
+
+    @staticmethod
+    def _key(name):
+        from _thread import get_ident
+
+        return get_ident(), name
+
+    def __getitem__(self, name):
+        return self.values.get(self._key(name))
+
+    def __setitem__(self, name, value):
+        self.values[self._key(name)] = value
+
+
 # The error class of the last failed run_child call (run_child itself returns only None).
-_child = {"error": None}
+_child = _PerThread()
+_children = set()  # the processes that run_child waits for, for a command that has to end them
 
 
 STRUCTURAL_TAGS = ("active_rules", "assistant_previous_message", "user_message", "existing_rules", "new_rule")
@@ -1155,22 +1182,26 @@ def run_child(system, schema, message, env, trip_breaker=True):
         if trip_breaker:
             Breaker(directory, CHILD_BREAKER).trip()
         return None
+    _children.add(proc)
+    error, out = "no_output", None
     try:
         error, out = _exchange_with_child(proc, message.encode("utf-8", "replace"))
     except Exception:
-        error, out = "no_output", None
-    if error is None:
+        pass
+    finally:  # an interrupt passes through, but not before the child is gone
+        if error is not None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
         _close_pipes(proc)
-    else:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        _close_pipes(proc)
-        try:
-            proc.wait(timeout=CHILD_KILL_WAIT)
-        except subprocess.TimeoutExpired:
-            pass
+        if error is not None:
+            try:
+                proc.wait(timeout=CHILD_KILL_WAIT)
+            except subprocess.TimeoutExpired:
+                pass
+        _children.discard(proc)
+    if error is not None:
         _child["error"] = error
         if error == "child_timeout" and trip_breaker:
             Breaker(directory, CHILD_BREAKER).trip()
@@ -1283,7 +1314,8 @@ def typed_head(typed_prompt):
     return ""
 
 
-def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), short_quote_fallback=False):
+def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), short_quote_fallback=False,
+                 unlisted_doubt=False):
     """The distilled observation of a classifier answer, or None when a check fails.
 
     Returns {"kind": "rule"|"doubt", "doubted_id": <server id or None>, "rule": {trigger, action,
@@ -1291,6 +1323,7 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
     With short_quote_fallback (a rule the user marked, or an imported file), a quote that fails
     only the minimum length is replaced by typed_head(typed_prompt), provided the whole typed text
     holds no secret; every other check applies, the secret check to the replacement too.
+    With unlisted_doubt a doubt may name no listed rule (its doubted_id is then None).
     """
     def fail(reason):
         if drop is not None:
@@ -1308,7 +1341,7 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
     doubted_id = None
     if kind == "doubt":
         doubted_id = _id_for_label(result.get("rule_id"), session_rules[:MAX_SESSION_RULES])
-        if doubted_id is None:
+        if doubted_id is None and not unlisted_doubt:
             return fail("rule_id")
     with_rule = kind == "rule" or bool(action)
     if with_rule and result.get("content_from") != "user":
@@ -1562,22 +1595,23 @@ def _server_outcome(ctx, status, health):
     return DROPPED
 
 
-def _judged(ctx, rule, place_named, project, health, tally):
+def _judged(ctx, rule, place_named, project, health, tally, without=()):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates.
     place_named: what names_place says of the user's text, None when unknown (see rule_for_judge).
-    ctx.judged_scope is the scope of the rule the judge named, as nearby gave it."""
-    ctx.judged_scope = None
-    status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
-                           ctx.env, ctx.capture_breaker, ctx.rejected)
+    without holds the ids of candidates to leave out. ctx.judged is the rule the judge named, as nearby
+    gave it."""
+    ctx.judged = None
+    status, data = ctx.send("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}))
     ctx.nearby_status = status
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome, None, None
     items = data.get("items") if isinstance(data, dict) else None
-    items = [i for i in (items if isinstance(items, list) else []) if _valid_rule(i)][:MAX_CANDIDATES]
+    items = [i for i in (items if isinstance(items, list) else []) if _valid_rule(i) and i["id"] not in without]
+    items = items[:MAX_CANDIDATES]
     if not items:
         return None, "new", None
-    if Breaker(ctx.dir, CHILD_BREAKER).open():
+    if ctx.trip_child_breaker and Breaker(ctx.dir, CHILD_BREAKER).open():
         return KEEP, None, None
     message = judge_input(items, rule_for_judge(rule, place_named), ctx.secrets)
     answer = _ask(JUDGE_SYSTEM, JUDGE_SCHEMA, message, ctx, tally)
@@ -1589,7 +1623,7 @@ def _judged(ctx, rule, place_named, project, health, tally):
     # An exception leaves the rule it was carved out of in place: for the server it is a new rule.
     if answer["relation"] in ("new", "exception") or instinct_id is None:
         return None, "new", None
-    ctx.judged_scope = next(i.get("scope_kind") for i in items if i["id"] == instinct_id)
+    ctx.judged = next(i for i in items if i["id"] == instinct_id)
     return None, answer["relation"], instinct_id
 
 
@@ -1632,15 +1666,14 @@ def deliver(ctx, entry, tally=None):
                                                  tally)
         if outcome is not None:
             return outcome
-        if (relation == "opposite" and instinct_id == entry.get("doubted_id") and ctx.judged_scope == "global"
-                and entry.get("place_named") is False):
+        if (relation == "opposite" and instinct_id == entry.get("doubted_id")
+                and ctx.judged.get("scope_kind") == "global" and entry.get("place_named") is False):
             # The server replaces the old rule. A replacement for one project only, when the user named
             # no place, would leave every other project with neither rule.
             rule = dict(rule, scope="global")
         body.update(rule, kind="support", relation=relation, instinct_id=instinct_id, marker=bool(entry.get("marker")),
                     source="user_rule", doubted_id=entry.get("doubted_id"))
-    status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker,
-                           ctx.rejected)
+    status, data = ctx.send("/hooks/instincts/observe", _without_none(body))
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome
@@ -1678,7 +1711,12 @@ class Context:
         self.rejected = Rejected(self.dir, env)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
         self.nearby_status = None
-        self.judged_scope = None
+        self.judged = None
+        self.trip_child_breaker = True  # False: model calls neither wait for capture's breaker nor trip it
+
+    def send(self, path, payload):
+        """One request on the capture path."""
+        return request(path, payload, self.env, self.capture_breaker, self.rejected)
 
 
 def _answer_object(answer):
@@ -1768,10 +1806,15 @@ def cmd_session_start(ctx):
         ctx.state.sweep()
 
 
+def _tail_of(message, secrets):
+    """The end of an assistant message as the next prompt's classification may see it."""
+    return scrub(message[-SCRUB_INPUT_CHARS:], secrets)[-TAIL_CHARS:]
+
+
 def cmd_stop(ctx):
     message = ctx.input.get("last_assistant_message")
     ok = isinstance(message, str) and bool(message)
-    tail = scrub(message[-SCRUB_INPUT_CHARS:], ctx.secrets)[-TAIL_CHARS:] if ok else ""
+    tail = _tail_of(message, ctx.secrets) if ok else ""
 
     def mutate(data):
         data["tail"], data["tail_seq"], data["tail_ok"] = tail, data["prompt_seq"], ok
@@ -1796,7 +1839,7 @@ def _ask(system, schema, message, ctx, tally):
     """One child call whose answer has the schema's shape, or None. The outcome goes into tally
     ({"ok": any call succeeded, "error": class of the last failure}) when one is given."""
     _child["error"] = None
-    if getattr(ctx, "trip_child_breaker", True):
+    if ctx.trip_child_breaker:
         answer = run_child(system, schema, message, ctx.env)
     else:
         answer = run_child(system, schema, message, ctx.env, trip_breaker=False)
@@ -1820,14 +1863,16 @@ def _settle(health, tally):
         health.child_ok()
 
 
-def _distil(ctx, prompt, data, marker, health, tally):
+def _distil(ctx, prompt, data, marker, health, tally, from_chat=False):
     """The model calls and the checks on their answers: the distilled observation, or None.
 
     Step 1, the classifier, sees the session rules and the assistant's message, which may carry
     text from a tool result or a web page. It only decides: kind, the doubted rule, content_from,
     and whether a doubt states a replacement. Rule text is never taken from it. Step 2, the
     formulation prompt, sees only the typed text and writes trigger, action, why, scope and quote
-    whenever a rule is to be stored. The marker path is step 2 alone.
+    whenever a rule is to be stored. The marker path is step 2 alone. A prompt from an old transcript
+    (from_chat) is classified without session rules: its doubt names none of them, and one that says
+    what should apply instead is a rule.
     """
     decision = {"kind": "rule", "rule_id": "", "content_from": "user"}  # the user marked it: always a rule
     if not marker:
@@ -1839,7 +1884,9 @@ def _distil(ctx, prompt, data, marker, health, tally):
         if decision["kind"] == "doubt" and not decision["action"].strip():
             # A doubt without a replacement: only the doubt and its quote are stored.
             doubt = dict(decision, trigger="", action="", why="")
-            return check_result(doubt, prompt, data["rules"], health.bump, ctx.secrets)
+            return check_result(doubt, prompt, data["rules"], health.bump, ctx.secrets, unlisted_doubt=from_chat)
+        if from_chat:
+            decision = dict(decision, kind="rule", rule_id="")
         if decision["content_from"] != "user":
             health.bump("dropped_assistant")
             return None
@@ -1913,413 +1960,6 @@ def cmd_status(ctx):
     ctx.stdout.flush()
 
 
-# --------------------------------------------------------------------------------------------
-# Import of auto-memory feedback files (run by hand: import-memories [--dry-run] [--force] [--root DIR])
-# --------------------------------------------------------------------------------------------
-
-IMPORT_FS_ROOT = "/"  # the filesystem an encoded project directory name is resolved against
-IMPORT_MAX_BYTES = 256 * 1024
-IMPORT_MAX_CHECKS = 2000
-IMPORT_RECORD = "imported.json"
-NOT_FOUND = "project not found on this machine"
-
-
-class _ImportStop(Exception):
-    """Ends the import: the model or the server is not available, or the server refuses the token."""
-
-
-class _Uncounted:
-    """Stands in for Health: the import does not touch the counters of the capture path."""
-
-    def bump(self, name):
-        pass
-
-    def child_failed(self, error):
-        pass
-
-
-class _NoBreaker:
-    """The import is run by hand: it neither waits for a breaker nor trips one."""
-
-    def open(self):
-        return False
-
-    def trip(self):
-        pass
-
-
-def memory_files(root):
-    """(project dir name, path) of every *.md in <root>/<project dir>/memory/ except MEMORY.md,
-    sorted. Unreadable directories are passed over."""
-    found = []
-    try:
-        projects = sorted(os.listdir(root))
-    except OSError:
-        return found
-    for project in projects:
-        directory = os.path.join(root, project, "memory")
-        try:
-            names = sorted(os.listdir(directory))
-        except OSError:
-            continue
-        found.extend((project, os.path.join(directory, n)) for n in names if n.endswith(".md") and n != "MEMORY.md")
-    return found
-
-
-def parse_front_matter(text):
-    """(metadata, body) of a Markdown file with front matter, or None without a terminated block.
-
-    Parsed by hand: `key: value` lines between the first two `---` lines; the lines under
-    `metadata:` at the indentation of its first line form one nested level. Deeper lines, and a
-    key at that level without a value (a nested map), are ignored. Values lose surrounding
-    quotes. Line ends are expected as \\n (the caller normalises \\r\\n)."""
-    lines = text.split("\n")
-    if not lines or lines[0].strip() != "---":
-        return None
-    try:
-        end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
-    except StopIteration:
-        return None
-    meta, current, level = {}, None, None
-    for line in lines[1:end]:
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" \t"))
-        key, sep, value = line.strip().partition(":")
-        if not sep:
-            continue
-        key, value = key.strip(), value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
-        if indent:
-            if current is None:
-                continue
-            if level is None:
-                level = indent  # the first line under metadata: sets the level that counts
-            if indent == level and value:
-                current[key] = value
-            continue
-        level = None
-        if key == "metadata" and not value:
-            current = meta["metadata"] = {}
-        else:
-            current = None
-            meta[key] = value
-    return meta, "\n".join(lines[end + 1:])
-
-
-def is_feedback(meta):
-    nested = meta.get("metadata")
-    return meta.get("type") == "feedback" or (isinstance(nested, dict) and nested.get("type") == "feedback")
-
-
-def _encode_name(name):
-    """A path component as Claude Code writes it in a project directory name: every character
-    that is not an ASCII letter or digit becomes `-`."""
-    return "".join(c if c.isascii() and c.isalnum() else "-" for c in name)
-
-
-def resolve_project_dir(encoded, fs_root=None, max_entries=IMPORT_MAX_CHECKS):
-    """The directory whose path Claude Code encoded as `encoded`, or None.
-
-    Lists each directory from fs_root down and follows the entries whose encoded name matches the
-    next part of `encoded` (followed by `-` or the end), in sorted order, depth first; the first
-    complete match that is a directory wins. `.` and `..` are never followed, entries that are not
-    directories are skipped, and a symbolic link is followed only when its real path stays under
-    fs_root. At most max_entries listed entries in all; then it gives up."""
-    root = IMPORT_FS_ROOT if fs_root is None else fs_root
-    if not encoded or encoded[0] != "-":
-        return None
-    real_root = os.path.realpath(root)
-    budget = [max_entries]
-
-    def usable(path):
-        if not os.path.isdir(path):
-            return False
-        if os.path.islink(path):
-            real = os.path.realpath(path)
-            return os.path.commonpath([real_root, real]) == real_root
-        return True
-
-    # An explicit stack instead of recursion (a long name must not reach the recursion limit).
-    # Items: (path, rest); rest "" means path is a complete match. Depth first in sorted order.
-    stack = [(root, encoded[1:])]
-    while stack:
-        directory, rest = stack.pop()
-        if not usable(directory):
-            continue
-        if not rest:
-            return directory
-        try:
-            names = sorted(os.listdir(directory))
-        except OSError:
-            continue
-        budget[0] -= len(names)
-        if budget[0] < 0:
-            return None
-        found = []
-        for name in names:
-            coded = _encode_name(name)
-            if name in (".", "..") or not (rest == coded or rest.startswith(coded + "-")):
-                continue
-            found.append((os.path.join(directory, name), rest[len(coded) + 1:]))
-        # Pushed in reverse so that the first entry in sorted order is tried first.
-        stack.extend(reversed(found))
-    return None
-
-
-class ImportRecord:
-    """imported.json in the durable directory of the outbox: path -> size and mtime of every file
-    the server accepted."""
-
-    def __init__(self, directory):
-        self.dir = directory
-        self.path = os.path.join(directory, IMPORT_RECORD)
-
-    def _files(self):
-        data = _read_json(self.path)
-        files = data.get("files") if isinstance(data, dict) else None
-        return files if isinstance(files, dict) else {}
-
-    def unchanged(self, path, stat):
-        entry = self._files().get(path)
-        return (isinstance(entry, dict) and entry.get("size") == stat.st_size
-                and entry.get("mtime_ns") == stat.st_mtime_ns)
-
-    def add(self, path, stat):
-        _private_dir(self.dir)
-        with _locked(self.path + ".lock", OUTBOX_LOCK_WAIT):
-            files = self._files()
-            files[path] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-            _atomic_write(self.path, json.dumps({"files": files}))
-
-
-def _read_memory_file(root, path):
-    """(stat, metadata, body) of a memory file, or (None, None, reason) when it cannot be used."""
-    import stat as stat_module
-
-    real_root = os.path.realpath(root)
-    real = os.path.realpath(path)
-    if os.path.commonpath([real_root, real]) != real_root:
-        return None, None, "links outside the root"
-    try:
-        info = os.stat(real)
-    except OSError:
-        return None, None, "unreadable"
-    if not stat_module.S_ISREG(info.st_mode):
-        return None, None, "not a regular file"
-    if info.st_size > IMPORT_MAX_BYTES:
-        return None, None, "too large (over %d bytes)" % IMPORT_MAX_BYTES
-    try:
-        with open(path, "rb") as f:
-            raw = f.read(IMPORT_MAX_BYTES + 1)
-    except OSError:
-        return None, None, "unreadable"
-    if len(raw) > IMPORT_MAX_BYTES:
-        return None, None, "too large (over %d bytes)" % IMPORT_MAX_BYTES
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return None, None, "not UTF-8"
-    parsed = parse_front_matter(text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n"))
-    if parsed is None:
-        return None, None, "no terminated front matter"
-    return info, parsed[0], parsed[1].strip()
-
-
-def _mtime_iso(info):
-    import datetime
-
-    return datetime.datetime.fromtimestamp(info.st_mtime).astimezone().isoformat(timespec="seconds")
-
-
-def import_observation(ctx, project, path, body, info):
-    """The observation to send for one memory file: (body for observe, None) or (None, reason).
-
-    The formulation prompt shapes the body into a rule, with the checks of any rule; the quote
-    must be found in the body and falls back to its start when it is too short. The rule always
-    belongs to the project the memory file belongs to, whatever scope the model chose; a file
-    whose project directory is not a repository on this machine is skipped. It is sent without
-    the marker, so that it never lifts a retirement the user made by hand. The project is
-    resolved before the model call: the body of a file whose project is not on this machine is
-    never sent. Raises _ImportStop when the model call fails."""
-    import socket
-
-    if (contains_secret(body, ctx.secrets) or contains_secret(os.path.basename(path), ctx.secrets)
-            or contains_secret(project, ctx.secrets)):
-        return None, "secret"
-    directory = resolve_project_dir(project)
-    key, label = project_key(directory, ctx.dir) if directory else (None, None)
-    if not key:
-        return None, NOT_FOUND
-    tally = {"ok": False, "error": None}
-    rule = _ask(FORMULATE_SYSTEM, FORMULATE_SCHEMA, formulation_input(body, ctx.secrets), ctx, tally)
-    if rule is None:
-        raise _ImportStop("the model call failed (%s)" % (tally["error"] or "no_output"))
-    dropped = []
-    found = check_result(dict(rule, kind="rule", rule_id="", content_from="user"), body, [], dropped.append,
-                         ctx.secrets, short_quote_fallback=True)
-    if found is None:
-        return None, "rejected by the checks (%s)" % ", ".join(r[len("dropped_"):] for r in dropped)
-    machine = socket.gethostname()
-    observation = dict(found["rule"], scope="project", kind="support", marker=False, quote=found["quote"],
-                       source="import",
-                       source_ref=os.path.basename(path),
-                       session_id="import:%s:%s/%s" % (machine, project, os.path.basename(path)),
-                       machine=machine, project_key=key, project_label=label, observed_at=_mtime_iso(info))
-    return _without_none(observation), None
-
-
-def _stop_on_status(status, endpoint):
-    """Ends the import on an answer that every later file would get too."""
-    if status in (401, 403):
-        raise _ImportStop("token rejected (%d) by %s; use an admin token in HIVEMEM_ADMIN_TOKEN" % (status, endpoint))
-    if status in (404, 405):
-        raise _ImportStop("the server has no instinct endpoints (%s answered %d)" % (endpoint, status))
-
-
-def _import_send(ctx, observation, place_named):
-    """nearby, the judge and observe for one observation (place_named as for _judged): the observe answer, or
-    {"accepted": False, "contradicts": <id>} without an observe call when the judge calls the rule
-    the opposite of a stored one. Raises _ImportStop when the server or the model is not available."""
-    rule = {k: observation[k] for k in ("trigger", "action")}
-    ctx.nearby_status = None
-    outcome, relation, instinct_id = _judged(ctx, rule, place_named, observation.get("project_key"), _Uncounted(),
-                                             {"ok": False, "error": None})
-    _stop_on_status(ctx.nearby_status, "nearby")
-    if outcome == KEEP:
-        raise _ImportStop("the server or the model was not available (nearby or judge)")
-    if outcome == DROPPED:
-        return {"accepted": False, "reason": "nearby refused (status %s)" % ctx.nearby_status}
-    if relation == "opposite":
-        # An import is a note written earlier: it must not set up a contradicting pair nobody linked.
-        return {"accepted": False, "contradicts": instinct_id}
-    body = _without_none(dict(observation, relation=relation, instinct_id=instinct_id))
-    status, data = request("/hooks/instincts/observe", body, ctx.env, None)
-    _stop_on_status(status, "observe")
-    if status == 0 or status >= 500 or status in KEEP_STATUSES or status in (404, 405):
-        raise _ImportStop("the server did not take the observation (status %d)" % status)
-    if not 200 <= status < 300 or not isinstance(data, dict):
-        return {"accepted": False, "reason": "status %d" % status}
-    return data
-
-
-def _import_args(argv, env):
-    """(options, error) from the arguments after the subcommand name."""
-    home = env.get("HOME") or os.path.expanduser("~")
-    options = {"dry_run": False, "force": False, "root": os.path.join(home, ".claude", "projects")}
-    rest = list(argv)
-    while rest:
-        arg = rest.pop(0)
-        if arg == "--dry-run":
-            options["dry_run"] = True
-        elif arg == "--force":
-            options["force"] = True
-        elif arg == "--root" and rest:
-            options["root"] = os.path.abspath(os.path.expanduser(rest.pop(0)))
-        else:
-            return None, "unknown argument %r; usage: import-memories [--dry-run] [--force] [--root DIR]" % arg
-    return options, None
-
-
-def cmd_import_memories(argv, env, stdout, stderr):
-    """Imports the feedback files of Claude Code's auto-memory as instincts. Returns the exit code:
-    0 when every file was handled (imported or reported and skipped), 1 when the import did not
-    start or stopped, 2 for a usage error. Only HIVEMEM_ADMIN_TOKEN is used: the server takes
-    imports from an admin alone. A dry run sends nothing to it and needs neither token nor URL."""
-    def say(text):
-        stdout.write(text + "\n")
-        stdout.flush()
-
-    def warn(text):
-        stderr.write(text + "\n")
-        stderr.flush()
-
-    options, error = _import_args(argv, env)
-    if error:
-        warn(error)
-        return 2
-    token = env.get("HIVEMEM_ADMIN_TOKEN")
-    if not options["dry_run"] and not (env.get("HIVEMEM_URL") and token):
-        warn("the import needs HIVEMEM_URL and an admin token in HIVEMEM_ADMIN_TOKEN (the server takes imports "
-             "from no other role); nothing was sent. --dry-run works without both")
-        return 1
-    root = options["root"]
-    if not os.path.isdir(root):
-        say("no auto-memory directory at %s: nothing to import" % root)
-        return 0
-    run_env = dict(env, HIVEMEM_HOOK_TOKEN=token or "")  # request() sends this one
-    ctx = Context(run_env, {}, stdout)
-    # Both configured tokens stay secrets, taken from the unchanged environment.
-    ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
-    ctx.capture_breaker = ctx.breaker = _NoBreaker()
-    ctx.rejected = None
-    ctx.trip_child_breaker = False
-    if Breaker(ctx.dir, CHILD_BREAKER).open():
-        warn("the model failed recently (timeout or no claude on PATH); try again in a few minutes")
-        return 1
-    # Durable, next to the outbox: the runtime directory of the state files is gone after a reboot.
-    record = ImportRecord(outbox_dir(env))
-    counts = {"imported": 0, "already imported": 0, "not feedback": 0, "secret": 0, "skipped": 0}
-
-    def skip(name, reason, counter="skipped"):
-        counts[counter] += 1
-        if options["dry_run"]:
-            say(json.dumps({"file": name, "skipped": reason}))
-        else:
-            warn("skipped %s: %s" % (name, reason))
-
-    for project, path in memory_files(root):
-        # As reported: a credential in a file or directory name is never printed.
-        name = scrub(project + "/" + os.path.basename(path), ctx.secrets)
-        try:
-            info, meta, body = _read_memory_file(root, path)
-            if info is None:
-                skip(name, body)
-                continue
-            if not is_feedback(meta):
-                counts["not feedback"] += 1
-                continue
-            if not options["force"] and record.unchanged(os.path.abspath(path), info):
-                counts["already imported"] += 1
-                if options["dry_run"]:
-                    say(json.dumps({"file": name, "skipped": "already imported"}))
-                else:
-                    say("%s: already imported" % name)
-                continue
-            if not body.strip():
-                skip(name, "empty body")
-                continue
-            observation, reason = import_observation(ctx, project, path, body, info)
-            if observation is None:
-                skip(name, reason, "secret" if reason == "secret" else "skipped")
-                continue
-            if options["dry_run"]:
-                say(json.dumps({"file": name, "observe": observation}))
-                continue
-            answer = _import_send(ctx, observation, names_place(body, observation.get("project_label")))
-            if answer.get("accepted") is True:
-                counts["imported"] += 1
-                kind = "new instinct" if answer.get("created") else "support"
-                try:
-                    record.add(os.path.abspath(path), info)
-                except OSError as e:
-                    warn("%s: imported but not recorded (%s); a later run sends it again" % (name, e.strerror or e))
-                    continue
-                say("%s: imported (%s)" % (name, kind))
-            elif answer.get("contradicts"):
-                skip(name, "contradicts an existing rule (%s), not imported" % answer["contradicts"])
-            else:
-                skip(name, "refused by the server (%s)" % answer.get("reason"))
-        except _ImportStop as stop:
-            warn("stopped at %s: %s; files already imported stay recorded" % (name, stop))
-            return 1
-        except Exception as e:  # one file must not end the run
-            skip(name, "failed (%s)" % type(e).__name__)
-    say("done: " + ", ".join("%s: %d" % item for item in counts.items()))
-    return 0
-
-
 COMMANDS = {
     "session-start": cmd_session_start,
     "context": cmd_context,
@@ -2330,6 +1970,34 @@ COMMANDS = {
 }
 # Run by hand, without hook input on stdin. status needs no server configuration.
 COMMANDS_WITHOUT_INPUT = {"status": cmd_status, "flush": cmd_flush}
+# Run by hand and kept in a file of their own: command -> function in IMPORT_MODULE.
+IMPORT_MODULE = "hivemem_instincts_import"
+IMPORTS = {"import-memories": "cmd_import_memories", "import-sessions": "cmd_import_sessions"}
+
+
+def _load_imports():
+    """The module of the two imports, from the directory of this script."""
+    import importlib.util
+
+    sys.modules.setdefault("hivemem_instincts", sys.modules[__name__])  # one copy, also when run as a script
+    if IMPORT_MODULE not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.realpath(__file__)), IMPORT_MODULE + ".py")
+        spec = importlib.util.spec_from_file_location(IMPORT_MODULE, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[IMPORT_MODULE] = module
+    return sys.modules[IMPORT_MODULE]
+
+
+def _run_import(name, argv, env, stdout, stderr):
+    try:
+        module = _load_imports()
+    except Exception as e:
+        stderr.write("%s cannot be loaded (%s): copy %s.py from the same version of HiveMem into the directory of "
+                     "hivemem_instincts.py\n" % (IMPORT_MODULE, type(e).__name__, IMPORT_MODULE))
+        stderr.flush()
+        return 1
+    return getattr(module, IMPORTS[name])(argv, env, stdout, stderr)
 
 
 def _run(handler, ctx):
@@ -2341,13 +2009,13 @@ def _run(handler, ctx):
 
 def main(argv, stdin, stdout, env, stderr=None):
     """Runs one subcommand; argv is the argument list without the program name. Returns 0, except
-    for import-memories, which is run by hand and returns its own exit code."""
+    for the two imports, which are run by hand and return their own exit code."""
     try:
         name = argv[0] if argv else None
         if env.get("HIVEMEM_INSTINCT_CHILD") == "1":
             return 0
-        if name == "import-memories":
-            return cmd_import_memories(argv[1:], env, stdout, stderr if stderr is not None else stdout)
+        if name in IMPORTS:
+            return _run_import(name, argv[1:], env, stdout, stderr if stderr is not None else stdout)
         if name == "status":
             cmd_status(Context(env, {}, stdout))
             return 0

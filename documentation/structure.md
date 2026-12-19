@@ -93,5 +93,7 @@ graph TB
 
 Instincts are not cells and sit outside the hierarchy above. The server side is the package
 `java-server/src/main/java/com/hivemem/instinct/` (tables `instincts`, `instinct_evidence` and
-`instinct_clients`); the Claude Code hook client, its tests, the evaluation script with its sets
-and the `/instincts` command file are in `scripts/claude-hooks/`. See [Instincts](instincts.md).
+`instinct_clients`). The Claude Code hook client is in `scripts/claude-hooks/`:
+`hivemem_instincts.py`, which the hooks start, `hivemem_instincts_import.py` with the two imports run
+by hand, their tests, the evaluation script with its sets and the `/instincts` and `/instincts-import`
+command files. See [Instincts](instincts.md).

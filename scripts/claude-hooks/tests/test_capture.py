@@ -1039,6 +1039,19 @@ class ChildBoundsTest(CaptureCase):
         self.assertEqual(hi._child["error"], "no_output")
         self.assertLess(time.monotonic() - started, 3)
 
+    def test_the_last_error_is_kept_per_thread(self):
+        hi._child["error"] = "child_exit"
+        other = []
+
+        def work():
+            other.append(hi._child["error"])
+            hi._child["error"] = "no_output"
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+        self.assertEqual((other, hi._child["error"]), ([None], "child_exit"))
+
     def test_after_a_timeout_the_next_prompts_start_no_child(self):
         env = self.child_env("sleep")
         self.seed(prompt_seq=1)
