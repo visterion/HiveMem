@@ -1074,7 +1074,7 @@ def _chat_batch(options, wanted, record):
                 counts["not reviewed"] += 1
         else:
             unread += record.verdict(uuid) is None
-            if left or options["limit"] is not None and unread > options["limit"]:
+            if options["limit"] is not None and unread > options["limit"]:
                 left += 1
             else:
                 batch.append(prompt)

@@ -265,8 +265,11 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
 
    ```bash
    mkdir -p ~/.claude/hooks
-   cp scripts/claude-hooks/hivemem_instincts.py ~/.claude/hooks/
+   cp scripts/claude-hooks/hivemem_instincts.py scripts/claude-hooks/hivemem_instincts_import.py ~/.claude/hooks/
    ```
+
+   The second file holds the two imports that you run by hand. The hooks work without it; an import
+   then ends with a message. Always copy both from the same version.
 
 4. **Configure Claude Code** in `~/.claude/settings.json`. The `env` block configures the script;
    the `hooks` block has one entry per event:
@@ -359,7 +362,7 @@ Claude Code request):
   1,500 characters), **also with `--dry-run`**. Not sent are files that hold a secret, files whose
   project is not on this machine and, without `--force`, files already imported;
 - with `import-sessions`, what live recognition would have sent for each old prompt: the typed text and
-  Claude's text before it, scrubbed and cut in the same way, **also with `--dry-run`**. This is the
+  Claude's text before it, scrubbed and cut in the same way, when it reads prompts (`--dry-run` and `--unreviewed`). This is the
   only command that reads transcripts; the hooks never do.
 
 The message goes to the child process on standard input; the hook tokens are removed from the
@@ -397,7 +400,8 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   or not the server answers; without any hook run the file stays as it is. Also there: `imported.json`
   with the path, size and time of each imported memory file, and `imported-chats.json` of
   `import-sessions`: the ids of the prompts and chats it has handled, per server (a hash of its
-  address), and, until a prompt is imported, the rule and the quote found in it (never the prompt).
+  address), until a prompt is imported the rule and the quote found in it (never the prompt), and the
+  reports of a run that stopped, until a later one comes to its end.
 
 **Secrets.** The client scrubs credential-shaped values (keys, tokens and passwords in assignments
 such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private
@@ -563,29 +567,36 @@ and takes nothing from the machine but the transcripts and your `claude` CLI.
    ```bash
    git clone https://github.com/visterion/hivemem.git && cd hivemem
    mkdir -p ~/.claude/hooks ~/.claude/commands
-   cp scripts/claude-hooks/hivemem_instincts.py ~/.claude/hooks/
+   cp scripts/claude-hooks/hivemem_instincts.py scripts/claude-hooks/hivemem_instincts_import.py ~/.claude/hooks/
    cp scripts/claude-hooks/instincts-command.md ~/.claude/commands/instincts.md
    cp scripts/claude-hooks/instincts-import-command.md ~/.claude/commands/instincts-import.md
    ```
 
    The import does not need the hooks in `settings.json`. They are what learns from then on.
-4. **Dry run.** It finds the rules and prints them; it needs neither the server nor a token:
+4. **Dry run.** It finds the rules and prints them. It needs no token, and the server only to leave out
+   what an earlier import has finished (set `HIVEMEM_URL` for that). The output quotes your words, so
+   keep it in the private state directory:
 
    ```bash
-   python3 ~/.claude/hooks/hivemem_instincts.py import-sessions --dry-run > found.txt
+   DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hivemem-instincts"; (umask 077; mkdir -p "$DIR")
+   export HIVEMEM_URL=https://hivemem.example.com
+   (umask 077; python3 ~/.claude/hooks/hivemem_instincts.py import-sessions --dry-run > "$DIR/found.txt")
    ```
 
+   Read it, and write the `uuid` of each rule you do not want into a file for `--exclude`.
 5. **Create an `admin` token for this one run** on the server, put it into a file only you can read,
    and import:
 
    ```bash
    docker exec hivemem hivemem-token create chat-import --role admin   # on the server
-   umask 077; "${EDITOR:-vi}" ~/hivemem-admin-token                        # paste it, alone
-   HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN="$(cat ~/hivemem-admin-token)" \
+   (umask 077; "${EDITOR:-vi}" ~/hivemem-admin-token)                    # paste it, alone
+   HIVEMEM_ADMIN_TOKEN="$(cat ~/hivemem-admin-token)" \
      python3 ~/.claude/hooks/hivemem_instincts.py import-sessions
    ```
 
-   The first line it prints names the server. Afterwards delete the file and revoke the token
+   It names the server before it sends anything. It sends **only what a dry run has printed**: prompts
+   typed since then are counted as not reviewed and left for the next dry run.
+6. **Clean up:** `rm ~/hivemem-admin-token "$DIR/found.txt"`, and revoke the token on the server
    (`docker exec hivemem hivemem-token revoke chat-import`).
 
 Or start Claude Code and type **`/instincts-import`**, which runs steps 4 and 5 in the background, shows
@@ -593,20 +604,21 @@ the rules grouped by project and asks before it imports.
 
 ### Options
 
-`import-sessions [--dry-run] [--days N] [--until ISO-TIME] [--limit N] [--exclude FILE] [--force] [--root DIR]`
+`import-sessions [--dry-run | --unreviewed] [--days N] [--until ISO-TIME] [--limit N] [--exclude FILE] [--force] [--root DIR]`
 
 | Option | Meaning |
 |---|---|
-| `--dry-run` | Prints one JSON line per rule (`uuid`, `date`, `project`, `scope`, rule, quote), per doubt without a rule and per skipped project rule. Sends nothing to HiveMem. The real run after it reuses what was found and makes no second call for it, except the judge's. |
+| `--dry-run` | The model reads the prompts. Prints one JSON line per rule (`uuid`, `date`, `project`, `scope`, rule, quote), per doubt without a rule, per skipped project rule and, without any text, per dropped answer. Sends nothing to HiveMem. |
+| `--unreviewed` | Reads and sends in one go, without a dry run: rules nobody has looked at become active. |
 | `--days N` | Only prompts of the last N days. |
 | `--until ISO-TIME` | Only prompts before this time. Give the time the hooks were installed here: what you said later was learned live, and would count a second time. |
-| `--limit N` | At most N prompts that the model has not read yet. The newest go first; the next run goes on with older ones. |
+| `--limit N` | At most N prompts that the model has not read yet, newest first; the next run goes on with older ones. Without `--dry-run` or `--unreviewed` nothing is read, so it has no effect. |
 | `--exclude FILE` | Leaves out the prompts whose `uuid` is in the file, one per line. The real run records them as finished. An id that fits no prompt is an error. |
-| `--force` | Handles recorded prompts again. The server keeps one row per prompt, so nothing is counted twice. |
+| `--force` | Handles finished prompts again. The server keeps one row per prompt, so nothing is counted twice. They have to be read again, so use it with `--dry-run` first. |
 | `--root DIR` | The transcripts; default `projects` in `$CLAUDE_CONFIG_DIR`, or in `~/.claude`. |
 
-Exit code 0 when every prompt was handled, 1 when the import did not start or stopped, or when no
-entry has the expected format, 2 for a usage error.
+Exit code 0 when the run came to its end, 1 when it did not start or stopped, or when no entry has the
+expected format, 2 for a usage error.
 
 ### What it does
 
@@ -614,27 +626,35 @@ entry has the expected format, 2 for a usage error.
   (`<root>/<project>/*.jsonl`), including prompts sent while Claude was working. Not read: tool output,
   subagents, other agents' messages, notifications, summaries, `claude -p` calls, text that Claude Code
   marks as not typed, entries of older Claude Code versions without an origin (their number is printed)
-  and sessions started below the temporary directory. The rest passes the same checks as a live prompt
+  and sessions started below `/tmp` or `$TMPDIR`. Entries with broken
+  characters, without an id or with an impossible time are passed over; their number is printed too. The rest passes the same checks as a live prompt
   (see [From a typed prompt to a stored rule](#from-a-typed-prompt-to-a-stored-rule)).
-- **Model calls.** One for a prompt without a rule, two for one with a rule, at most four at a time;
-  then one judge call for most rules.
+- **Model calls.** One for a prompt without a rule, two for one with a rule, at most four at a time. The
+  import itself makes one judge call for most rules, and no other.
 - **The latest statement wins, within one run and as far as the judge sees the opposite.** The rules are
   sent newest first, and an older opposite of a stored rule is not imported but reported. It is held back
-  only when the stored rule is on and applies there (global, or the same project). A newer opposite
-  found in a later run does not replace the rule either; it is reported as `NEWER statement not
-  applied, change by hand`.
+  when the stored rule is on and applies there (global, or the same project). A newer opposite found in a
+  later run does not replace the rule either; it is reported as `NEWER statement not applied, change by
+  hand`.
 - **Rules you switched off stay off.** A statement of a rule that is off, replaced or retired is not
-  sent, and is reported as not active.
+  sent, and is reported as not active. An older opposite of such a statement is held back as well; a
+  newer one is imported.
 - **One support row per chat and rule.** Repeating a rule in one chat strengthens it once. That a chat
   already supported a rule *live* cannot be seen from here: use `--until`.
 - **Scope.** As the model chose it. A project rule whose project cannot be found on this machine is
   skipped and reported, never made global. A working directory that is gone (a removed worktree) counts
-  for the repository above it, except for the home directory.
+  for the repository above it, except for the home directory. When the judge finds the same rule in a
+  second project, the server makes the stored project rule **global**, as with live statements.
 - **Time.** The server takes no statement as older than 14 days. Prompts older than 13 days are
-  therefore stored with a time just before that, one second apart, so that their order holds. The
-  evidence of such a rule shows that date, not the day you said it.
-- **Stopping and going on.** After a usage limit, a lost server or Ctrl-C the same command goes on. What
-  is finished is recorded per server, so a run against a second server starts afresh there.
+  therefore stored with a time just before that, one second apart. Their order holds within one import:
+  one run, or runs that go on within 20 hours of the first. Old prompts imported later than that get
+  newer times than those of the first import. The evidence shows that date, not the day you said it.
+- **Stopping and going on.** After a usage limit, a lost server or Ctrl-C the same command goes on. A
+  request waits up to 30 seconds and is tried twice, and so is each model call. When one prompt keeps
+  failing, the message names its `uuid` for `--exclude`. What a stopped run reported is printed again by
+  the next one, until a run comes to its end. Finished prompts are recorded per server, so a second
+  server starts afresh. Rules whose project was not found or that the server refused are not finished: the
+  next run tries them again.
 
 ### Limits
 

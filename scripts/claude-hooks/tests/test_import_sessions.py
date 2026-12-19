@@ -796,6 +796,7 @@ class FailureTest(SessionsCase):
         self.assertEqual(len(self.server.sent), 2)
 
     def test_an_interrupt_keeps_the_verdicts_and_ends_the_children(self):
+        real_exchange = hi._exchange_with_child
         for error in (KeyboardInterrupt, MemoryError):
             with self.subTest(error=error):
                 self.use_child()
@@ -807,7 +808,6 @@ class FailureTest(SessionsCase):
                 os.chmod(os.path.join(bin_dir, "claude"), 0o700)
                 self.patch("run_child", ORIGINAL_RUN_CHILD)
                 started = threading.Event()
-                real_exchange = hi._exchange_with_child
 
                 def exchange(proc, data):
                     if len(hi._children) == imp.CHAT_WORKERS:
