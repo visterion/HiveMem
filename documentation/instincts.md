@@ -31,6 +31,7 @@ that follow a tool error. Only the first is implemented. The server accepts the 
 - [Looking at and changing rules](#looking-at-and-changing-rules)
 - [HTTP contract](#http-contract)
 - [Importing auto-memory feedback files](#importing-auto-memory-feedback-files)
+- [Importing rules from old chats](#importing-rules-from-old-chats)
 - [Health and troubleshooting](#health-and-troubleshooting)
 - [Limits](#limits)
 - [Measuring it: the evaluation script](#measuring-it-the-evaluation-script)
@@ -319,7 +320,9 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
 
 5. **Optional: the `/instincts` command.** Copy `scripts/claude-hooks/instincts-command.md` to
    `~/.claude/commands/instincts.md` (see
-   [Looking at and changing rules](#looking-at-and-changing-rules)).
+   [Looking at and changing rules](#looking-at-and-changing-rules)). For `/instincts-import`, copy
+   `instincts-import-command.md` to `~/.claude/commands/instincts-import.md` (see
+   [Importing rules from old chats](#importing-rules-from-old-chats)).
 
 6. Start a new session. `python3 ~/.claude/hooks/hivemem_instincts.py status` (with the same
    variables set) shows the capture counters.
@@ -354,7 +357,10 @@ Claude Code request):
   only the current one, and every state, so also rules that are off, replaced or retired;
 - with `import-memories`, the body of each feedback file that is to be imported (scrubbed, its first
   1,500 characters), **also with `--dry-run`**. Not sent are files that hold a secret, files whose
-  project is not on this machine and, without `--force`, files already imported.
+  project is not on this machine and, without `--force`, files already imported;
+- with `import-sessions`, what live recognition would have sent for each old prompt: the typed text and
+  Claude's text before it, scrubbed and cut in the same way, **also with `--dry-run`**. This is the
+  only command that reads transcripts; the hooks never do.
 
 The message goes to the child process on standard input; the hook tokens are removed from the
 child's environment, and the child runs without tools, without MCP servers, without your settings
@@ -389,7 +395,9 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   named a place. An entry expires after 14 days and is removed from the file by the
   next hook that runs after that (with `HIVEMEM_URL` and the token set), whichever it is and whether
   or not the server answers; without any hook run the file stays as it is. Also there: `imported.json`
-  with the path, size and time of each imported memory file.
+  with the path, size and time of each imported memory file, and `imported-chats.json` of
+  `import-sessions`: the ids of the prompts and chats it has handled, per server (a hash of its
+  address), and, until a prompt is imported, the rule and the quote found in it (never the prompt).
 
 **Secrets.** The client scrubs credential-shaped values (keys, tokens and passwords in assignments
 such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private
@@ -469,7 +477,7 @@ every role that is not realm-scoped. Bodies are JSON with snake_case field names
 | `quote` | your words, at most 200 characters |
 | `marker` | `true` when you marked the rule: lifts a retirement made by hand (ignored for imports) |
 | `source` | `user_rule` (default), `import` or `tool_fix`; `import` needs an `admin` token, any other is answered with 403 |
-| `source_ref` | the imported file's name |
+| `source_ref` | the imported file's name; not sent for rules from old chats |
 | `session_id` | required; the prefix `import:` is reserved for `source: import`, which requires it |
 | `machine`, `project_key`, `project_label` | at most 200 characters each |
 | `observed_at` | ISO-8601 with offset; its offset decides the calendar day; clamped to 14 days back and 5 minutes ahead |
@@ -536,6 +544,109 @@ HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN=your-admin-token-her
 - Exit code 0 when every file was imported or reported, 1 when the import did not start or stopped
   (no server address or admin token, model call failed, server not reachable, token rejected), 2 for a
   usage error.
+
+## Importing rules from old chats
+
+Rules you stated in Claude Code before the hooks were installed can be found in the transcripts that
+are still on the machine. `import-sessions` reads them once, by hand. It works with any HiveMem server
+and takes nothing from the machine but the transcripts and your `claude` CLI.
+
+### On a fresh machine
+
+1. **Server:** HiveMem 9.46.0 or newer with `hivemem.instincts.enabled=true` (see [Setup](#setup)). A
+   server without the feature stops the import with a message, before any model call.
+2. **Client:** Linux or WSL, Python 3.9 or newer, `git`, and the `claude` CLI logged in. Run the command
+   where the transcripts are: Claude Code in WSL keeps them in the WSL home directory, not in the
+   Windows one.
+3. **Copy the script and the slash commands:**
+
+   ```bash
+   git clone https://github.com/visterion/hivemem.git && cd hivemem
+   mkdir -p ~/.claude/hooks ~/.claude/commands
+   cp scripts/claude-hooks/hivemem_instincts.py ~/.claude/hooks/
+   cp scripts/claude-hooks/instincts-command.md ~/.claude/commands/instincts.md
+   cp scripts/claude-hooks/instincts-import-command.md ~/.claude/commands/instincts-import.md
+   ```
+
+   The import does not need the hooks in `settings.json`. They are what learns from then on.
+4. **Dry run.** It finds the rules and prints them; it needs neither the server nor a token:
+
+   ```bash
+   python3 ~/.claude/hooks/hivemem_instincts.py import-sessions --dry-run > found.txt
+   ```
+
+5. **Create an `admin` token for this one run** on the server, put it into a file only you can read,
+   and import:
+
+   ```bash
+   docker exec hivemem hivemem-token create chat-import --role admin   # on the server
+   umask 077; "${EDITOR:-vi}" ~/hivemem-admin-token                        # paste it, alone
+   HIVEMEM_URL=https://hivemem.example.com HIVEMEM_ADMIN_TOKEN="$(cat ~/hivemem-admin-token)" \
+     python3 ~/.claude/hooks/hivemem_instincts.py import-sessions
+   ```
+
+   The first line it prints names the server. Afterwards delete the file and revoke the token
+   (`docker exec hivemem hivemem-token revoke chat-import`).
+
+Or start Claude Code and type **`/instincts-import`**, which runs steps 4 and 5 in the background, shows
+the rules grouped by project and asks before it imports.
+
+### Options
+
+`import-sessions [--dry-run] [--days N] [--until ISO-TIME] [--limit N] [--exclude FILE] [--force] [--root DIR]`
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Prints one JSON line per rule (`uuid`, `date`, `project`, `scope`, rule, quote), per doubt without a rule and per skipped project rule. Sends nothing to HiveMem. The real run after it reuses what was found and makes no second call for it, except the judge's. |
+| `--days N` | Only prompts of the last N days. |
+| `--until ISO-TIME` | Only prompts before this time. Give the time the hooks were installed here: what you said later was learned live, and would count a second time. |
+| `--limit N` | At most N prompts that the model has not read yet. The newest go first; the next run goes on with older ones. |
+| `--exclude FILE` | Leaves out the prompts whose `uuid` is in the file, one per line. The real run records them as finished. An id that fits no prompt is an error. |
+| `--force` | Handles recorded prompts again. The server keeps one row per prompt, so nothing is counted twice. |
+| `--root DIR` | The transcripts; default `projects` in `$CLAUDE_CONFIG_DIR`, or in `~/.claude`. |
+
+Exit code 0 when every prompt was handled, 1 when the import did not start or stopped, or when no
+entry has the expected format, 2 for a usage error.
+
+### What it does
+
+- **Which prompts.** Only what you typed yourself, in the main transcripts
+  (`<root>/<project>/*.jsonl`), including prompts sent while Claude was working. Not read: tool output,
+  subagents, other agents' messages, notifications, summaries, `claude -p` calls, text that Claude Code
+  marks as not typed, entries of older Claude Code versions without an origin (their number is printed)
+  and sessions started below the temporary directory. The rest passes the same checks as a live prompt
+  (see [From a typed prompt to a stored rule](#from-a-typed-prompt-to-a-stored-rule)).
+- **Model calls.** One for a prompt without a rule, two for one with a rule, at most four at a time;
+  then one judge call for most rules.
+- **The latest statement wins, within one run and as far as the judge sees the opposite.** The rules are
+  sent newest first, and an older opposite of a stored rule is not imported but reported. It is held back
+  only when the stored rule is on and applies there (global, or the same project). A newer opposite
+  found in a later run does not replace the rule either; it is reported as `NEWER statement not
+  applied, change by hand`.
+- **Rules you switched off stay off.** A statement of a rule that is off, replaced or retired is not
+  sent, and is reported as not active.
+- **One support row per chat and rule.** Repeating a rule in one chat strengthens it once. That a chat
+  already supported a rule *live* cannot be seen from here: use `--until`.
+- **Scope.** As the model chose it. A project rule whose project cannot be found on this machine is
+  skipped and reported, never made global. A working directory that is gone (a removed worktree) counts
+  for the repository above it, except for the home directory.
+- **Time.** The server takes no statement as older than 14 days. Prompts older than 13 days are
+  therefore stored with a time just before that, one second apart, so that their order holds. The
+  evidence of such a rule shows that date, not the day you said it.
+- **Stopping and going on.** After a usage limit, a lost server or Ctrl-C the same command goes on. What
+  is finished is recorded per server, so a run against a second server starts afresh there.
+
+### Limits
+
+- **Doubts without a replacement are not imported**, since they name a rule that only that chat knew.
+  They are printed. So a rule you once withdrew with a plain "I do not want that any more" can come
+  back: look through the doubts and leave the rule out with `--exclude`, or retire it.
+- Only transcripts still on disk count. Claude Code deletes old ones (setting `cleanupPeriodDays`).
+- The transcript format is internal to Claude Code and may change. When no entry has the expected form,
+  the command says so and ends with exit code 1.
+- A rule you stated in a chat and Claude also saved as a memory file can arrive through both imports. The
+  judge usually recognises it as the same rule, which then has a support row from each.
+- Not announced in a session and not held by the daily cap, like every import.
 
 ## Health and troubleshooting
 

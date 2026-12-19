@@ -26,7 +26,7 @@ The five roles (admin / writer / reader / agent / hook), the approval workflow f
 Auto-inject relevant memory cells into every Claude Code session before you even ask. Includes setup, the 6-stage filtering pipeline, configuration reference, output format, and roadmap.
 
 ### [Instincts](instincts.md)
-Standing working rules you state to Claude Code ("always ask before deleting") are recognised by the hook client in `scripts/claude-hooks/`, stored with their evidence by the `instinct` package, and brought back in later sessions. Life cycle, caps, setup, privacy, the HTTP contract, the import of auto-memory files and the evaluation script.
+Standing working rules you state to Claude Code ("always ask before deleting") are recognised by the hook client in `scripts/claude-hooks/`, stored with their evidence by the `instinct` package, and brought back in later sessions. Life cycle, caps, setup, privacy, the HTTP contract, the imports of auto-memory files and of old chats, and the evaluation script.
 
 ### [Operations](operations.md)
 Backups, deploying changes, adding Flyway migrations, and debugging.

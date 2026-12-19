@@ -370,7 +370,7 @@ class VerdictTest(SessionsCase):
         self.assertEqual(code, 1)
         self.assertEqual(len([m for m in hi.run_child.messages(hi.CLASSIFY_SYSTEM) if "failing" in m]), 2)
         self.assertIn(uid(1), err)
-        self.assertEqual(self.requests, [], "nothing older than an unread statement may be sent before it is read")
+        self.assertEqual({r[0] for r in self.requests}, {"/mcp"}, "nothing older than an unread statement may be sent before it is read")
         child = self.use_child()
         self.assertEqual(self.run_sessions()[0], 0)
         self.assertEqual([typed_part(m) for m in child.messages(hi.CLASSIFY_SYSTEM)], ["always the older failing one"])
@@ -727,7 +727,7 @@ class AnyServerTest(SessionsCase):
                 code, _, err = self.run_sessions()
                 self.assertEqual(code, 1)
                 self.assertIn(said, err)
-        self.assertEqual(self.record()["servers"], {})
+        self.assertEqual(self.child.calls, [], "the server is asked before an hour of model calls")
 
 
 class WireTest(SessionsCase):
@@ -742,7 +742,7 @@ class WireTest(SessionsCase):
             code, out, err = self.run_sessions(env=self.env(HIVEMEM_URL=instance.url))
         self.assertEqual(code, 0, err)
         self.assertEqual([r["path"] for r in instance.requests],
-                         ["/mcp", "/mcp", "/hooks/instincts/nearby", "/hooks/instincts/observe"])
+                         ["/mcp"] * 4 + ["/hooks/instincts/nearby", "/hooks/instincts/observe"])
         self.assertEqual({r["headers"]["Authorization"] for r in instance.requests}, {"Bearer " + ADMIN_TOKEN})
 
 

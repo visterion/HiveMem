@@ -11,7 +11,7 @@ Hook subcommands: session-start, context, capture, stop, interrupt, session-end.
 import-sessions (imports the rules stated in old chats, from Claude Code's transcripts).
 Every hook subcommand returns 0 and prints nothing when anything goes wrong. The two synchronous
 ones (session-start, context) print one JSON object on success, status prints its report; the
-others never print. Only the two imports print progress and problems and may exit non-zero.
+others never print. The two imports print progress and problems and may exit non-zero.
 
 The script is started before every prompt, so module level imports are limited to what every
 subcommand needs. Everything else is imported inside the function that uses it.
@@ -2865,6 +2865,10 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
                     break
                 unread += 1
             batch.append(prompt)
+    if batch and not dry_run:
+        say("importing into %s" % scrub(_server_address(ctx.env["HIVEMEM_URL"]), ctx.secrets))
+        if unread:
+            _inactive_rules(ctx, warn)  # a wrong token or server shows before the model calls, not after
     _read_chats(ctx, batch, project_of, record, warn)
 
     clock = record.clock()
@@ -2902,7 +2906,6 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
                     say(json.dumps(line, ensure_ascii=False))
                 else:
                     if inactive is None:
-                        say("importing into %s" % scrub(_server_address(ctx.env["HIVEMEM_URL"]), ctx.secrets))
                         inactive = _inactive_rules(ctx, warn)
                     at = oldest - old_rank[uuid] if uuid in old_rank else prompt["at"]
                     observation = _import_entry(rule, quote, "chat/%s/%s" % (prompt["session"], uuid), key, label,
