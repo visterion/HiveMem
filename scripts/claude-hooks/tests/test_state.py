@@ -170,7 +170,15 @@ class StateTest(HookTestCase):
 
         def bump():
             for _ in range(25):
-                self.state.update(SID, lambda d: d.update(prompt_seq=d["prompt_seq"] + 1))
+                # The lock wait is short on purpose and a starved thread may time out on a slow
+                # machine. That raises and changes nothing, so it is tried again: what must never
+                # happen is an update that reports success and is lost.
+                for _ in range(100):
+                    try:
+                        self.state.update(SID, lambda d: d.update(prompt_seq=d["prompt_seq"] + 1))
+                        break
+                    except BlockingIOError:
+                        pass
 
         threads = [threading.Thread(target=bump) for _ in range(4)]
         for t in threads:
