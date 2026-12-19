@@ -583,20 +583,21 @@ and takes nothing from the machine but the transcripts and your `claude` CLI.
    (umask 077; python3 ~/.claude/hooks/hivemem_instincts.py import-sessions --dry-run > "$DIR/found.txt")
    ```
 
-   Read it, and write the `uuid` of each rule you do not want into a file for `--exclude`.
+   Read it, and write the `uuid` of each rule you do not want, one per line, into `"$DIR/exclude.txt"`.
 5. **Create an `admin` token for this one run** on the server, put it into a file only you can read,
-   and import:
+   and import, in the same shell as step 4. Leave out `--exclude "$DIR/exclude.txt"` when you did not
+   write that file:
 
    ```bash
    docker exec hivemem hivemem-token create chat-import --role admin   # on the server
    (umask 077; "${EDITOR:-vi}" ~/hivemem-admin-token)                    # paste it, alone
    HIVEMEM_ADMIN_TOKEN="$(cat ~/hivemem-admin-token)" \
-     python3 ~/.claude/hooks/hivemem_instincts.py import-sessions
+     python3 ~/.claude/hooks/hivemem_instincts.py import-sessions --exclude "$DIR/exclude.txt"
    ```
 
    It names the server before it sends anything. It sends **only what a dry run has printed**: prompts
    typed since then are counted as not reviewed and left for the next dry run.
-6. **Clean up:** `rm ~/hivemem-admin-token "$DIR/found.txt"`, and revoke the token on the server
+6. **Clean up:** `rm -f ~/hivemem-admin-token "$DIR/found.txt" "$DIR/exclude.txt"`, and revoke the token on the server
    (`docker exec hivemem hivemem-token revoke chat-import`).
 
 Or start Claude Code and type **`/instincts-import`**, which runs steps 4 and 5 in the background, shows
@@ -635,7 +636,7 @@ expected format, 2 for a usage error.
   sent newest first, and an older opposite of a stored rule is not imported but reported. It is held back
   when the stored rule is on and applies there (global, or the same project). A newer opposite found in a
   later run does not replace the rule either; it is reported as `NEWER statement not applied, change by
-  hand`.
+  hand`. A newest statement that the server refuses does not hold back its older opposite.
 - **Rules you switched off stay off.** A statement of a rule that is off, replaced or retired is not
   sent, and is reported as not active. An older opposite of such a statement is held back as well; a
   newer one is imported.
