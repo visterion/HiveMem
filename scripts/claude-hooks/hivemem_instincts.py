@@ -679,7 +679,7 @@ def project_key(cwd, cache_dir=None):
 # --------------------------------------------------------------------------------------------
 
 
-def request(path, payload, env, breaker=None, rejected=None, probe=False):
+def request(path, payload, env, breaker=None, rejected=None, probe=False, timeout=None):
     """POSTs payload as JSON to HIVEMEM_URL + path. Returns (status, data).
 
     status 0 means no answer (not configured, breaker open, refused, timed out, malformed);
@@ -687,6 +687,7 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False):
     a read timeout, a missed deadline and any 5xx answer trip the breaker; a 4xx answer does not.
     rejected (a Rejected record) is asked before the request and told the answer; while it refuses,
     nothing is sent. probe marks the request of a session start, which may ask once within a pause.
+    timeout replaces TOTAL_TIMEOUT for a command run by hand.
 
     The exchange runs in a daemon worker thread. This thread waits on hard deadlines measured on
     a monotonic clock: name resolved and connected within CONNECT_TIMEOUT plus a little slack, the
@@ -714,12 +715,13 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False):
                "Content-Length": str(len(body))}
 
     started = time.monotonic()
+    total = TOTAL_TIMEOUT if timeout is None else timeout
     shared = {"conn": None, "result": (0, None, False)}
     connected, done = threading.Event(), threading.Event()
 
     def work():
         try:
-            shared["result"] = _exchange(scheme, host, target, body, headers, started + TOTAL_TIMEOUT,
+            shared["result"] = _exchange(scheme, host, target, body, headers, started + total,
                                          shared, connected)
         except BaseException:
             shared["result"] = (0, None, False)
@@ -729,7 +731,7 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False):
 
     threading.Thread(target=work, daemon=True).start()
     in_time = (connected.wait(CONNECT_TIMEOUT + CONNECT_SLACK)
-               and done.wait(max(0.0, started + TOTAL_TIMEOUT - time.monotonic())))
+               and done.wait(max(0.0, started + total - time.monotonic())))
     if not in_time:
         _abandon(shared)
         if breaker is not None:
@@ -1283,7 +1285,8 @@ def typed_head(typed_prompt):
     return ""
 
 
-def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), short_quote_fallback=False):
+def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), short_quote_fallback=False,
+                 unlisted_doubt=False):
     """The distilled observation of a classifier answer, or None when a check fails.
 
     Returns {"kind": "rule"|"doubt", "doubted_id": <server id or None>, "rule": {trigger, action,
@@ -1291,6 +1294,7 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
     With short_quote_fallback (a rule the user marked, or an imported file), a quote that fails
     only the minimum length is replaced by typed_head(typed_prompt), provided the whole typed text
     holds no secret; every other check applies, the secret check to the replacement too.
+    With unlisted_doubt a doubt may name no listed rule (its doubted_id is then None).
     """
     def fail(reason):
         if drop is not None:
@@ -1308,7 +1312,7 @@ def check_result(result, typed_prompt, session_rules, drop=None, secrets=(), sho
     doubted_id = None
     if kind == "doubt":
         doubted_id = _id_for_label(result.get("rule_id"), session_rules[:MAX_SESSION_RULES])
-        if doubted_id is None:
+        if doubted_id is None and not unlisted_doubt:
             return fail("rule_id")
     with_rule = kind == "rule" or bool(action)
     if with_rule and result.get("content_from") != "user":
@@ -1565,8 +1569,8 @@ def _server_outcome(ctx, status, health):
 def _judged(ctx, rule, place_named, project, health, tally):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates.
     place_named: what names_place says of the user's text, None when unknown (see rule_for_judge).
-    ctx.judged_scope is the scope of the rule the judge named, as nearby gave it."""
-    ctx.judged_scope = None
+    ctx.judged is the rule the judge named, as nearby gave it."""
+    ctx.judged = None
     status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
                            ctx.env, ctx.capture_breaker, ctx.rejected)
     ctx.nearby_status = status
@@ -1589,7 +1593,7 @@ def _judged(ctx, rule, place_named, project, health, tally):
     # An exception leaves the rule it was carved out of in place: for the server it is a new rule.
     if answer["relation"] in ("new", "exception") or instinct_id is None:
         return None, "new", None
-    ctx.judged_scope = next(i.get("scope_kind") for i in items if i["id"] == instinct_id)
+    ctx.judged = next(i for i in items if i["id"] == instinct_id)
     return None, answer["relation"], instinct_id
 
 
@@ -1632,8 +1636,8 @@ def deliver(ctx, entry, tally=None):
                                                  tally)
         if outcome is not None:
             return outcome
-        if (relation == "opposite" and instinct_id == entry.get("doubted_id") and ctx.judged_scope == "global"
-                and entry.get("place_named") is False):
+        if (relation == "opposite" and instinct_id == entry.get("doubted_id")
+                and ctx.judged.get("scope_kind") == "global" and entry.get("place_named") is False):
             # The server replaces the old rule. A replacement for one project only, when the user named
             # no place, would leave every other project with neither rule.
             rule = dict(rule, scope="global")
@@ -1678,7 +1682,7 @@ class Context:
         self.rejected = Rejected(self.dir, env)
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
         self.nearby_status = None
-        self.judged_scope = None
+        self.judged = None
 
 
 def _answer_object(answer):
@@ -1768,10 +1772,15 @@ def cmd_session_start(ctx):
         ctx.state.sweep()
 
 
+def _tail_of(message, secrets):
+    """The end of an assistant message as the next prompt's classification may see it."""
+    return scrub(message[-SCRUB_INPUT_CHARS:], secrets)[-TAIL_CHARS:]
+
+
 def cmd_stop(ctx):
     message = ctx.input.get("last_assistant_message")
     ok = isinstance(message, str) and bool(message)
-    tail = scrub(message[-SCRUB_INPUT_CHARS:], ctx.secrets)[-TAIL_CHARS:] if ok else ""
+    tail = _tail_of(message, ctx.secrets) if ok else ""
 
     def mutate(data):
         data["tail"], data["tail_seq"], data["tail_ok"] = tail, data["prompt_seq"], ok
@@ -1820,14 +1829,16 @@ def _settle(health, tally):
         health.child_ok()
 
 
-def _distil(ctx, prompt, data, marker, health, tally):
+def _distil(ctx, prompt, data, marker, health, tally, from_chat=False):
     """The model calls and the checks on their answers: the distilled observation, or None.
 
     Step 1, the classifier, sees the session rules and the assistant's message, which may carry
     text from a tool result or a web page. It only decides: kind, the doubted rule, content_from,
     and whether a doubt states a replacement. Rule text is never taken from it. Step 2, the
     formulation prompt, sees only the typed text and writes trigger, action, why, scope and quote
-    whenever a rule is to be stored. The marker path is step 2 alone.
+    whenever a rule is to be stored. The marker path is step 2 alone. A prompt from an old transcript
+    (from_chat) is classified without session rules: its doubt names none of them, and one that says
+    what should apply instead is a rule.
     """
     decision = {"kind": "rule", "rule_id": "", "content_from": "user"}  # the user marked it: always a rule
     if not marker:
@@ -1839,7 +1850,9 @@ def _distil(ctx, prompt, data, marker, health, tally):
         if decision["kind"] == "doubt" and not decision["action"].strip():
             # A doubt without a replacement: only the doubt and its quote are stored.
             doubt = dict(decision, trigger="", action="", why="")
-            return check_result(doubt, prompt, data["rules"], health.bump, ctx.secrets)
+            return check_result(doubt, prompt, data["rules"], health.bump, ctx.secrets, unlisted_doubt=from_chat)
+        if from_chat:
+            decision = dict(decision, kind="rule", rule_id="")
         if decision["content_from"] != "user":
             health.bump("dropped_assistant")
             return None
@@ -2038,7 +2051,7 @@ def resolve_project_dir(encoded, fs_root=None, max_entries=IMPORT_MAX_CHECKS):
             return False
         if os.path.islink(path):
             real = os.path.realpath(path)
-            return os.path.commonpath([real_root, real]) == real_root
+            return _is_below(real, real_root)
         return True
 
     # An explicit stack instead of recursion (a long name must not reach the recursion limit).
@@ -2094,13 +2107,17 @@ class ImportRecord:
             _atomic_write(self.path, json.dumps({"files": files}))
 
 
+def _is_below(real, real_root):
+    """Whether the real path is real_root or lies in it."""
+    return os.path.commonpath([real_root, real]) == real_root
+
+
 def _read_memory_file(root, path):
     """(stat, metadata, body) of a memory file, or (None, None, reason) when it cannot be used."""
     import stat as stat_module
 
-    real_root = os.path.realpath(root)
     real = os.path.realpath(path)
-    if os.path.commonpath([real_root, real]) != real_root:
+    if not _is_below(real, os.path.realpath(root)):
         return None, None, "links outside the root"
     try:
         info = os.stat(real)
@@ -2127,10 +2144,10 @@ def _read_memory_file(root, path):
     return info, parsed[0], parsed[1].strip()
 
 
-def _mtime_iso(info):
+def _local_iso(timestamp):
     import datetime
 
-    return datetime.datetime.fromtimestamp(info.st_mtime).astimezone().isoformat(timespec="seconds")
+    return datetime.datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="seconds")
 
 
 def import_observation(ctx, project, path, body, info):
@@ -2143,8 +2160,6 @@ def import_observation(ctx, project, path, body, info):
     the marker, so that it never lifts a retirement the user made by hand. The project is
     resolved before the model call: the body of a file whose project is not on this machine is
     never sent. Raises _ImportStop when the model call fails."""
-    import socket
-
     if (contains_secret(body, ctx.secrets) or contains_secret(os.path.basename(path), ctx.secrets)
             or contains_secret(project, ctx.secrets)):
         return None, "secret"
@@ -2161,13 +2176,19 @@ def import_observation(ctx, project, path, body, info):
                          ctx.secrets, short_quote_fallback=True)
     if found is None:
         return None, "rejected by the checks (%s)" % ", ".join(r[len("dropped_"):] for r in dropped)
+    return _import_entry(found["rule"], found["quote"], "%s/%s" % (project, os.path.basename(path)), key, label,
+                         _local_iso(info.st_mtime), scope="project", source_ref=os.path.basename(path)), None
+
+
+def _import_entry(rule, quote, origin, key, label, observed_at, **fields):
+    """The body for observe of one imported rule. origin names its source on this machine; fields
+    override or add."""
+    import socket
+
     machine = socket.gethostname()
-    observation = dict(found["rule"], scope="project", kind="support", marker=False, quote=found["quote"],
-                       source="import",
-                       source_ref=os.path.basename(path),
-                       session_id="import:%s:%s/%s" % (machine, project, os.path.basename(path)),
-                       machine=machine, project_key=key, project_label=label, observed_at=_mtime_iso(info))
-    return _without_none(observation), None
+    return _without_none(dict(rule, kind="support", marker=False, quote=quote, source="import",
+                              session_id="import:%s:%s" % (machine, origin), machine=machine, project_key=key,
+                              project_label=label, observed_at=observed_at, **fields))
 
 
 def _stop_on_status(status, endpoint):
@@ -2178,10 +2199,10 @@ def _stop_on_status(status, endpoint):
         raise _ImportStop("the server has no instinct endpoints (%s answered %d)" % (endpoint, status))
 
 
-def _import_send(ctx, observation, place_named):
-    """nearby, the judge and observe for one observation (place_named as for _judged): the observe answer, or
-    {"accepted": False, "contradicts": <id>} without an observe call when the judge calls the rule
-    the opposite of a stored one. Raises _ImportStop when the server or the model is not available."""
+def _import_judged(ctx, observation, place_named):
+    """(refusal, relation, instinct_id) from nearby and the judge for one observation (place_named as for
+    _judged); refusal says why nearby did not take it, else None. Raises _ImportStop when the server or
+    the model is not available."""
     rule = {k: observation[k] for k in ("trigger", "action")}
     ctx.nearby_status = None
     outcome, relation, instinct_id = _judged(ctx, rule, place_named, observation.get("project_key"), _Uncounted(),
@@ -2190,10 +2211,12 @@ def _import_send(ctx, observation, place_named):
     if outcome == KEEP:
         raise _ImportStop("the server or the model was not available (nearby or judge)")
     if outcome == DROPPED:
-        return {"accepted": False, "reason": "nearby refused (status %s)" % ctx.nearby_status}
-    if relation == "opposite":
-        # An import is a note written earlier: it must not set up a contradicting pair nobody linked.
-        return {"accepted": False, "contradicts": instinct_id}
+        return "nearby refused (status %s)" % ctx.nearby_status, None, None
+    return None, relation, instinct_id
+
+
+def _import_observe(ctx, observation, relation, instinct_id):
+    """The observe answer for one judged observation. Raises _ImportStop when the server did not take it."""
     body = _without_none(dict(observation, relation=relation, instinct_id=instinct_id))
     status, data = request("/hooks/instincts/observe", body, ctx.env, None)
     _stop_on_status(status, "observe")
@@ -2204,52 +2227,63 @@ def _import_send(ctx, observation, place_named):
     return data
 
 
-def _import_args(argv, env):
-    """(options, error) from the arguments after the subcommand name."""
-    home = env.get("HOME") or os.path.expanduser("~")
-    options = {"dry_run": False, "force": False, "root": os.path.join(home, ".claude", "projects")}
+def _import_send(ctx, observation, place_named):
+    """nearby, the judge and observe for one observation: the observe answer, or
+    {"accepted": False, "contradicts": <id>} without an observe call when the judge calls the rule
+    the opposite of a stored one. Raises _ImportStop when the server or the model is not available."""
+    refusal, relation, instinct_id = _import_judged(ctx, observation, place_named)
+    if refusal is not None:
+        return {"accepted": False, "reason": refusal}
+    if relation == "opposite":
+        # An import is a note written earlier: it must not set up a contradicting pair nobody linked.
+        return {"accepted": False, "contradicts": instinct_id}
+    return _import_observe(ctx, observation, relation, instinct_id)
+
+
+def _import_args(argv, options, parsers, usage):
+    """(options, error) from the arguments after the subcommand name. options holds the defaults: one
+    that is False is a switch, any other takes a value, which its parser reads."""
+    names = {"--" + name.replace("_", "-"): name for name in options}
     rest = list(argv)
     while rest:
         arg = rest.pop(0)
-        if arg == "--dry-run":
-            options["dry_run"] = True
-        elif arg == "--force":
-            options["force"] = True
-        elif arg == "--root" and rest:
-            options["root"] = os.path.abspath(os.path.expanduser(rest.pop(0)))
-        else:
-            return None, "unknown argument %r; usage: import-memories [--dry-run] [--force] [--root DIR]" % arg
+        name = names.get(arg)
+        if name is None or (name in parsers and not rest):
+            return None, "unknown argument %r; usage: %s" % (arg, usage)
+        if name not in parsers:
+            options[name] = True
+            continue
+        try:
+            options[name] = parsers[name](rest.pop(0))
+        except (OSError, ValueError, OverflowError):
+            return None, "unusable value for %s; usage: %s" % (arg, usage)
     return options, None
 
 
-def cmd_import_memories(argv, env, stdout, stderr):
-    """Imports the feedback files of Claude Code's auto-memory as instincts. Returns the exit code:
-    0 when every file was handled (imported or reported and skipped), 1 when the import did not
-    start or stopped, 2 for a usage error. Only HIVEMEM_ADMIN_TOKEN is used: the server takes
-    imports from an admin alone. A dry run sends nothing to it and needs neither token nor URL."""
-    def say(text):
-        stdout.write(text + "\n")
-        stdout.flush()
+def _directory_arg(text):
+    return os.path.abspath(os.path.expanduser(text))
 
-    def warn(text):
-        stderr.write(text + "\n")
-        stderr.flush()
 
-    options, error = _import_args(argv, env)
-    if error:
-        warn(error)
-        return 2
-    token = env.get("HIVEMEM_ADMIN_TOKEN")
-    if not options["dry_run"] and not (env.get("HIVEMEM_URL") and token):
-        warn("the import needs HIVEMEM_URL and an admin token in HIVEMEM_ADMIN_TOKEN (the server takes imports "
-             "from no other role); nothing was sent. --dry-run works without both")
-        return 1
-    root = options["root"]
-    if not os.path.isdir(root):
-        say("no auto-memory directory at %s: nothing to import" % root)
-        return 0
-    run_env = dict(env, HIVEMEM_HOOK_TOKEN=token or "")  # request() sends this one
-    ctx = Context(run_env, {}, stdout)
+def _printer(stream):
+    def put(text):
+        stream.write(text + "\n")
+        stream.flush()
+
+    return put
+
+
+def _import_allowed(options, env, warn):
+    if options["dry_run"] or (env.get("HIVEMEM_URL") and env.get("HIVEMEM_ADMIN_TOKEN")):
+        return True
+    warn("the import needs HIVEMEM_URL and an admin token in HIVEMEM_ADMIN_TOKEN (the server takes imports "
+         "from no other role); nothing was sent. --dry-run works without both")
+    return False
+
+
+def _import_context(env, stdout, warn):
+    """The context of an import, which sends the admin token and leaves the hooks' breakers alone, or None
+    while the model is known to fail."""
+    ctx = Context(dict(env, HIVEMEM_HOOK_TOKEN=env.get("HIVEMEM_ADMIN_TOKEN") or ""), {}, stdout)
     # Both configured tokens stay secrets, taken from the unchanged environment.
     ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
     ctx.capture_breaker = ctx.breaker = _NoBreaker()
@@ -2257,6 +2291,31 @@ def cmd_import_memories(argv, env, stdout, stderr):
     ctx.trip_child_breaker = False
     if Breaker(ctx.dir, CHILD_BREAKER).open():
         warn("the model failed recently (timeout or no claude on PATH); try again in a few minutes")
+        return None
+    return ctx
+
+
+def cmd_import_memories(argv, env, stdout, stderr):
+    """Imports the feedback files of Claude Code's auto-memory as instincts. Returns the exit code:
+    0 when every file was handled (imported or reported and skipped), 1 when the import did not
+    start or stopped, 2 for a usage error. Only HIVEMEM_ADMIN_TOKEN is used: the server takes
+    imports from an admin alone. A dry run sends nothing to it and needs neither token nor URL."""
+    say, warn = _printer(stdout), _printer(stderr)
+    home = env.get("HOME") or os.path.expanduser("~")
+    options, error = _import_args(
+        argv, {"dry_run": False, "force": False, "root": os.path.join(home, ".claude", "projects")},
+        {"root": _directory_arg}, "import-memories [--dry-run] [--force] [--root DIR]")
+    if error:
+        warn(error)
+        return 2
+    if not _import_allowed(options, env, warn):
+        return 1
+    root = options["root"]
+    if not os.path.isdir(root):
+        say("no auto-memory directory at %s: nothing to import" % root)
+        return 0
+    ctx = _import_context(env, stdout, warn)
+    if ctx is None:
         return 1
     # Durable, next to the outbox: the runtime directory of the state files is gone after a reboot.
     record = ImportRecord(outbox_dir(env))
