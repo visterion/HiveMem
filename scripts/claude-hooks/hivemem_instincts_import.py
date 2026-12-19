@@ -20,11 +20,41 @@ IMPORT_FS_ROOT = "/"  # the filesystem an encoded project directory name is reso
 IMPORT_MAX_BYTES = 256 * 1024
 IMPORT_MAX_CHECKS = 2000
 IMPORT_RECORD = "imported.json"
+# An import is run by hand: it can wait for a slow server, and one lost answer must not end it.
+IMPORT_TIMEOUT, IMPORT_CONNECT_TIMEOUT, IMPORT_RETRY_WAIT = 30.0, 10.0, 2.0
 NOT_FOUND = "project not found on this machine"
 
 
 class _ImportStop(Exception):
     """Ends the import: the model or the server is not available, or the server refuses the token."""
+
+
+class _ModelStop(_ImportStop):
+    """The same, because the model gave no usable answer."""
+
+
+class _ImportContext(hi.Context):
+    """Sends the admin token, waits longer than a hook, and leaves the breakers of the hooks alone."""
+
+    def __init__(self, env, stdout):
+        super().__init__(dict(env, HIVEMEM_HOOK_TOKEN=env.get("HIVEMEM_ADMIN_TOKEN") or ""), {}, stdout)
+        # Both configured tokens stay secrets, taken from the unchanged environment.
+        self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
+        self.capture_breaker = self.breaker = _NoBreaker()
+        self.rejected = None
+        self.trip_child_breaker = False
+        self.stopping = False  # set on an interrupt: no further model call starts
+
+    def send(self, path, payload):
+        """One request, tried again once when no answer or a 5xx came. A second observe of the same source
+        changes nothing on the server."""
+        for attempt in range(2):
+            if attempt:
+                time.sleep(IMPORT_RETRY_WAIT)
+            status, data = hi.request(path, payload, self.env, timeout=IMPORT_TIMEOUT, connect=IMPORT_CONNECT_TIMEOUT)
+            if 0 < status < 500:
+                break
+        return status, data
 
 
 class _Uncounted:
@@ -287,15 +317,20 @@ def _stop_on_status(status, endpoint):
 
 def _import_judged(ctx, observation, place_named):
     """(refusal, relation, instinct_id) from nearby and the judge for one observation (place_named as for
-    _judged); refusal says why nearby did not take it, else None. Raises _ImportStop when the server or
-    the model is not available."""
+    _judged); refusal says why nearby did not take it, else None. A failed judge is asked once more. Raises
+    _ImportStop when the server is not available, _ModelStop when the judge is not."""
     rule = {k: observation[k] for k in ("trigger", "action")}
-    ctx.nearby_status = None
-    outcome, relation, instinct_id = hi._judged(ctx, rule, place_named, observation.get("project_key"), _Uncounted(),
-                                             {"ok": False, "error": None})
-    _stop_on_status(ctx.nearby_status, "nearby")
+    for _ in range(2):
+        ctx.nearby_status, tally = None, {"ok": False, "error": None}
+        outcome, relation, instinct_id = hi._judged(ctx, rule, place_named, observation.get("project_key"),
+                                                    _Uncounted(), tally)
+        _stop_on_status(ctx.nearby_status, "nearby")
+        if tally["error"] is None:
+            break
+    else:
+        raise _ModelStop("the judge's model call failed (%s)" % tally["error"])
     if outcome == hi.KEEP:
-        raise _ImportStop("the server or the model was not available (nearby or judge)")
+        raise _ImportStop("the server was not available (nearby, status %s)" % ctx.nearby_status)
     if outcome == hi.DROPPED:
         return "nearby refused (status %s)" % ctx.nearby_status, None, None
     return None, relation, instinct_id
@@ -304,7 +339,7 @@ def _import_judged(ctx, observation, place_named):
 def _import_observe(ctx, observation, relation, instinct_id):
     """The observe answer for one judged observation. Raises _ImportStop when the server did not take it."""
     body = hi._without_none(dict(observation, relation=relation, instinct_id=instinct_id))
-    status, data = hi.request("/hooks/instincts/observe", body, ctx.env, None)
+    status, data = ctx.send("/hooks/instincts/observe", body)
     _stop_on_status(status, "observe")
     if status == 0 or status >= 500 or status in hi.KEEP_STATUSES or status in (404, 405):
         raise _ImportStop("the server did not take the observation (status %d)" % status)
@@ -367,14 +402,8 @@ def _import_allowed(options, env, warn):
 
 
 def _import_context(env, stdout, warn):
-    """The context of an import, which sends the admin token and leaves the hooks' breakers alone, or None
-    while the model is known to fail."""
-    ctx = hi.Context(dict(env, HIVEMEM_HOOK_TOKEN=env.get("HIVEMEM_ADMIN_TOKEN") or ""), {}, stdout)
-    # Both configured tokens stay secrets, taken from the unchanged environment.
-    ctx.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
-    ctx.capture_breaker = ctx.breaker = _NoBreaker()
-    ctx.rejected = None
-    ctx.trip_child_breaker = False
+    """The context of an import, or None while the model is known to fail."""
+    ctx = _ImportContext(env, stdout)
     if hi.Breaker(ctx.dir, hi.CHILD_BREAKER).open():
         warn("the model failed recently (timeout or no claude on PATH); try again in a few minutes")
         return None
@@ -628,7 +657,6 @@ CHAT_RECORD = "imported-chats.json"
 CHAT_WORKERS = 4
 CHAT_PROGRESS = 25
 CHAT_LIST_LIMIT = 200  # the most rules the instincts tool returns
-CHAT_LIST_TIMEOUT = 30.0
 # The server moves an observed_at of more than 14 days ago forward to that limit, which would turn the
 # order of old statements around. They are sent as this old, one second apart.
 CHAT_OLD_AGE = 13 * 86400
@@ -731,19 +759,26 @@ class _Reasons(_Uncounted):
         self.names.append(name[len("dropped_"):])
 
 
+def _at_prompt(stop, prompt):
+    """stop with the prompt it happened at, and what to do when the prompt is the cause."""
+    hint = "; when only this prompt fails, leave it out with --exclude" if isinstance(stop, _ModelStop) else ""
+    return type(stop)("%s at prompt %s%s" % (stop, prompt["uuid"], hint))
+
+
 def _chat_verdict(ctx, prompt, label):
     """What the model calls make of one prompt: {"verdict": "none"}, {"verdict": "dropped", "reason"},
     {"verdict": "doubt", "quote"} or {"verdict": "rule", "rule", "quote", "place_named"}. A failed
     call is tried once more; then raises _ImportStop."""
     state = {"rules": [], "tail": prompt["tail"], "tail_ok": bool(prompt["tail"]), "tail_seq": 1, "prompt_seq": 2}
     for _ in range(2):
+        if ctx.stopping:
+            raise _ImportStop("interrupted")
         reasons, tally = _Reasons(), {"ok": False, "error": None}
         found = hi._distil(ctx, prompt["text"], state, prompt["marker"], reasons, tally, from_chat=True)
         if tally["error"] is None:
             break
     else:
-        raise _ImportStop("the model call failed (%s) at prompt %s; when only this prompt fails, leave it out with "
-                          "--exclude" % (tally["error"], prompt["uuid"]))
+        raise _at_prompt(_ModelStop("the model call failed (%s)" % tally["error"]), prompt)
     if reasons.names:
         return {"verdict": "dropped", "reason": reasons.names[0]}
     if found is None:
@@ -754,35 +789,64 @@ def _chat_verdict(ctx, prompt, label):
             "place_named": hi.names_place(prompt["text"], label)}
 
 
+def _end_calls(ctx, pool, running):
+    """Ends the model calls that run, so that an interrupt does not wait for them."""
+    import signal
+
+    ctx.stopping = True
+    pool.shutdown(wait=False, cancel_futures=True)
+    # More than once: a call may have been about to start its child.
+    while not all(future.done() for future in running):
+        for proc in list(hi._children):
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        time.sleep(0.02)
+    return [f for f in running if not f.cancelled() and f.exception() is None]
+
+
 def _read_chats(ctx, batch, project_of, record, warn):
     """Gives every prompt of batch its verdict, at most CHAT_WORKERS at a time, and stores each when it is
-    there. Raises the first _ImportStop after the calls already running have ended."""
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    there. Raises the first _ImportStop after the calls already running have ended; on an interrupt or any
+    other error these calls are ended and what the finished ones gave is stored."""
+    from concurrent import futures
 
     unread = [p for p in batch if record.verdict(p["uuid"]) is None]
     todo, read, running, stop = iter(unread), len(batch) - len(unread), {}, None
-    with ThreadPoolExecutor(CHAT_WORKERS) as pool:
+
+    def store(future):
+        prompt, key, label = running.pop(future)
+        record.put_verdict(prompt["uuid"], dict(future.result(), at=prompt["at"], project_key=key,
+                                                project_label=label))
+
+    pool = futures.ThreadPoolExecutor(CHAT_WORKERS)
+    try:
         while True:
             while stop is None and len(running) < CHAT_WORKERS:
                 prompt = next(todo, None)
                 if prompt is None:
                     break
-                # git runs in this thread only; the model calls share nothing but the class of their last error.
-                key, label = project_of(prompt)
+                key, label = project_of(prompt)  # git runs in this thread only
                 running[pool.submit(_chat_verdict, ctx, prompt, label)] = (prompt, key, label)
             if not running:
                 break
-            for future in wait(running, return_when=FIRST_COMPLETED).done:
-                prompt, key, label = running.pop(future)
+            for future in futures.wait(running, return_when=futures.FIRST_COMPLETED).done:
                 try:
-                    verdict = future.result()
+                    store(future)
                 except _ImportStop as e:
                     stop = stop or e
                     continue
-                record.put_verdict(prompt["uuid"], dict(verdict, at=prompt["at"], project_key=key, project_label=label))
                 read += 1
                 if read % CHAT_PROGRESS == 0:
                     warn("read %d of %d prompts" % (read, len(batch)))
+    except BaseException:
+        warn("stopping: the model calls that still run are ended")
+        for future in _end_calls(ctx, pool, running):
+            store(future)
+        raise
+    pool.shutdown()
     if stop is not None:
         raise stop
 
@@ -792,9 +856,8 @@ def _inactive_rules(ctx, warn):
     _ImportStop when the server cannot tell."""
     inactive = set()
     for wanted in ("off", "retired"):
-        status, data = hi.request("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "instincts", "arguments": {"status": wanted, "limit": CHAT_LIST_LIMIT}}}, ctx.env,
-            timeout=CHAT_LIST_TIMEOUT)
+        status, data = ctx.send("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "instincts", "arguments": {"status": wanted, "limit": CHAT_LIST_LIMIT}}})
         _stop_on_status(status, "/mcp")
         if not 200 <= status < 300:
             raise _ImportStop("the server was not available (/mcp, status %d)" % status)
@@ -995,8 +1058,11 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
                     at = oldest - old_rank[uuid] if uuid in old_rank else prompt["at"]
                     observation = _import_entry(rule, quote, "chat/%s/%s" % (prompt["session"], uuid), key, label,
                                                 _local_iso(at))
-                    outcome, message = _send_chat_rule(ctx, observation, verdict["place_named"], prompt, inactive,
-                                                       record)
+                    try:
+                        outcome, message = _send_chat_rule(ctx, observation, verdict["place_named"], prompt,
+                                                           inactive, record)
+                    except _ImportStop as stop:
+                        raise _at_prompt(stop, prompt) from None
                     if message:
                         say(hi.scrub("%s %s (%s): %s | %s" % (shown["date"], uuid, shown["project"], _rule_text(rule),
                                                            message), ctx.secrets))

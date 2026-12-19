@@ -61,6 +61,9 @@ class ImportCase(HookTestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "git@example.com:team/demo.git"], check=True)
         self.child = self.use_child()
+        patcher = mock.patch.object(imp, "IMPORT_RETRY_WAIT", 0, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def env(self, **extra):
         return super().env(**dict({"HIVEMEM_ADMIN_TOKEN": ADMIN_TOKEN}, **extra))

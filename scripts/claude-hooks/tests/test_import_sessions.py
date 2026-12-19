@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -21,6 +22,7 @@ SID = "00000000-0000-4000-8000-000000000001"
 SID2 = "00000000-0000-4000-8000-000000000002"
 NOW = datetime.datetime.now(datetime.timezone.utc)
 NEW = {"relation": "new", "id": ""}
+ORIGINAL_RUN_CHILD = hi.run_child
 ORIGINAL_REQUEST, ORIGINAL_TEMP_ROOT = hi.request, imp._temp_root
 SERVER_LIMIT = datetime.timedelta(days=14)
 
@@ -67,7 +69,8 @@ class Server:
         self.sent = []
         self.stop_after = None  # observe fails from this many accepted ones on
 
-    def request(self, path, payload, env, breaker=None, rejected=None, probe=False, timeout=None):
+    def request(self, path, payload, env, breaker=None, rejected=None, probe=False, timeout=None, connect=None):
+        self.case.timeouts.add((timeout, connect))
         self.case.requests.append((path, payload, env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_URL")))
         if path == "/mcp":
             status = payload["params"]["arguments"]["status"]
@@ -99,7 +102,8 @@ class SessionsCase(HookTestCase):
         os.makedirs(self.root)
         self.repo = self.make_repo("demo", "git@example.com:team/demo.git")
         self.count = 0
-        self.requests = []
+        self.requests, self.timeouts = [], set()
+        self.patch("IMPORT_RETRY_WAIT", 0)
         # The tests live below the real temporary directory, whose sessions are skipped.
         self.temp = os.path.join(self._tmp.name, "temp")
         self.patch("_temp_root", lambda env: self.temp)
@@ -691,6 +695,134 @@ class SendTest(SessionsCase):
         self.assertIn("stopped", err)
 
 
+class FailureTest(SessionsCase):
+    """The server, the judge or the user ends a run."""
+
+    def failing(self, path, failures, status=0):
+        real, left = self.server.request, [failures]
+
+        def request(asked, *args, **kw):
+            if asked == path and left[0]:
+                left[0] -= 1
+                return status, None
+            return real(asked, *args, **kw)
+
+        self.patch("request", request)
+
+    def test_requests_wait_long_and_are_tried_twice(self):
+        self.write(self.user("always write long notes"))
+        for path in ("/mcp", "/hooks/instincts/nearby", "/hooks/instincts/observe"):
+            for status in (0, 502):
+                with self.subTest(path=path, status=status):
+                    self.server.sent = []
+                    self.failing(path, 1, status)
+                    code, _, err = self.run_sessions("--force")
+                    self.assertEqual((code, len(self.server.sent)), (0, 1), err)
+                    self.failing(path, 2, status)
+                    code, _, err = self.run_sessions("--force")
+                    self.assertEqual(code, 1)
+                    self.assertIn("server", err)
+                    self.assertNotIn("model", err)
+        self.assertEqual(self.timeouts, {(30.0, 10.0)})
+
+    def test_a_refusal_is_not_tried_again(self):
+        self.write(self.user("always write long notes"))
+        self.failing("/hooks/instincts/observe", 1, 403)
+        self.assertEqual(self.run_sessions()[0], 1)
+        self.assertEqual(self.server.sent, [])
+
+    def test_the_judge_is_asked_twice_and_its_failure_names_the_prompt(self):
+        self.server.add(rule_id(90))
+        answers = [None, NEW]
+        self.use_child(judge=lambda m: answers.pop(0))
+        self.write(self.user("always write long notes"))
+        self.assertEqual(self.run_sessions()[0], 0)
+        self.use_child(judge=None)
+        code, _, err = self.run_sessions("--force")
+        self.assertEqual(code, 1)
+        self.assertIn("model", err)
+        self.assertIn(uid(1), err)
+        self.assertIn("--exclude", err)
+        self.assertNotIn("server", err)
+        self.assertEqual(len(hi.run_child.messages(hi.JUDGE_SYSTEM)), 2)
+
+    def test_a_model_pause_of_the_hooks_does_not_stop_the_judge(self):
+        self.server.add(rule_id(90))
+
+        def judge(message):
+            hi.Breaker(self.state_dir, hi.CHILD_BREAKER).trip()
+            return NEW
+
+        self.use_child(judge=judge)
+        self.write(self.user("always write long notes"), self.user("always write short notes"))
+        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual(len(self.server.sent), 2)
+
+    def test_an_interrupt_keeps_the_verdicts_and_ends_the_children(self):
+        for error in (KeyboardInterrupt, MemoryError):
+            with self.subTest(error=error):
+                self.use_child()
+                path = self.write(*[self.user("always keep note number %d" % n) for n in range(8)])
+                bin_dir = os.path.join(self._tmp.name, "bin-" + error.__name__)
+                os.makedirs(bin_dir)
+                with open(os.path.join(bin_dir, "claude"), "w") as f:
+                    f.write("#!/bin/sh\nexec sleep 30\n")
+                os.chmod(os.path.join(bin_dir, "claude"), 0o700)
+                self.patch("run_child", ORIGINAL_RUN_CHILD)
+                started = threading.Event()
+                real_exchange = hi._exchange_with_child
+
+                def exchange(proc, data):
+                    if len(hi._children) == imp.CHAT_WORKERS:
+                        started.set()
+                    return real_exchange(proc, data)
+
+                self.patch("_exchange_with_child", exchange)
+
+                def interrupted(*args, **kw):
+                    self.assertTrue(started.wait(10))
+                    raise error
+
+                before = time.monotonic()
+                with mock.patch("concurrent.futures.wait", interrupted):
+                    code, _, err = self.run_sessions("--dry-run", env=self.env(
+                        PATH=bin_dir + os.pathsep + os.environ["PATH"]))
+                self.assertEqual(code, 1)
+                self.assertIn("stopp", err)
+                self.assertLess(time.monotonic() - before, 10)
+                self.assertEqual(hi._children, set())
+                self.assertTrue(os.path.exists(path))
+
+    def test_calls_that_have_ended_before_an_interrupt_are_stored(self):
+        self.write(*[self.user("always keep note number %d" % n) for n in range(4)])
+
+        def interrupted(futures, **kw):
+            for future in futures:
+                future.result()
+            raise KeyboardInterrupt
+
+        with mock.patch("concurrent.futures.wait", interrupted):
+            code, _, _ = self.run_sessions("--dry-run")
+        self.assertEqual((code, len(self.record()["verdicts"])), (1, 4))
+
+    def test_an_interrupted_judge_leaves_no_child(self):
+        self.patch("run_child", ORIGINAL_RUN_CHILD)
+        seen = []
+
+        def exchange(proc, data):
+            seen.append(proc)
+            raise KeyboardInterrupt
+
+        self.patch("_exchange_with_child", exchange)
+        bin_dir = os.path.join(self._tmp.name, "bin")
+        os.makedirs(bin_dir)
+        os.symlink(shutil.which("cat"), os.path.join(bin_dir, "claude"))
+        with self.assertRaises(KeyboardInterrupt):
+            hi.run_child("s", "{}", "m", self.env(PATH=bin_dir + os.pathsep + os.environ["PATH"]))
+        self.assertIsNotNone(seen[0].returncode)
+        self.assertEqual(hi._children, set())
+
+
 class AnyServerTest(SessionsCase):
     def test_each_server_has_its_own_record(self):
         self.write(self.user("always write long notes"))
@@ -740,7 +872,7 @@ class WireTest(SessionsCase):
         instance.routes["/hooks/instincts/nearby"] = (200, {"items": []})
         instance.routes["/hooks/instincts/observe"] = (200, {"accepted": True, "instinct_id": rule_id(1), "on": True})
         self.write(self.user("always write long notes"))
-        with mock.patch.object(hi, "TOTAL_TIMEOUT", 0.2):  # the list of rules may take longer than a hook's request
+        with mock.patch.object(hi, "TOTAL_TIMEOUT", 0.2):  # an import waits longer than a hook
             code, out, err = self.run_sessions(env=self.env(HIVEMEM_URL=instance.url))
         self.assertEqual(code, 0, err)
         self.assertEqual([r["path"] for r in instance.requests],

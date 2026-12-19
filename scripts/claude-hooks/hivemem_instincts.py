@@ -682,7 +682,7 @@ def project_key(cwd, cache_dir=None):
 # --------------------------------------------------------------------------------------------
 
 
-def request(path, payload, env, breaker=None, rejected=None, probe=False, timeout=None):
+def request(path, payload, env, breaker=None, rejected=None, probe=False, timeout=None, connect=None):
     """POSTs payload as JSON to HIVEMEM_URL + path. Returns (status, data).
 
     status 0 means no answer (not configured, breaker open, refused, timed out, malformed);
@@ -690,7 +690,7 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False, timeou
     a read timeout, a missed deadline and any 5xx answer trip the breaker; a 4xx answer does not.
     rejected (a Rejected record) is asked before the request and told the answer; while it refuses,
     nothing is sent. probe marks the request of a session start, which may ask once within a pause.
-    timeout replaces TOTAL_TIMEOUT for a command run by hand.
+    timeout and connect replace TOTAL_TIMEOUT and CONNECT_TIMEOUT for a command run by hand.
 
     The exchange runs in a daemon worker thread. This thread waits on hard deadlines measured on
     a monotonic clock: name resolved and connected within CONNECT_TIMEOUT plus a little slack, the
@@ -719,13 +719,14 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False, timeou
 
     started = time.monotonic()
     total = TOTAL_TIMEOUT if timeout is None else timeout
+    connect = CONNECT_TIMEOUT if connect is None else connect
     shared = {"conn": None, "result": (0, None, False)}
     connected, done = threading.Event(), threading.Event()
 
     def work():
         try:
-            shared["result"] = _exchange(scheme, host, target, body, headers, started + total,
-                                         shared, connected)
+            shared["result"] = _exchange(scheme, host, target, body, headers, connect,
+                                         started + total, shared, connected)
         except BaseException:
             shared["result"] = (0, None, False)
         finally:
@@ -733,7 +734,7 @@ def request(path, payload, env, breaker=None, rejected=None, probe=False, timeou
             done.set()
 
     threading.Thread(target=work, daemon=True).start()
-    in_time = (connected.wait(CONNECT_TIMEOUT + CONNECT_SLACK)
+    in_time = (connected.wait(connect + CONNECT_SLACK)
                and done.wait(max(0.0, started + total - time.monotonic())))
     if not in_time:
         _abandon(shared)
@@ -759,7 +760,7 @@ def _abandon(shared):
         pass
 
 
-def _exchange(scheme, host, target, body, headers, deadline, shared, connected):
+def _exchange(scheme, host, target, body, headers, connect, deadline, shared, connected):
     """The worker: resolve, connect, send, read. Returns (status, data, trips_breaker)."""
     import http.client
 
@@ -769,13 +770,13 @@ def _exchange(scheme, host, target, body, headers, deadline, shared, connected):
             import ssl
 
             context = ssl.create_default_context()
-            conn = shared["conn"] = http.client.HTTPSConnection(host, timeout=CONNECT_TIMEOUT, context=context)
+            conn = shared["conn"] = http.client.HTTPSConnection(host, timeout=connect, context=context)
             http.client.HTTPConnection.connect(conn)  # name resolution and TCP only
             connected.set()
             _bound(conn, deadline)
             conn.sock = context.wrap_socket(conn.sock, server_hostname=conn.host)
         else:
-            conn = shared["conn"] = http.client.HTTPConnection(host, timeout=CONNECT_TIMEOUT)
+            conn = shared["conn"] = http.client.HTTPConnection(host, timeout=connect)
             conn.connect()
             connected.set()
         _bound(conn, deadline)
@@ -1075,8 +1076,29 @@ CAPTURE_BREAKER = "capture"  # capture's own server calls, apart from context an
 CHILD_SECRETS = ("HIVEMEM_HOOK_TOKEN", "HIVEMEM_ADMIN_TOKEN")
 FEATURE_BREAKER = "feature"
 
+
+class _PerThread:
+    """A dict whose values belong to the thread that set them; a missing one is None."""
+
+    def __init__(self):
+        self.values = {}
+
+    @staticmethod
+    def _key(name):
+        from _thread import get_ident
+
+        return get_ident(), name
+
+    def __getitem__(self, name):
+        return self.values.get(self._key(name))
+
+    def __setitem__(self, name, value):
+        self.values[self._key(name)] = value
+
+
 # The error class of the last failed run_child call (run_child itself returns only None).
-_child = {"error": None}
+_child = _PerThread()
+_children = set()  # the processes that run_child waits for, for a command that has to end them
 
 
 STRUCTURAL_TAGS = ("active_rules", "assistant_previous_message", "user_message", "existing_rules", "new_rule")
@@ -1160,22 +1182,26 @@ def run_child(system, schema, message, env, trip_breaker=True):
         if trip_breaker:
             Breaker(directory, CHILD_BREAKER).trip()
         return None
+    _children.add(proc)
+    error, out = "no_output", None
     try:
         error, out = _exchange_with_child(proc, message.encode("utf-8", "replace"))
     except Exception:
-        error, out = "no_output", None
-    if error is None:
+        pass
+    finally:  # an interrupt passes through, but not before the child is gone
+        if error is not None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
         _close_pipes(proc)
-    else:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        _close_pipes(proc)
-        try:
-            proc.wait(timeout=CHILD_KILL_WAIT)
-        except subprocess.TimeoutExpired:
-            pass
+        if error is not None:
+            try:
+                proc.wait(timeout=CHILD_KILL_WAIT)
+            except subprocess.TimeoutExpired:
+                pass
+        _children.discard(proc)
+    if error is not None:
         _child["error"] = error
         if error == "child_timeout" and trip_breaker:
             Breaker(directory, CHILD_BREAKER).trip()
@@ -1574,8 +1600,7 @@ def _judged(ctx, rule, place_named, project, health, tally):
     place_named: what names_place says of the user's text, None when unknown (see rule_for_judge).
     ctx.judged is the rule the judge named, as nearby gave it."""
     ctx.judged = None
-    status, data = request("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}),
-                           ctx.env, ctx.capture_breaker, ctx.rejected)
+    status, data = ctx.send("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}))
     ctx.nearby_status = status
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
@@ -1584,7 +1609,7 @@ def _judged(ctx, rule, place_named, project, health, tally):
     items = [i for i in (items if isinstance(items, list) else []) if _valid_rule(i)][:MAX_CANDIDATES]
     if not items:
         return None, "new", None
-    if Breaker(ctx.dir, CHILD_BREAKER).open():
+    if ctx.trip_child_breaker and Breaker(ctx.dir, CHILD_BREAKER).open():
         return KEEP, None, None
     message = judge_input(items, rule_for_judge(rule, place_named), ctx.secrets)
     answer = _ask(JUDGE_SYSTEM, JUDGE_SCHEMA, message, ctx, tally)
@@ -1646,8 +1671,7 @@ def deliver(ctx, entry, tally=None):
             rule = dict(rule, scope="global")
         body.update(rule, kind="support", relation=relation, instinct_id=instinct_id, marker=bool(entry.get("marker")),
                     source="user_rule", doubted_id=entry.get("doubted_id"))
-    status, data = request("/hooks/instincts/observe", _without_none(body), ctx.env, ctx.capture_breaker,
-                           ctx.rejected)
+    status, data = ctx.send("/hooks/instincts/observe", _without_none(body))
     outcome = _server_outcome(ctx, status, health)
     if outcome is not None:
         return outcome
@@ -1686,6 +1710,11 @@ class Context:
         self.secrets = [env.get("HIVEMEM_HOOK_TOKEN"), env.get("HIVEMEM_ADMIN_TOKEN")]
         self.nearby_status = None
         self.judged = None
+        self.trip_child_breaker = True  # False: model calls neither wait for capture's breaker nor trip it
+
+    def send(self, path, payload):
+        """One request on the capture path."""
+        return request(path, payload, self.env, self.capture_breaker, self.rejected)
 
 
 def _answer_object(answer):
@@ -1808,7 +1837,7 @@ def _ask(system, schema, message, ctx, tally):
     """One child call whose answer has the schema's shape, or None. The outcome goes into tally
     ({"ok": any call succeeded, "error": class of the last failure}) when one is given."""
     _child["error"] = None
-    if getattr(ctx, "trip_child_breaker", True):
+    if ctx.trip_child_breaker:
         answer = run_child(system, schema, message, ctx.env)
     else:
         answer = run_child(system, schema, message, ctx.env, trip_breaker=False)
