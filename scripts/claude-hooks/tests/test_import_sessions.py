@@ -23,7 +23,7 @@ SID2 = "00000000-0000-4000-8000-000000000002"
 NOW = datetime.datetime.now(datetime.timezone.utc)
 NEW = {"relation": "new", "id": ""}
 ORIGINAL_RUN_CHILD = hi.run_child
-ORIGINAL_REQUEST, ORIGINAL_TEMP_ROOT = hi.request, imp._temp_root
+ORIGINAL_REQUEST, ORIGINAL_TEMP_ROOTS = hi.request, imp._temp_roots
 SERVER_LIMIT = datetime.timedelta(days=14)
 
 
@@ -106,7 +106,7 @@ class SessionsCase(HookTestCase):
         self.patch("IMPORT_RETRY_WAIT", 0)
         # The tests live below the real temporary directory, whose sessions are skipped.
         self.temp = os.path.join(self._tmp.name, "temp")
-        self.patch("_temp_root", lambda env: self.temp)
+        self.patch("_temp_roots", lambda env: [self.temp])
         self.server = Server(self)
         self.patch("request", self.server.request)
         self.child = self.use_child()
@@ -170,6 +170,10 @@ class SessionsCase(HookTestCase):
 
     def texts(self):
         return [p["text"] for p in self.prompts()]
+
+    def run_all(self, *args, **options):
+        """Reads and sends in one go."""
+        return self.run_sessions("--unreviewed", *args, **options)
 
     def run_sessions(self, *args, env=None, root=True):
         out, err = io.StringIO(), io.StringIO()
@@ -273,8 +277,34 @@ class ParserTest(SessionsCase):
                                                  cwd=os.path.join(self.temp, "x")), session="s3", opening=False)
         self.assertEqual(self.texts(), ["always moved to a scratch folder"])
 
-    def test_the_real_temporary_directory_is_known(self):
-        self.assertEqual(ORIGINAL_TEMP_ROOT({"TMPDIR": self._tmp.name}), os.path.realpath(self._tmp.name))
+    def test_the_temporary_directories_are_tmp_and_tmpdir(self):
+        self.assertEqual(ORIGINAL_TEMP_ROOTS({"TMPDIR": self._tmp.name}),
+                         [os.path.realpath("/tmp"), os.path.realpath(self._tmp.name)])
+        self.assertEqual(ORIGINAL_TEMP_ROOTS({}), [os.path.realpath("/tmp")])
+
+    def test_unusable_entries_are_skipped_and_counted(self):
+        bad = [self.user("always in a bad folder", cwd="/work/\x00x"),
+               self.user("always in a bad folder", cwd="/w/\ud800"),
+               self.user("always with half a character \ud83d"), self.user("always with a \x00 in it"),
+               self.user("always long ago", at="1970-01-01T00:00:00Z"),
+               self.user("always out of range", at="0001-01-01T00:00:00Z"),
+               self.user("always in the future", at="2999-01-01T00:00:00Z"), self.user("always no time", at="soon"),
+               self.queued("always half a character \udc00")]
+        lines = [json.dumps(entry) for entry in bad]
+        self.write(*(lines + [json.dumps(self.said("half \ud83d")), json.dumps(self.user("always the good one"))]))
+        prompts, counts = imp.chat_prompts(self.root, self.env(), ())
+        self.assertEqual([p["text"] for p in prompts], ["always the good one"])
+        self.assertEqual(counts["unusable"], len(bad))
+        code, out, err = self.run_sessions("--dry-run")
+        self.assertEqual((code, len(self.lines(out))), (0, 1), err)
+        self.assertIn("unusable entries: 9", err)
+
+    def test_a_model_answer_with_half_a_character_is_dropped(self):
+        self.use_child(formulate=lambda m: dict(formulate(m), why="half \ud83d"))
+        self.write(self.user("always write long notes"))
+        code, out, _ = self.run_sessions("--unreviewed")
+        self.assertEqual((code, self.server.sent), (0, []))
+        self.assertIn("dropped: 1", out)
 
     def test_eligibility_is_that_of_live_capture(self):
         self.write(self.user("always first in the session"), self.user("ok"), self.user("too short"),
@@ -322,7 +352,7 @@ class VerdictTest(SessionsCase):
                    self.user("always run the short suite first"))
         self.server.add(rule_id(90))
         self.use_child()
-        code, out, err = self.run_sessions()
+        code, out, err = self.run_all()
         self.assertEqual(code, 0, err)
         with open(self.record_path(), encoding="utf-8") as f:
             everything = json.dumps([c["message"] for c in hi.run_child.calls]) + json.dumps(
@@ -333,7 +363,7 @@ class VerdictTest(SessionsCase):
 
     def test_a_marked_prompt_skips_the_classifier_and_is_sent_without_the_marker(self):
         self.write(self.user("new rule: keep the notes short"))
-        self.run_sessions()
+        self.run_all()
         self.assertEqual(self.child.messages(hi.CLASSIFY_SYSTEM), [])
         self.assertIs(self.server.sent[0]["marker"], False)
 
@@ -347,7 +377,7 @@ class VerdictTest(SessionsCase):
                    self.user("use tabs instead of spaces please"))
         for args in (("--dry-run",), ()):
             with self.subTest(args=args):
-                code, out, err = self.run_sessions(*args)
+                code, out, err = self.run_all(*args)
                 self.assertEqual(code, 0, err)
                 self.assertIn({"doubt": "I do not want that any more", "date": "2026-01-02", "project": "demo",
                                "uuid": uid(1)}, self.lines(out))
@@ -357,14 +387,14 @@ class VerdictTest(SessionsCase):
     def test_words_that_only_endorse_the_assistant_are_dropped(self):
         self.use_child(classify=decide(content_from="assistant"))
         self.write(self.user("yes always do it like that"))
-        code, out, _ = self.run_sessions()
+        code, out, _ = self.run_all()
         self.assertEqual((code, self.server.sent), (0, []))
         self.assertIn("dropped: 1", out)
 
     def test_a_quote_that_was_not_typed_is_dropped(self):
         self.use_child(formulate=lambda m: dict(formulate(m), quote="words nobody ever typed"))
         self.write(self.user("always run the short suite first"))
-        _, out, _ = self.run_sessions()
+        _, out, _ = self.run_all()
         self.assertEqual(self.server.sent, [])
         self.assertIn("dropped: 1", out)
 
@@ -372,13 +402,14 @@ class VerdictTest(SessionsCase):
         self.write(self.user("always the older failing one"), self.user("always the newer one"))
         self.use_child(classify=lambda m: None if "failing" in m else classify(m))
         self.patch("CHAT_WORKERS", 1)
-        code, out, err = self.run_sessions()
+        code, out, err = self.run_all()
         self.assertEqual(code, 1)
         self.assertEqual(len([m for m in hi.run_child.messages(hi.CLASSIFY_SYSTEM) if "failing" in m]), 2)
         self.assertIn(uid(1), err)
-        self.assertEqual({r[0] for r in self.requests}, {"/mcp"}, "nothing older than an unread statement may be sent before it is read")
+        self.assertNotIn("/hooks/instincts/observe", {r[0] for r in self.requests},
+                         "nothing older than an unread statement may be sent before it is read")
         child = self.use_child()
-        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual(self.run_all()[0], 0)
         self.assertEqual([typed_part(m) for m in child.messages(hi.CLASSIFY_SYSTEM)], ["always the older failing one"])
         self.assertEqual(len(self.server.sent), 2)
 
@@ -414,7 +445,7 @@ class DryRunTest(SessionsCase):
         self.assertEqual(set(line), {"uuid", "date", "project", "scope", "trigger", "action", "why", "quote"})
         self.assertNotIn("More of the story. " * 10, out + err)
         self.assertIn("no rule: 1", out)
-        self.assertEqual(self.run_sessions(env=env)[0], 1)
+        self.assertEqual(self.run_all(env=env)[0], 1)
 
     def test_the_real_run_after_it_makes_no_second_model_call(self):
         self.write(self.user("always run the short suite first"), self.user("just a question about things"),
@@ -441,7 +472,7 @@ class DryRunTest(SessionsCase):
     def test_a_cached_quote_is_checked_against_the_tokens_of_the_real_run(self):
         self.write(self.user("always send %s along" % ADMIN_TOKEN))
         self.run_sessions("--dry-run", env={k: v for k, v in self.env().items() if not k.endswith("_TOKEN")})
-        code, out, err = self.run_sessions()
+        code, out, err = self.run_all()
         self.assertEqual((code, self.server.sent), (0, []))
         self.assertNotIn(ADMIN_TOKEN, out + err)
 
@@ -452,11 +483,11 @@ class DryRunTest(SessionsCase):
             f.write("# not this one\n\n%s\n" % uid(1))
         _, out, _ = self.run_sessions("--dry-run", "--exclude", listing)
         self.assertEqual([line["uuid"] for line in self.lines(out)], [uid(2)])
-        _, out, _ = self.run_sessions("--exclude", listing)
+        _, out, _ = self.run_all("--exclude", listing)
         self.assertEqual([b["quote"] for b in self.server.sent], ["never push on a Friday"])
         self.assertIn("excluded: 1", out)
         child = self.use_child()
-        self.run_sessions()
+        self.run_all()
         self.assertEqual((child.calls, len(self.server.sent)), ([], 1))
 
     def test_an_exclude_file_that_names_no_prompt_stops_the_run(self):
@@ -464,10 +495,10 @@ class DryRunTest(SessionsCase):
         listing = os.path.join(self._tmp.name, "exclude.txt")
         with open(listing, "w") as f:
             f.write("not-a-known-id\n")
-        code, _, err = self.run_sessions("--exclude", listing)
+        code, _, err = self.run_all("--exclude", listing)
         self.assertEqual((code, self.requests, self.child.calls), (2, [], []))
         self.assertIn("not-a-known-id", err)
-        self.assertEqual(self.run_sessions("--exclude", listing + ".missing")[0], 2)
+        self.assertEqual(self.run_all("--exclude", listing + ".missing")[0], 2)
 
 
 class SelectionTest(SessionsCase):
@@ -480,7 +511,7 @@ class SelectionTest(SessionsCase):
 
     def test_the_limit_caps_the_prompts_read_and_sends_nothing_older(self):
         self.write(*[self.user("always keep note number %d" % n, at=ago(days=n)) for n in (1, 2, 3)])
-        code, out, _ = self.run_sessions("--limit", "2")
+        code, out, _ = self.run_all("--limit", "2")
         self.assertEqual([b["quote"][-1] for b in self.server.sent], ["1", "2"])
         self.assertIn("1 prompts left", out)
         self.assertEqual(len(self.child.messages(hi.CLASSIFY_SYSTEM)), 2)
@@ -491,14 +522,14 @@ class SelectionTest(SessionsCase):
         self.run_sessions("--dry-run")
         self.write(older, self.user("always the newer one", at=ago(days=2)),
                    self.user("always the newest one", at=ago(days=1)))
-        self.run_sessions("--limit", "1")
+        self.run_all("--limit", "1")
         self.assertEqual([b["quote"] for b in self.server.sent], ["always the newest one"])
 
     def test_usage_errors(self):
         for args in (("--bogus",), ("--days", "x"), ("--days", "-1"), ("--limit",), ("--limit", "0"),
                      ("--until", "soon")):
             with self.subTest(args=args):
-                code, _, err = self.run_sessions(*args)
+                code, _, err = self.run_all(*args)
                 self.assertEqual(code, 2)
                 self.assertIn(args[0], err)
 
@@ -509,6 +540,12 @@ class SelectionTest(SessionsCase):
         self.assertEqual(code, 1)
         self.assertIn("format", err)
         self.assertEqual(out, "")
+
+    def test_chats_whose_entries_are_all_unusable_count_as_an_unknown_format(self):
+        self.write(self.user("always write long notes", at="day 12"), opening=False)
+        code, _, err = self.run_sessions("--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("format", err)
 
     def test_a_missing_root_exits_zero(self):
         shutil.rmtree(self.root)
@@ -535,7 +572,7 @@ class SendTest(SessionsCase):
     def test_the_observation(self):
         said = ago(days=2)
         self.write(self.user("always run the short suite first", at=said))
-        code, out, err = self.run_sessions()
+        code, out, err = self.run_all()
         self.assertEqual(code, 0, err)
         machine = socket.gethostname()
         body, = self.server.sent
@@ -557,7 +594,7 @@ class SendTest(SessionsCase):
         self.judge("opposite", formulate=formulate_notes)
         self.write(self.user("always write long notes", at=ago(days=9)))
         self.write(self.user("never write long notes", at=ago(days=1), session=SID2), session=SID2, project="-z")
-        code, out, _ = self.run_sessions()
+        code, out, _ = self.run_all()
         self.assertEqual(code, 0)
         self.assertEqual([b["quote"] for b in self.server.sent], ["never write long notes"])
         self.assertIn("contradicts: 1", out)
@@ -569,10 +606,10 @@ class SendTest(SessionsCase):
     def test_an_opposite_newer_than_the_imported_statement_is_pointed_out(self):
         older = self.user("always write long notes", at=ago(days=9))
         self.write(older)
-        self.run_sessions()
+        self.run_all()
         self.judge("opposite")
         self.write(older, self.user("never write long notes", at=ago(days=1)))
-        _, out, _ = self.run_sessions()
+        _, out, _ = self.run_all()
         self.assertEqual(len(self.server.sent), 1)
         line, = [text for text in out.splitlines() if "NEWER statement not applied, change by hand" in text]
         self.assertIn("always write long notes", line)
@@ -587,7 +624,7 @@ class SendTest(SessionsCase):
                 self.server.add(rule_id(90), scope=scope, label=label)
                 self.judge("opposite")
                 self.write(self.user("always write long notes"))
-                self.run_sessions("--force")
+                self.run_all("--force")
                 self.assertEqual([(b["relation"], b.get("instinct_id")) for b in self.server.sent],
                                  [("new", None)] if sent else [])
 
@@ -599,7 +636,7 @@ class SendTest(SessionsCase):
                 self.server.add(rule_id(90))
                 self.judge("same")
                 self.write(self.user("always write long notes"))
-                _, out, _ = self.run_sessions("--force")
+                _, out, _ = self.run_all("--force")
                 self.assertEqual(self.server.sent, [])
                 self.assertIn("matches a switched-off or retired rule, not active", out)
 
@@ -614,7 +651,7 @@ class SendTest(SessionsCase):
             return status, dict(data, on=False) if path.endswith("observe") else data
 
         self.patch("request", off)
-        _, out, _ = self.run_sessions()
+        _, out, _ = self.run_all()
         self.assertEqual(len(self.server.sent), 1)
         self.assertIn("not active: 2", out)
 
@@ -623,10 +660,10 @@ class SendTest(SessionsCase):
         self.write(self.user("always write long notes 3", at=ago(days=3), session=SID2),
                    self.user("always write long notes 4", at=ago(days=4), session=SID2), session=SID2)
         self.judge("same")
-        _, out, _ = self.run_sessions("--limit", "3")
+        _, out, _ = self.run_all("--limit", "3")
         self.assertEqual([b["quote"][-1] for b in self.server.sent], ["1", "3"])
         self.assertIn("same chat: 1", out)
-        self.run_sessions()  # number 4: the record remembers the session of number 3
+        self.run_all()  # number 4: the record remembers the session of number 3
         self.assertEqual(len(self.server.sent), 2)
 
     def test_a_project_rule_without_a_project_is_skipped_never_widened(self):
@@ -635,7 +672,7 @@ class SendTest(SessionsCase):
         self.use_child(formulate=lambda m: formulate(m, "project"))
         self.write(self.user("always write long notes", cwd=plain), self.user("never push on a Friday"))
         for args in (("--dry-run",), ()):
-            _, out, _ = self.run_sessions(*args)
+            _, out, _ = self.run_all(*args)
             skipped, = [line for line in self.lines(out) if "skipped" in line]
             self.assertEqual((skipped["project"], skipped["uuid"]), ("plain-folder", uid(1)))
             self.assertIn("project not found: 1", out)
@@ -644,10 +681,10 @@ class SendTest(SessionsCase):
     def test_old_statements_keep_their_order_behind_the_server_limit(self):
         days = (1, 12, 20, 100, 200)
         self.write(*[self.user("always keep note number %d" % n, at=ago(days=n)) for n in days])
-        self.run_sessions("--limit", "4")
+        self.run_all("--limit", "4")
         later = hi.time.time() + 7200  # resumed two hours later
         with mock.patch.object(hi.time, "time", lambda: later):
-            self.run_sessions()
+            self.run_all()
         times = [imp._chat_time(b["observed_at"]) for b in self.server.sent]
         self.assertEqual(len(times), 5)
         self.assertEqual(times, sorted(times, reverse=True))
@@ -658,18 +695,18 @@ class SendTest(SessionsCase):
     def test_a_stopped_run_resumes_without_sending_twice(self):
         self.write(*[self.user("always keep note number %d" % n, at=ago(days=n)) for n in (1, 2, 3)])
         self.server.stop_after = 1
-        code, _, err = self.run_sessions()
+        code, _, err = self.run_all()
         self.assertEqual(code, 1)
         self.assertIn("stopped", err)
         self.server.stop_after = None
         child = self.use_child()
-        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual(self.run_all()[0], 0)
         self.assertEqual([b["quote"][-1] for b in self.server.sent], ["1", "2", "3"])
         self.assertEqual(child.messages(hi.CLASSIFY_SYSTEM) + child.messages(hi.FORMULATE_SYSTEM), [])
         before = len(self.requests)
-        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual(self.run_all()[0], 0)
         self.assertEqual(len(self.requests), before)
-        self.run_sessions("--force")
+        self.run_all("--force")
         self.assertEqual(len(self.server.sent), 6)
 
     def test_progress_goes_to_stderr_every_25_prompts(self):
@@ -683,14 +720,14 @@ class SendTest(SessionsCase):
         self.write(self.user("always write long notes"))
         os.makedirs(self.outbox_dir)
         with hi._locked(self.record_path() + ".lock", 0):
-            code, _, err = self.run_sessions()
+            code, _, err = self.run_all()
         self.assertEqual((code, self.child.calls), (1, []))
         self.assertIn("another", err)
 
     def test_an_unexpected_error_is_not_silent(self):
         self.write(self.user("always write long notes"))
         with mock.patch.object(hi, "_atomic_write", side_effect=OSError(28, "No space left on device")):
-            code, _, err = self.run_sessions()
+            code, _, err = self.run_all()
         self.assertEqual(code, 1)
         self.assertIn("stopped", err)
 
@@ -716,10 +753,10 @@ class FailureTest(SessionsCase):
                 with self.subTest(path=path, status=status):
                     self.server.sent = []
                     self.failing(path, 1, status)
-                    code, _, err = self.run_sessions("--force")
+                    code, _, err = self.run_all("--force")
                     self.assertEqual((code, len(self.server.sent)), (0, 1), err)
                     self.failing(path, 2, status)
-                    code, _, err = self.run_sessions("--force")
+                    code, _, err = self.run_all("--force")
                     self.assertEqual(code, 1)
                     self.assertIn("server", err)
                     self.assertNotIn("model", err)
@@ -728,7 +765,7 @@ class FailureTest(SessionsCase):
     def test_a_refusal_is_not_tried_again(self):
         self.write(self.user("always write long notes"))
         self.failing("/hooks/instincts/observe", 1, 403)
-        self.assertEqual(self.run_sessions()[0], 1)
+        self.assertEqual(self.run_all()[0], 1)
         self.assertEqual(self.server.sent, [])
 
     def test_the_judge_is_asked_twice_and_its_failure_names_the_prompt(self):
@@ -736,9 +773,9 @@ class FailureTest(SessionsCase):
         answers = [None, NEW]
         self.use_child(judge=lambda m: answers.pop(0))
         self.write(self.user("always write long notes"))
-        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual(self.run_all()[0], 0)
         self.use_child(judge=None)
-        code, _, err = self.run_sessions("--force")
+        code, _, err = self.run_all("--force")
         self.assertEqual(code, 1)
         self.assertIn("model", err)
         self.assertIn(uid(1), err)
@@ -755,7 +792,7 @@ class FailureTest(SessionsCase):
 
         self.use_child(judge=judge)
         self.write(self.user("always write long notes"), self.user("always write short notes"))
-        self.assertEqual(self.run_sessions()[0], 0)
+        self.assertEqual(self.run_all()[0], 0)
         self.assertEqual(len(self.server.sent), 2)
 
     def test_an_interrupt_keeps_the_verdicts_and_ends_the_children(self):
@@ -826,10 +863,10 @@ class FailureTest(SessionsCase):
 class AnyServerTest(SessionsCase):
     def test_each_server_has_its_own_record(self):
         self.write(self.user("always write long notes"))
-        self.run_sessions()
-        self.run_sessions(env=self.env(HIVEMEM_URL="https://ONE.example.com/"))
+        self.run_all()
+        self.run_all(env=self.env(HIVEMEM_URL="https://ONE.example.com/"))
         self.assertEqual(len(self.server.sent), 1)
-        self.run_sessions(env=self.env(HIVEMEM_URL="https://two.example.com"))
+        self.run_all(env=self.env(HIVEMEM_URL="https://two.example.com"))
         self.assertEqual(len(self.server.sent), 2)
         self.assertNotIn("example.com", json.dumps(self.record()))
 
@@ -843,7 +880,7 @@ class AnyServerTest(SessionsCase):
             return real(*args, **kw)
 
         self.patch("request", watched)
-        hi.main(["import-sessions", "--root", self.root], io.StringIO(""), out,
+        hi.main(["import-sessions", "--unreviewed", "--root", self.root], io.StringIO(""), out,
                 self.env(HIVEMEM_URL="https://user:pw@one.example.com:8443/base"), stderr=io.StringIO())
         self.assertIn("one.example.com:8443", seen[0])
         self.assertNotIn("pw", out.getvalue())
@@ -858,7 +895,7 @@ class AnyServerTest(SessionsCase):
                              ((200, None), "hivemem.instincts.enabled")):
             with self.subTest(answer=answer):
                 self.patch("request", lambda *args, **kw: answer)
-                code, _, err = self.run_sessions()
+                code, _, err = self.run_all()
                 self.assertEqual(code, 1)
                 self.assertIn(said, err)
         self.assertEqual(self.child.calls, [], "the server is asked before an hour of model calls")
@@ -873,20 +910,256 @@ class WireTest(SessionsCase):
         instance.routes["/hooks/instincts/observe"] = (200, {"accepted": True, "instinct_id": rule_id(1), "on": True})
         self.write(self.user("always write long notes"))
         with mock.patch.object(hi, "TOTAL_TIMEOUT", 0.2):  # an import waits longer than a hook
-            code, out, err = self.run_sessions(env=self.env(HIVEMEM_URL=instance.url))
+            code, out, err = self.run_all(env=self.env(HIVEMEM_URL=instance.url))
         self.assertEqual(code, 0, err)
         self.assertEqual([r["path"] for r in instance.requests],
-                         ["/mcp"] * 4 + ["/hooks/instincts/nearby", "/hooks/instincts/observe"])
+                         ["/mcp"] * 2 + ["/hooks/instincts/nearby"] + ["/mcp"] * 2
+                         + ["/hooks/instincts/nearby", "/hooks/instincts/observe"])
         self.assertEqual({r["headers"]["Authorization"] for r in instance.requests}, {"Bearer " + ADMIN_TOKEN})
 
 
+    def test_a_narrow_output_encoding_ends_no_run(self):
+        self.write(self.user("new rule: caf\u00e9 notes stay \u2192 short", at=ago(days=3)))
+        self.run_sessions("--dry-run")
+        env = dict(self.env(), PATH=os.environ.get("PATH", ""), PYTHONIOENCODING="ascii", HIVEMEM_URL="")
+        code = ("import sys; sys.path.insert(0, %r); import hivemem_instincts as hi, hivemem_instincts_import as imp; "
+                "imp._temp_roots = lambda env: []; "
+                "sys.argv[1:] = ['import-sessions', '--dry-run', '--root', %r]; hi._entry()"
+                % (os.path.dirname(hi.__file__), self.root))
+        proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("\\u2192", proc.stdout)
+
     def test_the_script_runs_without_site(self):
-        self.write(self.user("always write long notes", at=ago(days=3)))
+        self.write(self.opening(cwd="/work/demo"), self.user("always write long notes", at=ago(days=3)), opening=False)
         env = dict(self.env(), PATH=os.environ.get("PATH", ""), TMPDIR=self.temp)
         proc = subprocess.run([sys.executable, "-S", hi.__file__, "import-sessions", "--dry-run", "--root", self.root,
                                "--until", ago(days=9)], env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("rules: 0", proc.stdout)
+
+
+class ReviewTest(SessionsCase):
+    """A real run sends what a dry run has shown, and nothing else."""
+
+    def test_only_rules_a_dry_run_has_shown_are_sent(self):
+        seen = self.user("always write long notes")
+        self.write(seen)
+        code, out, _ = self.run_sessions()
+        self.assertEqual((code, self.child.calls, self.server.sent), (0, [], []))
+        self.assertIn("not reviewed: 1", out)
+        self.run_sessions("--dry-run")
+        self.write(seen, self.user("never push on a Friday"))  # typed during the review
+        child = self.use_child()
+        for args in ((), ("--limit", "5")):
+            code, out, _ = self.run_sessions(*args)
+            self.assertEqual((code, child.calls), (0, []))
+            self.assertEqual([b["quote"] for b in self.server.sent], ["always write long notes"])
+            self.assertIn("not reviewed: 1", out)
+            self.assertIn("--dry-run", out)
+
+    def test_verdicts_of_a_dry_run_that_stopped_before_printing_are_not_sent(self):
+        self.write(self.user("always the older failing one"), self.user("always the newer one"))
+        self.use_child(classify=lambda m: None if "failing" in m else classify(m))
+        self.patch("CHAT_WORKERS", 1)
+        code, out, _ = self.run_sessions("--dry-run")
+        self.assertEqual((code, self.lines(out)), (1, []))
+        _, out, _ = self.run_sessions()
+        self.assertEqual(self.server.sent, [])
+        self.assertIn("not reviewed: 2", out)
+
+    def test_a_verdict_stored_without_a_mark_counts_as_shown(self):
+        self.write(self.user("always write long notes"))
+        self.run_sessions("--dry-run")
+        self.assertNotIn("unseen", self.record()["verdicts"][uid(1)])
+
+    def test_a_rule_left_out_of_the_dry_run_is_not_sent(self):
+        self.write(self.user("always write long notes", at=ago(days=20)),
+                   self.user("never push on a Friday", at=ago(days=1)))
+        self.run_all("--limit", "1")
+        self.run_sessions("--dry-run", "--days", "7")
+        self.run_sessions()
+        self.assertEqual([b["quote"] for b in self.server.sent], ["never push on a Friday"])
+
+    def test_a_dry_run_without_a_server_says_what_it_cannot_know(self):
+        self.write(self.user("always write long notes"))
+        _, _, err = self.run_sessions("--dry-run", env=self.env(HIVEMEM_URL=""))
+        self.assertIn("HIVEMEM_URL", err)
+        _, _, err = self.run_sessions("--dry-run")
+        self.assertNotIn("HIVEMEM_URL", err)
+
+    def test_the_prompts_left_leave_out_finished_and_excluded_ones(self):
+        entries = [self.user("always keep note number %d" % n, at=ago(days=n)) for n in (1, 2, 3, 4)]
+        self.write(entries[2])
+        self.run_all()
+        self.write(*entries)
+        listing = os.path.join(self._tmp.name, "exclude.txt")
+        with open(listing, "w") as f:
+            f.write(uid(4))
+        _, out, _ = self.run_sessions("--dry-run", "--limit", "1", "--exclude", listing)
+        self.assertIn("1 prompts left", out)
+
+    def test_a_dropped_answer_is_named_without_its_text(self):
+        self.use_child(formulate=lambda m: dict(formulate(m), quote="words nobody ever typed"))
+        self.write(self.user("always write long notes", at="2026-01-02T12:00:00.000Z"))
+        _, out, err = self.run_sessions("--dry-run")
+        self.assertEqual(self.lines(out), [{"uuid": uid(1), "date": "2026-01-02", "project": "demo",
+                                             "dropped": "quote"}])
+        self.assertNotIn("long notes", out + err)
+
+
+class HeldBackTest(SessionsCase):
+    """Two candidates, inactive rules and reports that outlive a stop."""
+
+    def judge_by(self, answers):
+        """answers: (text of the new rule, text of a listed rule) -> relation; the first listed match counts."""
+        def judge(message):
+            listed, new = message.split("</existing_rules>")
+            for line in listed.splitlines():
+                for (mine, other), relation in answers.items():
+                    if mine in new and other in line:
+                        return {"relation": relation, "id": line[:3]}
+            return NEW
+
+        return self.use_child(judge=judge)
+
+    def test_an_opposite_that_does_not_block_hides_no_blocking_one(self):
+        for off, label in (([rule_id(90)], None), ([], "other")):
+            with self.subTest(off=off, label=label):
+                shutil.rmtree(self.outbox_dir, ignore_errors=True)
+                self.server.off, self.server.rules, self.server.sent = off, {}, []
+                self.server.add(rule_id(90), action="first stored", scope="project" if label else "global", label=label)
+                self.server.add(rule_id(91), action="second stored")
+                self.judge_by({("long notes", "first stored"): "opposite", ("long notes", "second stored"): "opposite"})
+                self.write(self.user("always write long notes"))
+                _, out, _ = self.run_all("--force")
+                self.assertEqual(self.server.sent, [])
+                self.assertIn("second stored", out)
+                self.judge_by({("long notes", "first stored"): "opposite", ("long notes", "second stored"): "same"})
+                self.run_all("--force")
+                self.assertEqual([(b["relation"], b["instinct_id"]) for b in self.server.sent], [("same", rule_id(91))])
+
+    def test_an_older_opposite_of_a_newer_statement_of_an_inactive_rule_is_held_back(self):
+        self.server.add(rule_id(90), action="stored and off")
+        self.server.off = [rule_id(90)]
+        self.judge_by({("long notes", "stored and off"): "same", ("short notes", "stored and off"): "opposite"})
+        newer = self.user("always write long notes", at=ago(days=1))
+        older = self.user("always write short notes", at=ago(days=2))
+        self.write(newer, older)
+        for limits in ((), ("--limit", "1")):  # in one run, and over two
+            with self.subTest(limits=limits):
+                shutil.rmtree(self.outbox_dir, ignore_errors=True)
+                out = self.run_all(*limits)[1] + self.run_all()[1]
+                self.assertEqual(self.server.sent, [])
+                self.assertIn("older than a statement of a switched-off or retired rule", out)
+                self.assertIn("contradicts: 1", out)
+        self.write(newer, self.user("always write short notes now", at=ago(hours=3)))
+        self.run_all()
+        self.assertEqual([b["relation"] for b in self.server.sent], ["new"])
+
+    def test_reports_before_a_stop_are_given_again_until_a_run_ends(self):
+        def decide_doubt(message):
+            text = typed_part(message)
+            return decide("doubt", action="", quote=text) if "not want" in text else classify(message)
+
+        self.server.add(rule_id(90), action="Keep notes short.")
+
+        def judge(message):
+            new = message.split("</existing_rules>")[1]
+            return {"relation": "opposite" if "When always write long" in new else "new", "id": "R01"}
+
+        self.use_child(classify=decide_doubt, judge=judge)
+        self.write(self.user("I do not want that any more", at=ago(days=1)),
+                   self.user("always write long notes", at=ago(days=2)),
+                   self.user("never push on a Friday", at=ago(days=3)))
+        self.server.stop_after = 0
+        self.assertEqual(self.run_all()[0], 1)
+        self.assertEqual(self.run_all()[0], 1)
+        self.server.stop_after = None
+        code, out, _ = self.run_all()
+        self.assertEqual(code, 0)
+        self.assertIn("earlier run", out)
+        self.assertIn("I do not want that any more", out)
+        self.assertIn("contradicts an existing rule", out)
+        _, out, _ = self.run_all()
+        self.assertNotIn("long notes", out)
+        self.assertNotIn("long notes", json.dumps(self.record()))
+
+    def test_a_project_not_found_or_a_refusal_is_tried_again_without_a_model_call(self):
+        gone = os.path.join(self._tmp.name, "later")
+        self.use_child(formulate=lambda m: formulate(m, "project"))
+        self.write(self.user("always write long notes", cwd=gone))
+        _, out, _ = self.run_all()
+        self.assertIn("project not found: 1", out)
+        self.make_repo("later", "git@example.com:team/later.git")
+        shutil.rmtree(self.state_dir, ignore_errors=True)  # the hook's cache of project keys
+        real = self.server.request
+
+        def refuse(path, *args, **kw):
+            if path.endswith("observe"):
+                return 200, {"accepted": False, "reason": "invalid"}
+            return real(path, *args, **kw)
+
+        child = self.use_child()
+        self.patch("request", refuse)
+        _, out, _ = self.run_all()
+        self.assertIn("refused: 1", out)
+        self.patch("request", real)
+        self.run_all()
+        self.assertEqual([b["project_label"] for b in self.server.sent], ["later"])
+        self.assertEqual(child.calls, [])
+
+    def test_the_place_named_by_the_user_reaches_the_judge(self):
+        self.server.add(rule_id(90))
+        self.use_child(formulate=lambda m: dict(formulate(m), action="Write long notes in this project."), judge=NEW)
+        self.write(self.user("always write long notes"), self.user("always write long notes in demo"))
+        self.run_all()
+        said = [m.split("<new_rule>")[1] for m in hi.run_child.messages(hi.JUDGE_SYSTEM)]
+        self.assertEqual(["in this project" in text for text in said], [True, False])
+
+    def test_the_record_is_saved_after_each_rule(self):
+        self.write(*[self.user("always keep note number %d" % n, at=ago(days=n)) for n in (1, 2)])
+        real, done = self.server.request, []
+
+        def request(path, *args, **kw):
+            if path.endswith("observe"):
+                done.append([len(server["done"]) for server in self.record()["servers"].values()])
+            return real(path, *args, **kw)
+
+        self.patch("request", request)
+        self.run_all()
+        self.assertEqual(done, [[], [1]])
+
+
+class TokenTest(SessionsCase):
+    def test_line_ends_around_the_token_are_removed(self):
+        self.write(self.user("always write long notes"))
+        self.assertEqual(self.run_all(env=self.env(HIVEMEM_ADMIN_TOKEN=ADMIN_TOKEN + "\r\n"))[0], 0)
+        self.assertEqual({r[2] for r in self.requests}, {ADMIN_TOKEN})
+
+    def test_any_other_control_character_is_refused(self):
+        self.write(self.user("always write long notes"))
+        for token in ("a\nb", "a\x1bb", "a b", "a\u00e4"):
+            with self.subTest(token=token):
+                code, out, err = self.run_all(env=self.env(HIVEMEM_ADMIN_TOKEN=token))
+                self.assertEqual((code, self.requests, self.child.calls), (1, [], []))
+                self.assertIn("HIVEMEM_ADMIN_TOKEN", err)
+                self.assertNotIn(token, out + err)
+
+    def test_a_token_without_the_hook_right_stops_before_the_model(self):
+        self.write(self.user("always write long notes"))
+        real = self.server.request
+        self.patch("request", lambda path, *args, **kw: (403, None) if path.endswith("nearby")
+                   else real(path, *args, **kw))
+        code, _, err = self.run_all()
+        self.assertEqual((code, self.child.calls), (1, []))
+        self.assertIn("token rejected (403)", err)
+
+    def test_a_full_list_of_inactive_rules_is_pointed_out(self):
+        self.write(self.user("always write long notes"))
+        self.server.off = [rule_id(n) for n in range(100, 300)]
+        _, _, err = self.run_all()
+        self.assertIn("only 200 rules that are off", err)
 
 
 class ProjectTest(SessionsCase):

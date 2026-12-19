@@ -315,15 +315,16 @@ def _stop_on_status(status, endpoint):
         raise _ImportStop("the server has no instinct endpoints (%s answered %d)" % (endpoint, status))
 
 
-def _import_judged(ctx, observation, place_named):
+def _import_judged(ctx, observation, place_named, without=()):
     """(refusal, relation, instinct_id) from nearby and the judge for one observation (place_named as for
-    _judged); refusal says why nearby did not take it, else None. A failed judge is asked once more. Raises
-    _ImportStop when the server is not available, _ModelStop when the judge is not."""
+    _judged, without: ids of rules the judge is not to see); refusal says why nearby did not take it, else
+    None. A failed judge is asked once more. Raises _ImportStop when the server is not available,
+    _ModelStop when the judge is not."""
     rule = {k: observation[k] for k in ("trigger", "action")}
     for _ in range(2):
         ctx.nearby_status, tally = None, {"ok": False, "error": None}
         outcome, relation, instinct_id = hi._judged(ctx, rule, place_named, observation.get("project_key"),
-                                                    _Uncounted(), tally)
+                                                    _Uncounted(), tally, without)
         _stop_on_status(ctx.nearby_status, "nearby")
         if tally["error"] is None:
             break
@@ -393,9 +394,20 @@ def _printer(stream):
     return put
 
 
+def _import_env(env):
+    """env with the admin token as a file with line ends of any kind gives it."""
+    return dict(env, HIVEMEM_ADMIN_TOKEN=(env.get("HIVEMEM_ADMIN_TOKEN") or "").strip())
+
+
 def _import_allowed(options, env, warn):
-    if options["dry_run"] or (env.get("HIVEMEM_URL") and env.get("HIVEMEM_ADMIN_TOKEN")):
+    if options["dry_run"]:
         return True
+    if env.get("HIVEMEM_URL") and env.get("HIVEMEM_ADMIN_TOKEN"):
+        if all("!" <= c <= "~" for c in env["HIVEMEM_ADMIN_TOKEN"]):
+            return True
+        warn("HIVEMEM_ADMIN_TOKEN holds characters that no token has (a control character, a space or a letter "
+             "outside ASCII); nothing was sent")
+        return False
     warn("the import needs HIVEMEM_URL and an admin token in HIVEMEM_ADMIN_TOKEN (the server takes imports "
          "from no other role); nothing was sent. --dry-run works without both")
     return False
@@ -415,7 +427,7 @@ def cmd_import_memories(argv, env, stdout, stderr):
     0 when every file was handled (imported or reported and skipped), 1 when the import did not
     start or stopped, 2 for a usage error. Only HIVEMEM_ADMIN_TOKEN is used: the server takes
     imports from an admin alone. A dry run sends nothing to it and needs neither token nor URL."""
-    say, warn = _printer(stdout), _printer(stderr)
+    say, warn, env = _printer(stdout), _printer(stderr), _import_env(env)
     home = env.get("HOME") or os.path.expanduser("~")
     options, error = _import_args(
         argv, {"dry_run": False, "force": False, "root": os.path.join(home, ".claude", "projects")},
@@ -504,12 +516,21 @@ NOT_CHAT_FLAGS = ("isMeta", "isCompactSummary", "isSidechain", "toolUseResult")
 PROMPT_SOURCES = ("typed", "queued", "sdk", "suggestion_accepted")
 QUEUED_COMMAND = "queued_command"
 MAX_ID_CHARS = 100
+CHAT_FIRST_TIME = 1577836800  # 2020-01-01, before there were any such chats
 
 
-def _temp_root(env):
-    import tempfile
+def _temp_roots(env):
+    return [os.path.realpath(path) for path in ("/tmp", env.get("TMPDIR")) if path]
 
-    return os.path.realpath(env.get("TMPDIR") or tempfile.gettempdir())
+
+def _storable(text):
+    """Whether the server and the disk can take text: no half of a surrogate pair, which JSON can carry, and
+    no NUL."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return "\0" not in text
 
 
 def _block_text(content):
@@ -567,9 +588,20 @@ def _chat_time(value):
     return datetime.datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value).timestamp()
 
 
-def _read_transcript(path, secrets, temp_root, counts):
+def _credible_time(value):
+    """_chat_time, or None for no time, one before CHAT_FIRST_TIME or one in the future."""
+    try:
+        at = _chat_time(value)
+    except (ValueError, OverflowError, OSError):
+        return None
+    return at if CHAT_FIRST_TIME <= at <= time.time() + 86400 else None
+
+
+def _read_transcript(path, secrets, temp_roots, counts):
     """The human prompts of one transcript in their order, each with the assistant's last text before it.
-    Read line by line; nothing else of a line is kept. A session started below temp_root has none."""
+    Read line by line; nothing else of a line is kept. A session started below one of temp_roots has none.
+    An entry with characters that cannot be stored, or without an id or a credible time, is counted and
+    passed over."""
     found, said, started = [], "", False
     with open(path, "rb") as f:
         for line in f:
@@ -580,9 +612,10 @@ def _read_transcript(path, secrets, temp_root, counts):
             if not isinstance(entry, dict):
                 continue
             cwd = entry.get("cwd") if isinstance(entry.get("cwd"), str) else None
-            if cwd and not started:
+            if cwd and not started and _storable(cwd):
                 started = True
-                if _is_below(os.path.realpath(os.path.join("/", cwd)), temp_root):
+                real = os.path.realpath(os.path.join("/", cwd))
+                if any(_is_below(real, temp_root) for temp_root in temp_roots):
                     return []
             if entry.get("type") == "assistant":
                 message = entry.get("message")
@@ -592,14 +625,13 @@ def _read_transcript(path, secrets, temp_root, counts):
             prompt = _human_prompt(entry, counts)
             if prompt is None:
                 continue
-            ids = entry.get("uuid"), entry.get("sessionId")
-            if not all(isinstance(i, str) and 0 < len(i) <= MAX_ID_CHARS and i.isprintable() for i in ids):
-                continue
-            try:
-                at = _chat_time(entry.get("timestamp"))
-            except (ValueError, OverflowError, OSError):
-                continue
             counts["human"] += 1
+            ids = entry.get("uuid"), entry.get("sessionId")
+            at = _credible_time(entry.get("timestamp"))
+            if (at is None or not _storable(prompt["text"]) or not _storable(cwd or "")
+                    or not all(isinstance(i, str) and 0 < len(i) <= MAX_ID_CHARS and i.isprintable() for i in ids)):
+                counts["unusable"] += 1
+                continue
             found.append(dict(prompt, uuid=ids[0], session=ids[1], at=at, cwd=cwd, tail=hi._tail_of(said, secrets)))
     return found
 
@@ -632,11 +664,11 @@ def chat_prompts(root, env, secrets):
     A prompt that stands in several files (a resumed session copies them) counts once, by uuid; one
     sent while Claude was working counts once when it stands there as a user entry too. The order,
     by time over all files, does not depend on the files' names."""
-    counts = {"human": 0, "without origin": 0, "unreadable files": 0}
-    files, temp_root = [], _temp_root(env)
+    counts = {"human": 0, "without origin": 0, "unusable": 0, "unreadable files": 0}
+    files, temp_roots = [], _temp_roots(env)
     for path in _transcript_files(root):
         try:
-            files.append(_read_transcript(path, secrets, temp_root, counts))
+            files.append(_read_transcript(path, secrets, temp_roots, counts))
         except OSError:
             counts["unreadable files"] += 1
     entered = {(p["session"], p["text"].strip()) for found in files for p in found if p["shape"] == "user"}
@@ -661,8 +693,9 @@ CHAT_LIST_LIMIT = 200  # the most rules the instincts tool returns
 # order of old statements around. They are sent as this old, one second apart.
 CHAT_OLD_AGE = 13 * 86400
 CHAT_CLOCK_SECONDS = 20 * 3600  # how long a resumed import counts from the first run's start
-CHAT_USAGE = ("import-sessions [--dry-run] [--days N] [--until ISO-TIME] [--limit N] [--exclude FILE] [--force] "
-              "[--root DIR]")
+CHAT_RETRIED = ("project not found", "refused")  # not finished: a later run tries again, from the cached verdict
+CHAT_USAGE = ("import-sessions [--dry-run | --unreviewed] [--days N] [--until ISO-TIME] [--limit N] "
+              "[--exclude FILE] [--force] [--root DIR]")
 
 
 class ChatRecord:
@@ -671,8 +704,10 @@ class ChatRecord:
     "verdicts", shared by all servers: prompt uuid -> what the model calls gave, until the prompt is
     finished. It holds the checked rule and quote, never the prompt. "servers", by a hash of the
     address: "done" (uuid -> outcome of every finished prompt), "supports" (chat session -> ids of
-    the rules it supports), "rules" (rule id -> time of its newest statement seen here) and "clock"
-    (the start of the import, see clock()). One run at a time uses it: its whole run holds a lock."""
+    the rules it supports), "rules" (rule id -> time of its newest statement seen here), "reports" (uuid
+    -> what was printed about it, until a run comes to its end) and "clock" (the start of the import, see
+    clock()). A verdict no dry run has printed yet is marked "unseen". One run at a time uses it: its
+    whole run holds a lock."""
 
     def __init__(self, directory, url, key):
         self.dir = directory
@@ -686,7 +721,7 @@ class ChatRecord:
         self.server_key = hi._digest(_server_address(url)) if url else None
         stored = self.data["servers"].get(self.server_key)
         self.server = stored if isinstance(stored, dict) else {}
-        for name in ("done", "supports", "rules"):
+        for name in ("done", "supports", "rules", "reports"):
             if not isinstance(self.server.get(name), dict):
                 self.server[name] = {}
 
@@ -699,21 +734,30 @@ class ChatRecord:
         return verdict if isinstance(verdict, dict) and verdict.get("key") == self.key else None
 
     def put_verdict(self, uuid, verdict):
-        self.data["verdicts"][uuid] = dict(verdict, key=self.key)
+        self.data["verdicts"][uuid] = dict(verdict, key=self.key, unseen=True)
         self.save()
 
-    def finish(self, uuid, outcome):
+    def reviewed(self, uuid):
+        verdict = self.verdict(uuid)
+        return verdict is not None and not verdict.get("unseen")
+
+    def finish(self, uuid, outcome, report=None):
         self.data["servers"][self.server_key] = self.server
         self.server["done"][uuid] = outcome
         self.data["verdicts"].pop(uuid, None)
+        if report:
+            self.server["reports"][uuid] = report
 
     def supports(self, session, instinct_id):
         return instinct_id in self.server["supports"].get(session, ())
 
     def stated(self, session, instinct_id, at):
-        """Remembers that the chat said the rule at that time."""
+        """Remembers that the chat said the rule at that time and supports it."""
         if not self.supports(session, instinct_id):
             self.server["supports"].setdefault(session, []).append(instinct_id)
+        self.heard(instinct_id, at)
+
+    def heard(self, instinct_id, at):
         self.server["rules"][instinct_id] = max(at, self.server["rules"].get(instinct_id, at))
 
     def clock(self):
@@ -783,6 +827,8 @@ def _chat_verdict(ctx, prompt, label):
         return {"verdict": "dropped", "reason": reasons.names[0]}
     if found is None:
         return {"verdict": "none"}
+    if not all(_storable(text) for text in [found["quote"], *(found["rule"] or {}).values()]):
+        return {"verdict": "dropped", "reason": "characters"}
     if found["rule"] is None:
         return {"verdict": "doubt", "quote": found["quote"]}
     return {"verdict": "rule", "rule": found["rule"], "quote": found["quote"],
@@ -874,6 +920,16 @@ def _inactive_rules(ctx, warn):
     return inactive
 
 
+def _check_server(ctx, warn):
+    """Asks what the import will need, with a fixed text: the tool list refuses a hook token and nearby any
+    other but an admin's, so a wrong token or server shows before the first model call."""
+    _inactive_rules(ctx, warn)
+    status, _ = ctx.send("/hooks/instincts/nearby", {"text": "When checking the connection"})
+    _stop_on_status(status, "nearby")
+    if not 200 <= status < 300:
+        raise _ImportStop("the server was not available (nearby, status %d)" % status)
+
+
 def _rule_text(rule):
     return " ".join(("%s -> %s" % (rule["trigger"], rule["action"])).split())
 
@@ -882,27 +938,38 @@ def _send_chat_rule(ctx, observation, place_named, prompt, inactive, record):
     """(counter, message) for one rule: nearby, the judge and, unless that forbids it, observe.
 
     The rules go out newest first and an import never replaces a rule, so the latest statement stays. An
-    opposite is held back only where the stored rule is on and applies; elsewhere it is a new rule."""
+    opposite is held back where the stored rule is on and applies, or was stated again later than this
+    prompt while it is switched off. Any other opposite says nothing about the remaining candidates, so
+    the judge is asked again without it."""
     switched_off = "not active", "matches a switched-off or retired rule, not active"
-    refusal, relation, instinct_id = _import_judged(ctx, observation, place_named)
-    if refusal is not None:
-        return "refused", refusal
-    if relation == "same":
-        if instinct_id in inactive:
-            return switched_off
-        if record.supports(prompt["session"], instinct_id):
-            record.stated(prompt["session"], instinct_id, prompt["at"])
-            return "already supported by the same chat", None
-    elif relation == "opposite":
-        stored = ctx.judged
+    without = set()
+    while True:
+        refusal, relation, instinct_id = _import_judged(ctx, observation, place_named, without)
+        if refusal is not None:
+            return "refused", refusal
+        if relation != "opposite":
+            break
+        stored, known = ctx.judged, record.server["rules"].get(instinct_id)
         elsewhere = (stored.get("scope_kind") == "project" and bool(stored.get("project_label"))
                      and stored["project_label"] != observation.get("project_label"))
-        if instinct_id not in inactive and not elsewhere:
-            known = record.server["rules"].get(instinct_id)
-            return "contradicts", "%s | stored rule %s: %s" % (
-                "NEWER statement not applied, change by hand" if known is not None and prompt["at"] > known
-                else "contradicts an existing rule, not imported", instinct_id, _rule_text(stored))
-        relation, instinct_id = "new", None
+        reason = None
+        if elsewhere:
+            pass
+        elif instinct_id not in inactive:
+            reason = ("NEWER statement not applied, change by hand" if known is not None and prompt["at"] > known
+                      else "contradicts an existing rule, not imported")
+        elif known is not None and prompt["at"] < known:
+            reason = "older than a statement of a switched-off or retired rule that it contradicts, not imported"
+        if reason:
+            return "contradicts", "%s | stored rule %s: %s" % (reason, instinct_id, _rule_text(stored))
+        without.add(instinct_id)
+    if relation == "same":
+        if instinct_id in inactive:
+            record.heard(instinct_id, prompt["at"])
+            return switched_off
+        if record.supports(prompt["session"], instinct_id):
+            record.heard(instinct_id, prompt["at"])
+            return "already supported by the same chat", None
     answer = _import_observe(ctx, observation, relation, instinct_id)
     if answer.get("accepted") is not True:
         return "refused", "refused by the server (%s)" % answer.get("reason")
@@ -930,13 +997,16 @@ def _positive_arg(text):
 def cmd_import_sessions(argv, env, stdout, stderr):
     """Imports the rules a user stated in the Claude Code chats whose transcripts are still on this machine.
     Returns the exit code, as import-memories does; 1 also when no transcript has a known format. Two
-    steps: the model reads every prompt (4 at a time, verdicts are cached), then the rules go to the
-    server one by one, newest first. A dry run ends after the first and prints the rules."""
-    say, warn = _printer(stdout), _printer(stderr)
+    steps: in a dry run the model reads every prompt (4 at a time, verdicts are cached) and the rules are
+    printed; the real run sends these rules, newest first, and no others. --unreviewed does both at once."""
+    for stream in (stdout, stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")  # a narrow terminal encoding ends no run
+    say, warn, env = _printer(stdout), _printer(stderr), _import_env(env)
     config = env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude")
     options, error = _import_args(
-        argv, {"dry_run": False, "force": False, "days": None, "until": None, "limit": None, "exclude": set(),
-               "root": os.path.join(config, "projects")},
+        argv, {"dry_run": False, "unreviewed": False, "force": False, "days": None, "until": None, "limit": None,
+               "exclude": set(), "root": os.path.join(config, "projects")},
         {"days": _positive_arg, "until": _chat_time, "limit": _positive_arg, "exclude": _exclude_arg,
          "root": _directory_arg}, CHAT_USAGE)
     if error:
@@ -954,10 +1024,10 @@ def cmd_import_sessions(argv, env, stdout, stderr):
                              hi.FORMULATE_SYSTEM, hi.FORMULATE_SCHEMA)))
     try:
         prompts, found = chat_prompts(options["root"], env, ctx.secrets)
-        if not found["human"]:
+        if found["human"] == found["unusable"]:
             warn("no entry below %s has the expected format of a typed prompt: there are no chats, or this version of "
-                 "Claude Code writes its transcripts in another format (entries without an origin: %d)"
-                 % (options["root"], found["without origin"]))
+                 "Claude Code writes its transcripts in another format (entries without an origin: %d, "
+                 "unusable: %d)" % (options["root"], found["without origin"], found["unusable"]))
             return 1
         unknown = options["exclude"] - {p["uuid"] for p in prompts}
         if unknown:
@@ -980,12 +1050,40 @@ def cmd_import_sessions(argv, env, stdout, stderr):
     return 1
 
 
+def _chat_batch(options, wanted, record):
+    """(prompts to handle, counts, number left for later) of the wanted prompts, newest first.
+
+    A run that may read takes the unread ones up to --limit; nothing older than the first unread one
+    beyond it goes along, since that one could say the opposite. Any other run takes only what a dry run
+    has shown."""
+    reads = options["dry_run"] or options["unreviewed"]
+    batch, unread, left = [], 0, 0
+    counts = {"not reviewed": 0, "excluded": 0, "already finished": 0}
+    for prompt in wanted:
+        uuid = prompt["uuid"]
+        if uuid in options["exclude"]:
+            counts["excluded"] += 1
+            if not options["dry_run"]:
+                record.finish(uuid, "excluded")
+        elif uuid in record.server["done"] and not options["force"]:
+            counts["already finished"] += 1
+        elif not reads:
+            if record.reviewed(uuid):
+                batch.append(prompt)
+            else:
+                counts["not reviewed"] += 1
+        else:
+            unread += record.verdict(uuid) is None
+            if left or options["limit"] is not None and unread > options["limit"]:
+                left += 1
+            else:
+                batch.append(prompt)
+    return batch, counts, left
+
+
 def _import_chats(ctx, options, prompts, found, record, say, warn):
     """Both steps of cmd_import_sessions for the prompts (newest first) not finished yet."""
     dry_run, projects = options["dry_run"], {}
-    counts = dict.fromkeys(("rules", "imported", "already supported by the same chat", "not active", "contradicts",
-                            "refused", "project not found", "doubt without a rule", "dropped", "no rule", "excluded",
-                            "already finished"), 0)
 
     def project_of(prompt):
         cwd = prompt["cwd"]
@@ -993,65 +1091,58 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
             projects[cwd] = _chat_project(cwd, ctx.env, ctx.dir)
         return projects[cwd]
 
-    batch, unread, left = [], 0, 0
     since = time.time() - options["days"] * 86400 if options["days"] else None
     wanted = [p for p in prompts if (since is None or p["at"] >= since)
               and (options["until"] is None or p["at"] < options["until"])]
-    for n, prompt in enumerate(wanted):
-        uuid = prompt["uuid"]
-        if uuid in options["exclude"]:
-            counts["excluded"] += 1
-            if not dry_run:
-                record.finish(uuid, "excluded")
-        elif uuid in record.server["done"] and not options["force"]:
-            counts["already finished"] += 1
-        else:
-            if record.verdict(uuid) is None:
-                if unread == options["limit"]:
-                    # Nothing older goes out before this one is read: it could say the opposite.
-                    left = len(wanted) - n
-                    break
-                unread += 1
-            batch.append(prompt)
+    batch, passed, left = _chat_batch(options, wanted, record)
+    counts = dict.fromkeys(("rules", "imported", "already supported by the same chat", "not active", "contradicts",
+                            "refused", "project not found", "doubt without a rule", "dropped", "no rule"), 0)
+    counts.update(passed)
+    if dry_run and not ctx.env.get("HIVEMEM_URL"):
+        warn("HIVEMEM_URL is not set: which prompts are already imported is not known, so they are listed again")
+    if not dry_run and record.server["reports"]:
+        say("reported by an earlier run that stopped:")
+        for report in record.server["reports"].values():
+            say(hi.scrub(report, ctx.secrets))
+        say("end of the earlier reports")
     if batch and not dry_run:
         say("importing into %s" % hi.scrub(_server_address(ctx.env["HIVEMEM_URL"]), ctx.secrets))
-        if unread:
-            _inactive_rules(ctx, warn)  # a wrong token or server shows before the model calls, not after
+        _check_server(ctx, warn)
     _read_chats(ctx, batch, project_of, record, warn)
 
-    clock = record.clock()
-    oldest = clock - CHAT_OLD_AGE
+    oldest = record.clock() - CHAT_OLD_AGE
     old_rank = {p["uuid"]: n for n, p in enumerate(p for p in prompts if p["at"] < oldest)}
     inactive = None
     try:
         for n, prompt in enumerate(batch, start=1):
             verdict, uuid = record.verdict(prompt["uuid"]), prompt["uuid"]
             kind, rule, quote = verdict["verdict"], verdict.get("rule"), verdict.get("quote")
-            key, label = verdict.get("project_key"), verdict.get("project_label")
+            key, label, place_named = (verdict.get(k) for k in ("project_key", "project_label", "place_named"))
             if not key:
                 key, label = project_of(prompt)
+                if key and kind == "rule":
+                    place_named = hi.names_place(prompt["text"], label)  # its name was not known before
             shown = {"uuid": uuid, "date": _local_iso(prompt["at"])[:10],
                      "project": hi.scrub(label or os.path.basename((prompt["cwd"] or "").rstrip("/")), ctx.secrets)}
+            reason, report = verdict.get("reason"), None
             # A dry run may not have known the tokens that the real run has.
             texts = [quote] + ([rule["trigger"], rule["action"], rule["why"]] if rule else [])
             if any(hi.contains_secret(text, ctx.secrets) for text in texts):
-                kind = "dropped"
+                kind, reason = "dropped", "secret"
             if kind == "none":
                 outcome = "no rule"
             elif kind == "dropped":
-                outcome = "dropped"
+                outcome, report = "dropped", json.dumps(dict(shown, dropped=reason))
             elif kind == "doubt":
-                outcome = "doubt without a rule"
-                say(json.dumps(dict(shown, doubt=quote), ensure_ascii=False))
+                outcome, report = "doubt without a rule", json.dumps(dict(shown, doubt=quote), ensure_ascii=False)
             else:
                 counts["rules"] += 1
                 line = dict(shown, **rule, quote=quote)
-                if rule["scope"] == "project" and not key:
-                    outcome = "project not found"  # the server would store it as global
-                    say(json.dumps(dict(line, skipped=NOT_FOUND), ensure_ascii=False))
+                if rule["scope"] == "project" and not key:  # the server would store it as global
+                    outcome = "project not found"
+                    report = json.dumps(dict(line, skipped=NOT_FOUND), ensure_ascii=False)
                 elif dry_run:
-                    outcome = None
-                    say(json.dumps(line, ensure_ascii=False))
+                    outcome, report = None, json.dumps(line, ensure_ascii=False)
                 else:
                     if inactive is None:
                         inactive = _inactive_rules(ctx, warn)
@@ -1059,28 +1150,34 @@ def _import_chats(ctx, options, prompts, found, record, say, warn):
                     observation = _import_entry(rule, quote, "chat/%s/%s" % (prompt["session"], uuid), key, label,
                                                 _local_iso(at))
                     try:
-                        outcome, message = _send_chat_rule(ctx, observation, verdict["place_named"], prompt,
-                                                           inactive, record)
+                        outcome, message = _send_chat_rule(ctx, observation, place_named, prompt, inactive, record)
                     except _ImportStop as stop:
                         raise _at_prompt(stop, prompt) from None
                     if message:
-                        say(hi.scrub("%s %s (%s): %s | %s" % (shown["date"], uuid, shown["project"], _rule_text(rule),
-                                                           message), ctx.secrets))
+                        report = hi.scrub("%s %s (%s): %s | %s" % (shown["date"], uuid, shown["project"],
+                                                                   _rule_text(rule), message), ctx.secrets)
+            if report:
+                say(report)
             if outcome:
                 counts[outcome] += 1
-            if not dry_run:
-                record.finish(uuid, outcome)
+            if dry_run:
+                verdict.pop("unseen", None)
+            elif outcome not in CHAT_RETRIED:
+                record.finish(uuid, outcome, report if outcome != "imported" else None)
                 if kind == "rule":
                     record.save()
-                if n % CHAT_PROGRESS == 0:
-                    warn("handled %d of %d prompts" % (n, len(batch)))
+            if not dry_run and n % CHAT_PROGRESS == 0:
+                warn("handled %d of %d prompts" % (n, len(batch)))
+        record.server["reports"] = {}  # this run came to its end: all of it has been printed
     finally:
-        if not dry_run:
-            record.save()
+        record.save()
     if left:
         say("%d prompts left: run the command again for the older ones" % left)
+    if counts["not reviewed"]:
+        say("%d prompts were not sent, because no dry run has shown what is in them: run --dry-run first, or use "
+            "--unreviewed to read and send in one go" % counts["not reviewed"])
     say("done: " + ", ".join("%s: %d" % item for item in counts.items()))
-    if found["unreadable files"] or found["without origin"]:
+    if found["unreadable files"] or found["without origin"] or found["unusable"]:
         warn("not read: %(unreadable files)d files; passed over: %(without origin)d entries without an origin (older "
-             "format or not typed)" % found)
+             "format or not typed); unusable entries: %(unusable)d" % found)
     return 0

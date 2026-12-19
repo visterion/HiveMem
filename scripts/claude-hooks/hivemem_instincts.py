@@ -1595,10 +1595,11 @@ def _server_outcome(ctx, status, health):
     return DROPPED
 
 
-def _judged(ctx, rule, place_named, project, health, tally):
+def _judged(ctx, rule, place_named, project, health, tally, without=()):
     """(outcome, relation, instinct_id): nearby, then one judge call when there are candidates.
     place_named: what names_place says of the user's text, None when unknown (see rule_for_judge).
-    ctx.judged is the rule the judge named, as nearby gave it."""
+    without holds the ids of candidates to leave out. ctx.judged is the rule the judge named, as nearby
+    gave it."""
     ctx.judged = None
     status, data = ctx.send("/hooks/instincts/nearby", _without_none({"project_key": project, "text": rule["trigger"]}))
     ctx.nearby_status = status
@@ -1606,7 +1607,8 @@ def _judged(ctx, rule, place_named, project, health, tally):
     if outcome is not None:
         return outcome, None, None
     items = data.get("items") if isinstance(data, dict) else None
-    items = [i for i in (items if isinstance(items, list) else []) if _valid_rule(i)][:MAX_CANDIDATES]
+    items = [i for i in (items if isinstance(items, list) else []) if _valid_rule(i) and i["id"] not in without]
+    items = items[:MAX_CANDIDATES]
     if not items:
         return None, "new", None
     if ctx.trip_child_breaker and Breaker(ctx.dir, CHILD_BREAKER).open():
