@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 
-const ROUTES = ['/', '/hive', '/graph', '/realms', '/photos', '/scans', '/timemachine', '/queen', '/settings']
+const ROUTES = ['/', '/hive', '/graph', '/realms', '/photos', '/scans', '/timemachine', '/queen', '/settings', '/upload']
 const VIEWPORTS = [
   { name: 'mobile', width: 390, height: 844 },
   { name: 'tablet', width: 768, height: 1024 },
