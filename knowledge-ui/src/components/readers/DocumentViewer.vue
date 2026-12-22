@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useGestureZoom } from '../../composables/useGestureZoom'
 import { useReaderStore } from '../../stores/reader'
 import ViewerToolbar from './ViewerToolbar.vue'
+import StateMessage from '../shell/StateMessage.vue'
 
 const props = defineProps<{ url: string; kind: 'pdf' | 'image'; filename?: string }>()
 
@@ -246,10 +247,9 @@ watch(page, n => {
       @pointerup="onPointerUp" @pointercancel="onPointerCancel"
       @wheel="onWheel" @dblclick="onDblClick"
     >
-      <div v-if="error" class="dv-error" data-test="dv-error">
-        <p>{{ $t('reader.viewer.loadError') }}</p>
-        <a class="hm-btn dv-download" :href="url" :download="filename || ''">{{ $t('reader.viewer.download') }}</a>
-      </div>
+      <StateMessage v-if="error" data-test="dv-error" :title="$t('reader.viewer.loadError')">
+        <a class="hm-btn" :href="url" :download="filename || ''">{{ $t('reader.viewer.download') }}</a>
+      </StateMessage>
 
       <img
         v-else-if="kind === 'image'"
@@ -289,6 +289,4 @@ watch(page, n => {
 /* The PDF canvas sizes itself explicitly (re-rasterised per zoom level), so it
    must NOT be clamped to the surface — once zoomed in its CSS box exceeds it. */
 .dv-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--honey-text); pointer-events: none; }
-.dv-error { color: var(--text-1); text-align: center; padding: 24px; }
-.dv-download { margin-top: 16px; }
 </style>

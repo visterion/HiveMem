@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { useApi } from '../api/useApi'
+import { i18n } from '../i18n'
 import { useCellStore } from './cell'
 import { useReaderStore } from './reader'
 import { useUiStore } from './ui'
@@ -438,7 +439,7 @@ export const useScansStore = defineStore('scans', {
         try { await cells.load(id) } catch { /* handled below */ }
         if (cells.currentId !== id) {
           this.openId = null
-          useUiStore().pushToast('error', 'Document could not be loaded')
+          useUiStore().pushToast('error', i18n.global.t('reader.viewer.loadError'))
           return
         }
       }

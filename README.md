@@ -58,8 +58,8 @@ as `pending` tunnels. The same runtime also hosts the **[inbox archivist](docume
 which fully-automatically files cells out of the `inbox` staging realm (triggered
 right after enrichment settles, plus a daily safety-net run) — its moves are
 logged with a reason and reversible, not proposals awaiting approval. An
-admin-only **Queen log** UI (`/queen`) shows run history, event timelines, and
-the proposal queue for all three agents. Still to come: a conversation UI that
+admin-only **Queen** page (`/queen`) shows the proposal queue, scans that need
+another look, run history with event timelines, and what the archivist filed. Still to come: a conversation UI that
 teaches the Queen your per-realm preferences, and further Bee types (stale-fact,
 duplicate-cell, blueprint-drift).
 
@@ -155,7 +155,7 @@ Published figures as read from the linked pages on 2026-11-15.
 - **[Auto-Inject Hook for Claude Code](documentation/hook/)** — Relevant memories injected into every session automatically, before you even ask.
 - **[Instincts](documentation/instincts.md)** — Rules you state while working ("always ask before deleting") are recognised, kept with their evidence, scaled down when you doubt them, and brought back in later sessions. Rules from old chats can be imported once with `/instincts-import`. Opt-in.
 - **[Full instance portability](documentation/backup.md)** — Export the entire HiveMem instance (Postgres + attachments + identity) into one tar.gz, restore it on another host with one command. Mission promise made provable.
-- **In-browser cell editor + Obsidian import** — edit any cell inline (CodeMirror, append-only `revise_cell` with a pre-save diff), create cells, manage tags/tunnels, export a cell as `.md`, and **bulk-import an Obsidian vault** from a `.zip`: each note becomes a cell, `[[wiki-links]]` become tunnels (missing targets stubbed), `#tags` become tags, and frontmatter `created` becomes `valid_from`. Fully client-side — no backend changes.
+- **In-browser cell editor + Obsidian import** — edit any cell inline (CodeMirror, append-only `revise_cell` with a pre-save diff), create cells, manage tags/tunnels, export a cell as `.md`, and **bulk-import an Obsidian vault** from a `.zip` (on the settings page): each note becomes a cell, `[[wiki-links]]` become tunnels (missing targets stubbed), `#tags` become tags, and frontmatter `created` becomes `valid_from`. Fully client-side — no backend changes.
 - **Bilingual UI** (German/English, German-first) with a backend-configured default language.
 
 → **[Get started](documentation/getting-started.md)**
@@ -185,7 +185,7 @@ for details on every 🟡 / 🔴 row.
 | [OAuth Custom Connector](documentation/oauth.md) | ✅ Stable | RFC 8414 / 9728 discovery, PKCE; Claude.ai, ChatGPT, and Grok supported (Gemini not — no custom MCP connectors from Google) |
 | Temporal Knowledge Graph | 🟡 Partial | bi-temporal facts and multi-hop traversal ship; automatic contradiction detection (throttled two-stage Vistierie sweep, `resolve_contradiction`, deterministic freshness) is implemented end-to-end but **not yet verified against a live Vistierie run**; gated off by default (`hivemem.contradiction.enabled=false`) |
 | Privacy by Realm — model routing | 🟡 Partial | data segregation by realm works; **per-realm enforcement of "stays on local models" is not yet wired into the LLM call path** |
-| Queen + Bees periodic agent | 🟡 Partial | Queen + isolated-cell-Bee run on Vistierie's agent runtime (cron, subagent dispatch, run/cost audit, kill switch); proposals land as `pending` tunnels via the approval workflow. An admin-only Queen-log UI (`/queen`) shows runs + event timelines and the proposal approval queue. **Still missing: preference UI, further Bee types.** |
+| Queen + Bees periodic agent | 🟡 Partial | Queen + isolated-cell-Bee run on Vistierie's agent runtime (cron, subagent dispatch, run/cost audit, kill switch); proposals land as `pending` tunnels via the approval workflow. An admin-only Queen page (`/queen`) shows the proposal approval queue, the scan review, runs + event timelines and the archivist's log. **Still missing: preference UI, further Bee types.** |
 | [Consumption folder — auto document separation](documentation/consumption.md) | ✅ Stable | Drop a stack of mixed scans into a network folder; HiveMem ingests off a bounded worker pool, OCRs each page (auto-oriented), and uses a Vistierie LLM agent to split by content — no separator/barcode sheets. High-confidence splits → `committed`, low-confidence → `pending`. The HiveMem→Vistierie run contract is reconciled; live in production. Reassembly of non-contiguous/shuffled pages is a separate roadmap item. |
 | [Inbox Archivist](documentation/archivist.md) | ✅ Stable | Vistierie agent auto-classifies `inbox` cells (realm/signal/topic) once enrichment settles, plus a daily safety-net cron; guarded webhooks require a reason on every move/skip; moves are logged (`archivist_log` MCP tool) and reversible. |
 

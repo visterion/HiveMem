@@ -212,7 +212,8 @@ onMounted(async () => {
   timer = window.setInterval(refreshSafe, 10_000)
   const ok = await refreshSafe()
   ready.value = true
-  if (!ok) ui.pushToast('error', t('common.loadFailed'))
+  // The first tab says it on its own; a failure behind another tab needs the toast.
+  if (!ok && !store.pendingFailed) ui.pushToast('error', t('common.loadFailed'))
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>

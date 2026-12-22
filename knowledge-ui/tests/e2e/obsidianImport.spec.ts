@@ -53,8 +53,8 @@ test.describe('obsidian import (SP4)', () => {
     await expect(done).toBeVisible({ timeout: 50000 })
     // 52 cells + 1 stub (Orphan); 51 sequential links + 1 orphan link = 52 tunnels
     await expect(done).toContainText('52 cells')
-    await expect(done).toContainText('1 link stubs')
-    await expect(done).toContainText('52 tunnels')
+    await expect(done).toContainText('link targets added: 1')
+    await expect(done).toContainText('52 links')
   })
 
   test('is reachable from the settings page', async ({ page }) => {

@@ -172,4 +172,10 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
   .up-hint-mouse { display:none; }
   .up-actions { width:100%; max-width:320px; flex-direction:column; }
 }
+/* Phone on its side: both buttons in one row, so that neither ends up below the bar. */
+@media (pointer:coarse) and (max-height: 500px) {
+  .up-drop { min-height:0; gap:12px; margin-top:12px; padding:16px; }
+  .up-actions { max-width:440px; flex-flow:row nowrap; }
+  .up-actions .hm-btn { flex:1; }
+}
 </style>

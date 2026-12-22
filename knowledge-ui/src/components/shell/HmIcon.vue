@@ -12,7 +12,6 @@ const PATHS: Record<string, string> = {
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/>',
   queen: '<path d="M4 18h16M5 18l-1.5-8 4 3L12 6l4.5 7 4-3L19 18"/><circle cx="3.5" cy="9" r="1.1"/><circle cx="20.5" cy="9" r="1.1"/><circle cx="12" cy="4.5" r="1.1"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7.3 7.3 0 0 0-2.2-1.3L14.4 2H9.6l-.4 2.5a7.3 7.3 0 0 0-2.2 1.3l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.6l-2 1.5 2 3.4 2.3-1a7.3 7.3 0 0 0 2.2 1.3l.4 2.5h4.8l.4-2.5a7.3 7.3 0 0 0 2.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.3Z"/>',
-  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 .7-2 .7 2"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
@@ -22,8 +21,6 @@ const PATHS: Record<string, string> = {
   chevdown: '<path d="m6 9 6 6 6-6"/>',
   sort: '<path d="M4 6h16M4 12h10M4 18h6"/>',
   check: '<path d="M5 12l4.5 4.5L19 7"/>',
-  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
-  cloud: '<path d="M7 18a4 4 0 0 1 0-8 5 5 0 0 1 9.6-1.5A3.5 3.5 0 0 1 17 18Z"/>',
   upload: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   // a honeycomb cluster, not the single cube of `realms`
   hive: '<path d="M7.3 3.6L10.76 5.6L10.76 9.6L7.3 11.6L3.84 9.6L3.84 5.6zM16.7 3.6L20.16 5.6L20.16 9.6L16.7 11.6L13.24 9.6L13.24 5.6zM12 11.9L15.46 13.9L15.46 17.9L12 19.9L8.54 17.9L8.54 13.9z"/>',

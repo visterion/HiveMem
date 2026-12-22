@@ -83,8 +83,8 @@ about a move is destructive:
 - The admin-only `archivist_log` MCP tool (see [Tools](tools.md)) surfaces
   the full move/skip log, newest first, so an admin can review — or manually
   correct — anything the archivist did.
-- Admin-only Queen-log UI (`/queen`) shows the archivist's runs alongside the
-  Queen's and other Bees', including run history and timing.
+- The admin-only Queen page (`/queen`) shows the archivist's runs alongside the
+  Queen's and other Bees' (tab "Runs"), and its move/skip log (tab "Inbox filing").
 
 This is the same design principle used elsewhere in HiveMem's agent fleet:
 full automation is fine as long as every write is reasoned, logged, and

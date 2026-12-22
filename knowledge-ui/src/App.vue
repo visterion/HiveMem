@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
 import { useAuthStore } from './stores/auth'
 import { useUiStore } from './stores/ui'
-import { useCanvasStore } from './stores/canvas'
 import { usePrefsStore } from './stores/prefs'
 import { loadAuthMode } from './api/authMode'
 import { clearReauthGuard } from './api/reauth'
@@ -13,7 +12,6 @@ import AppShell from './components/shell/AppShell.vue'
 const { t } = useI18n()
 const auth = useAuthStore()
 const ui = useUiStore()
-const canvas = useCanvasStore()
 const prefs = usePrefsStore()
 const vTheme = useTheme()
 watch(() => prefs.theme, (v) => {
@@ -39,21 +37,6 @@ async function initAuth(forced = false) {
   } catch { authError.value = true }
 }
 onMounted(() => initAuth())
-
-// canvas.loadTopLevel() can fail the same way any other API call can (network/
-// backend restart); an unhandled rejection here used to just vanish, leaving
-// the snackbar dismissed with no feedback that the reload didn't happen.
-function onSnackbarReload() {
-  try {
-    const r = canvas.loadTopLevel()
-    if (r && typeof (r as Promise<unknown>).catch === 'function') {
-      (r as Promise<unknown>).catch(() => ui.pushToast('error', t('common.actionFailed')))
-    }
-  } catch {
-    ui.pushToast('error', t('common.actionFailed'))
-  }
-  ui.toast = null
-}
 
 function onToastAction() {
   const run = ui.toast?.action?.run
@@ -83,7 +66,7 @@ function onToastAction() {
       {{ ui.toast.text }}
       <template #actions>
         <v-btn v-if="ui.toast.action" variant="text" data-test="toast-action" @click="onToastAction">{{ ui.toast.action.label }}</v-btn>
-        <v-btn v-else variant="text" @click="onSnackbarReload">{{ t('common.reload') }}</v-btn>
+        <v-btn v-else variant="text" data-test="toast-close" @click="ui.toast = null">{{ t('common.close') }}</v-btn>
       </template>
     </v-snackbar>
   </v-app>

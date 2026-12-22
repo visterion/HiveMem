@@ -186,7 +186,7 @@ defineExpose({
 .sr-inner { max-width:848px; margin:0 auto; padding:0 24px 40px; }
 .sr-bar { position:sticky; top:0; z-index:5; display:flex; gap:12px; margin:0 -24px; padding:16px 24px 12px; background:var(--bg-0); }
 .sr-field { flex:1; min-width:0; height:48px; display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--text-2);
-  background:var(--bg-3); border:1px solid var(--line-2); border-radius:12px; }
+  background:var(--bg-2); border:1px solid var(--line-2); border-radius:12px; }
 .sr-field:focus-within { border-color:var(--honey); box-shadow:0 0 0 1px var(--honey); }
 .sr-field > svg { flex:none; }
 .sr-field input { flex:1; min-width:0; height:46px; padding:0; border:none; outline:none; background:none; color:var(--text-0); font-size:16px; appearance:none; }

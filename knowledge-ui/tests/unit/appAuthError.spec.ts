@@ -9,7 +9,6 @@ import { i18n } from '../../src/i18n'
 import { resetApi } from '../../src/api/useApi'
 import { MockApiClient } from '../../src/api/mockClient'
 import { useAuthStore } from '../../src/stores/auth'
-import { useCanvasStore } from '../../src/stores/canvas'
 import { useUiStore } from '../../src/stores/ui'
 import { __resetAuthMode } from '../../src/api/authMode'
 import { clearReauthGuard } from '../../src/api/reauth'
@@ -35,7 +34,7 @@ const globalOpts = {
     plugins: [i18n, testVuetify],
     // VSnackbar/VOverlay need `visualViewport`, which jsdom doesn't provide; stub
     // it with a plain element that still renders the default + actions slots so
-    // the reload button is reachable.
+    // the action button is reachable.
     stubs: { AppShell: true, VSnackbar: { template: '<div><slot /><slot name="actions" /></div>' } },
   },
 }
@@ -75,27 +74,18 @@ describe('App.vue auth error handling (E5)', () => {
     spy.mockRestore()
   })
 
-  it('the snackbar reload action does not throw an unhandled rejection when canvas.loadTopLevel() rejects', async () => {
-    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) => {
-      if (tool === 'wake_up') return { role: 'admin', identity: 'me' }
-      if (tool === 'list') throw new Error('boom')
-      return {}
-    })
+  it('a toast without an action of its own can be closed', async () => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      (tool === 'wake_up' ? { role: 'admin', identity: 'me' } : {}))
     const w = mount(App, globalOpts)
     await flushPromises()
-    const ui = useUiStore()
-    ui.pushToast('info', 'test toast')
+    useUiStore().pushToast('info', 'test toast')
     await flushPromises()
-    const btn = w.findAll('button').find(b => b.text() === 'Neu laden' || b.text() === 'Reload')
-    expect(btn).toBeTruthy()
-    await btn!.trigger('click')
-    await flushPromises()
-    // No assertion needed beyond "didn't throw" — vitest fails the run on an
-    // unhandled rejection surfacing from this click.
-    void useCanvasStore()
+    await w.get('[data-test="toast-close"]').trigger('click')
+    expect(useUiStore().toast).toBeNull()
   })
 
-  it('a toast with its own action offers that instead of reload, once', async () => {
+  it('a toast with its own action offers that instead of closing, once', async () => {
     vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
       (tool === 'wake_up' ? { role: 'admin', identity: 'me' } : {}))
     const w = mount(App, globalOpts)
@@ -103,7 +93,7 @@ describe('App.vue auth error handling (E5)', () => {
     const run = vi.fn()
     useUiStore().pushToast('info', 'removed', { label: 'Undo it', run })
     await flushPromises()
-    expect(w.findAll('button').some(b => ['Neu laden', 'Reload'].includes(b.text()))).toBe(false)
+    expect(w.find('[data-test="toast-close"]').exists()).toBe(false)
     await w.findAll('button').find(b => b.text() === 'Undo it')!.trigger('click')
     expect(run).toHaveBeenCalledTimes(1)
     expect(useUiStore().toast).toBeNull()

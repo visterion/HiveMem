@@ -189,7 +189,7 @@ onMounted(focus)
       </div>
       <span class="cv-gap" />
       <template v-if="cell && !editing">
-        <button type="button" class="cv-btn" data-test="reader-edit" :disabled="!canEdit" @click="editing = true">
+        <button type="button" class="hm-btn" data-test="reader-edit" :disabled="!canEdit" @click="editing = true">
           {{ t('editor.edit') }}
         </button>
         <div ref="menu" class="cv-menu" @focusout="onMenuBlur">
@@ -225,7 +225,7 @@ onMounted(focus)
         </div>
 
         <template v-else>
-          <button v-if="hasDocument" type="button" class="cv-doc" data-test="open-document" @click="openDocument">
+          <button v-if="hasDocument" type="button" class="hm-btn primary cv-doc" data-test="open-document" @click="openDocument">
             <HmIcon name="document" :size="20" /> {{ t('knowledge.openDocument') }}
           </button>
 
@@ -241,7 +241,7 @@ onMounted(focus)
 
           <section v-if="incomplete" class="cv-missing" data-test="cell-text-missing" role="alert">
             <p>{{ t('knowledge.textMissing') }}</p>
-            <button type="button" class="cv-btn" @click="complete(cell.id)">{{ t('common.retry') }}</button>
+            <button type="button" class="hm-btn" @click="complete(cell.id)">{{ t('common.retry') }}</button>
           </section>
           <section v-else-if="cell.content" data-test="cell-text">
             <h2 v-if="summary || cell.key_points?.length || cell.insight">{{ t('knowledge.text') }}</h2>
@@ -254,7 +254,7 @@ onMounted(focus)
               <component :is="Markdown" v-else-if="Markdown" :content="cell.content" />
               <div v-else class="cv-page">{{ cell.content }}</div>
             </template>
-            <button v-if="collapsible" type="button" class="cv-btn" data-test="toggle-text" :aria-expanded="textOpen" @click="textOpen = !textOpen">
+            <button v-if="collapsible" type="button" class="hm-btn" data-test="toggle-text" :aria-expanded="textOpen" @click="textOpen = !textOpen">
               {{ t(textOpen ? 'knowledge.hideText' : 'knowledge.showText') }}
             </button>
           </section>
@@ -294,10 +294,6 @@ onMounted(focus)
 .cv-icon.prev svg { transform:scaleX(-1); }
 .cv-icon:hover:not(:disabled), .cv-icon[aria-expanded="true"] { background:var(--bg-3); color:var(--text-0); }
 .cv-icon:disabled { opacity:.35; cursor:default; }
-.cv-btn { min-height:36px; padding:0 16px; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-3); color:var(--text-0);
-  font-size:var(--fs-small); font-weight:500; cursor:pointer; }
-.cv-btn:hover:not(:disabled) { border-color:currentColor; }
-.cv-btn:disabled { opacity:.5; cursor:default; }
 .cv-menu { position:relative; }
 .cv-pop { position:absolute; top:calc(100% + 6px); right:0; z-index:10; min-width:220px; padding:6px; border:1px solid var(--line-2); border-radius:12px;
   background:var(--bg-2); box-shadow:var(--shadow-2); }
@@ -314,9 +310,6 @@ onMounted(focus)
 .dot { flex:none; width:8px; height:8px; border-radius:2px; transform:rotate(45deg); }
 .title { margin:0; font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.2; letter-spacing:-.015em; color:var(--text-0); overflow-wrap:anywhere; }
 .title.long { font-size:var(--fs-h2); line-height:1.3; }
-.cv-doc { display:inline-flex; align-items:center; gap:10px; min-height:44px; margin-top:20px; padding:0 20px 0 16px; border:none; border-radius:var(--radius-sm);
-  background:var(--honey); color:#1a1206; font-size:var(--fs-body); font-weight:600; cursor:pointer; }
-.cv-doc:hover { background:var(--honey-bright); }
 .cv-lead { margin:20px 0 0; font-size:16px; line-height:1.6; color:var(--text-0); white-space:pre-line; overflow-wrap:anywhere; }
 section { margin-top:32px; }
 section h2, .cv-details summary { font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.3; color:var(--text-0); }
@@ -330,7 +323,8 @@ section h2 { margin:0 0 12px; }
 .cv-page { line-height:1.6; color:var(--text-0); white-space:pre-wrap; overflow-wrap:anywhere; }
 .cv-page span { display:block; margin:20px 0 6px; padding-top:12px; border-top:1px solid var(--line); font-size:var(--fs-label); color:var(--text-2); }
 .cv-page:first-of-type span { margin-top:0; padding-top:0; border:none; }
-.cv-page + .cv-btn { margin-top:20px; }
+.cv-doc { margin-top:20px; }
+.cv-page + .hm-btn { margin-top:20px; }
 .cv-missing p { margin:0 0 12px; color:var(--text-1); }
 .cv-edit { margin-top:20px; }
 .cv-error { margin:0 0 8px; color:var(--danger-text); }
@@ -351,7 +345,7 @@ section h2 { margin:0 0 12px; }
 .cv-skeleton div { height:32px; margin-bottom:16px; border-radius:8px; background:var(--bg-3); animation:cv-pulse 1.4s ease-in-out infinite; }
 .cv-skeleton div:last-child { height:160px; }
 @keyframes cv-pulse { 50% { opacity:.45; } }
-:is(.cv-icon, .cv-btn, .cv-doc, .tagx, .cv-pop button, .cv-details summary):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+:is(.cv-icon, .tagx, .cv-pop button, .cv-details summary):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
 .cv-pop button:focus-visible { outline-offset:-2px; }
 
 @media (max-width: 959px) {
@@ -366,7 +360,7 @@ section h2 { margin:0 0 12px; }
 }
 @media (pointer:coarse) {
   .cv-icon, .tagx { width:var(--tap); height:var(--tap); }
-  .cv-btn, .cv-pop button { min-height:var(--tap); }
+  .cv-pop button { min-height:var(--tap); }
   .tagchip, .tag-new { min-height:46px; border-radius:23px; }
   .tag-new input { height:44px; width:170px; }
 }

@@ -44,12 +44,12 @@ tool webhooks (`find_isolated_cells`, `read_cell`, `search_similar_cells`) and
 a completion webhook (`/vistierie/runs/done`) under `/vistierie/**` so Vistierie
 can drive Bee tasks and deliver results. Tunnel proposals from the Bee land as
 `pending` entries and flow through the existing approval workflow; HiveMem
-remains the sole writer. The feature is gated behind
+remains the sole writer. An admin-only Queen page (`/queen`) shows run history,
+cost and the approval queue. The feature is gated behind
 `hivemem.queen.enabled=true` (default `false`).
 
 **Missing.**
 
-- No "Queen log" UI page showing run history and cost.
 - No conversation UI in `knowledge-ui/` for teaching realm-level preferences
   in natural language.
 - Additional Bee types (stale-fact Bee, duplicate-cell Bee,
@@ -57,11 +57,9 @@ remains the sole writer. The feature is gated behind
 
 **Planned (rough order).**
 
-1. UI: a "Queen log" page that reads from Vistierie's `runs` table and the
-   HiveMem approval queue.
-2. Conversation UI for preferences (small textarea per realm, stitched into
+1. Conversation UI for preferences (small textarea per realm, stitched into
    Bee prompts).
-3. Stale-fact, duplicate-cell, and blueprint-drift Bees.
+2. Stale-fact, duplicate-cell, and blueprint-drift Bees.
 
 The execution model is tracked in
 [#28 Asynchronous Curator](https://github.com/visterion/HiveMem/issues/28).
