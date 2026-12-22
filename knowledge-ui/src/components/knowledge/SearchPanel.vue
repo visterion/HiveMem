@@ -13,7 +13,7 @@ import type { FacetValue } from '../../api/types'
 
 // The filters of the search: a column beside the results, or a drawer where that has no room
 // (small screens, and while a cell is open).
-const { facets, facetCounts, shown, limitReached, isHome, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
+const { facets, facetCounts, shown, limitReached, isHome, shownQuery, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
 const ui = useUiStore()
 const { t } = useI18n()
 const { isMobile } = useLayout()
@@ -42,7 +42,7 @@ const hits = computed(() => isHome.value ? t('knowledge.close') : t('search.show
 <template>
   <!-- AppShell draws the backdrop on small screens. -->
   <div v-if="drawerOpen && !isMobile" class="panel-scrim" @click="close" />
-  <aside :class="['panel', { docked, open: drawerOpen }]" :inert="!docked && !drawerOpen" :aria-label="t('search.filter')">
+  <aside :class="['panel', { docked, open: drawerOpen, 'no-counts': shownQuery }]" :inert="!docked && !drawerOpen" :aria-label="t('search.filter')">
     <header class="panel-head">
       <h2 class="panel-title">{{ t('search.filter') }}</h2>
       <button v-if="activeFilters" type="button" class="clear-btn" @click="clearFacets()">
@@ -80,6 +80,8 @@ const hits = computed(() => isHome.value ? t('knowledge.close') : t('search.show
 .panel-close { flex:none; width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:10px;
   background:none; color:var(--text-1); cursor:pointer; }
 .panel-close:hover { background:var(--bg-3); }
+/* The server counts words literally, the hits are found by meaning too: the numbers would not match. */
+.panel.no-counts :deep(.facet-ct) { display:none; }
 .panel-foot { flex:none; padding:12px 16px; border-top:1px solid var(--line); }
 .panel-show { width:100%; min-height:48px; border:none; border-radius:var(--radius-sm); background:var(--honey); color:#1a1206;
   font-size:var(--fs-body); font-weight:600; cursor:pointer; }

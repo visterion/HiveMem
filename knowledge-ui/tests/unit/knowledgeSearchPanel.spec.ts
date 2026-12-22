@@ -51,6 +51,15 @@ describe('knowledge SearchPanel', () => {
     expect(w.findAll('.facet-row.on').map(r => r.text())).toEqual([expect.stringContaining('nirgends')])
   })
 
+  it('shows no counts while words are searched: the server counts those differently', async () => {
+    const s = useKnowledgeSearch()
+    const w = mountPanel()
+    expect(w.get('.panel').classes()).not.toContain('no-counts')
+    s.query.value = 'warehouse'
+    await s.run()
+    expect(w.get('.panel').classes()).toContain('no-counts')
+  })
+
   it('makes room for an opened cell and returns as a drawer with its own way out', async () => {
     const w = mountPanel()
     expect(w.get('.panel').classes()).toContain('docked')

@@ -43,7 +43,7 @@ function clearQuery() { query.value = ''; submit(); field.value?.focus() }
 const shortcut = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘ K' : computed(() => (locale.value === 'de' ? 'Strg K' : 'Ctrl K')).value
 
 // ── Heading, sorting, filters in use ─────────────────────────────────────────
-const heading = computed(() => isHome.value ? t('search.recent')
+const heading = computed(() => error.value ? '' : isHome.value ? t('search.recent')
   : t('search.hits', { n: `${shown.value.length}${limitReached.value ? '+' : ''}` }, shown.value.length))
 const sortOptions = computed<[string, string][]>(() => [
   ...(shownQuery.value ? [['relevance', t('knowledge.sortRelevance')] as [string, string]] : []),
