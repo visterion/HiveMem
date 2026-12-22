@@ -70,6 +70,25 @@ describe('DocumentViewer (image)', () => {
     expect(link.attributes('href')).toBe('/api/attachments/x/content')
   })
 
+  it('shows a spinner until the image is there', async () => {
+    const w = mountViewer({})
+    expect(w.find('[data-test="dv-loading"]').exists()).toBe(true)
+    await w.get('img[data-test="dv-image"]').trigger('load')
+    expect(w.find('[data-test="dv-loading"]').exists()).toBe(false)
+    await w.setProps({ url: '/api/attachments/y/content' })
+    expect(w.find('[data-test="dv-loading"]').exists()).toBe(true)
+    await w.get('img[data-test="dv-image"]').trigger('error')
+    expect(w.find('[data-test="dv-loading"]').exists()).toBe(false)
+  })
+
+  it('shows a spinner until the first PDF page is drawn', async () => {
+    const w = mountViewer({ kind: 'pdf', url: '/x.pdf' })
+    expect(w.find('[data-test="dv-loading"]').exists()).toBe(true)
+    await flushPromises()
+    await vi.waitFor(() => expect(w.find('[data-test="dv-loading"]').exists()).toBe(false))
+    expect(w.find('[data-test="dv-error"]').exists()).toBe(false)
+  })
+
   it('does not render page controls for a single image', () => {
     const w = mountViewer({})
     expect(w.find('[data-test="vt-pages"]').exists()).toBe(false)

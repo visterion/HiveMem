@@ -58,4 +58,26 @@ describe('Reader', () => {
     // disarm() consumed the pushed sentinel so it can't linger in the back-stack.
     expect(back).toHaveBeenCalledTimes(1)
   })
+
+  it('has short tab labels, the document name in the header and no dead edit button', async () => {
+    const cell = useCellStore()
+    cell.cache.set('c1', {
+      cell: {
+        id: 'c1', topic: 'A very long synthetic document title', content: 'x',
+        attachments: [
+          { id: 'a1', mime_type: 'application/pdf', original_filename: 'scan_000.pdf' },
+          { id: 'a2', mime_type: 'image/png', original_filename: 'photo.png' },
+        ],
+      } as any,
+      facts: [], tunnels: [],
+    })
+    cell.currentId = 'c1'
+    useReaderStore().openReader('c1')
+    const w = mount(Reader, { global: { plugins: [i18n], stubs: { VDialog: { template: '<div><slot /></div>' }, VTab: { template: '<button class="tab"><slot /></button>' }, VTabs: { template: '<div><slot /></div>' }, VBtn: true, DocInfoTab: true } } })
+    await flushPromises()
+    expect(w.findAll('.tab').map((t) => t.text())).toEqual(['Übersicht', 'Dokument', 'photo.png'])
+    expect(w.get('[data-test="reader-title"]').text()).toBe('A very long synthetic document title')
+    expect(w.html()).not.toContain('mdi-pencil')
+    w.unmount()
+  })
 })
