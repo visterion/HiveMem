@@ -61,7 +61,9 @@ router.beforeEach(adminGuard)
 // Exception: CellInspector's "Im Graph zeigen" pushes search -> graph and wants to KEEP
 // the selection for that one hop; it sets cellStore.preserveOnce before the push, and this
 // guard consumes the flag exactly once.
-router.afterEach((to, from) => {
+// A navigation that a guard stopped (an unsaved draft was kept) never left the page.
+router.afterEach((to, from, failure) => {
+  if (failure) return
   if (to.name !== from.name && from.name !== undefined) {
     const cellStore = useCellStore()
     if (cellStore.preserveOnce) {

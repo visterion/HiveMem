@@ -58,6 +58,19 @@ describe('router afterEach — stale selection reset', () => {
     expect(canvas.focusedId).toBeNull()
   })
 
+  it('a navigation that a guard stopped changes nothing', async () => {
+    const cell = useCellStore()
+    const canvas = useCanvasStore()
+    await cell.load(SOME_ID)
+    canvas.setFocus(SOME_ID)
+    const remove = router.beforeEach(() => false)
+    await router.push({ name: 'graph' })
+    remove()
+    expect(router.currentRoute.value.name).toBe('search')
+    expect(cell.currentId).toBe(SOME_ID)
+    expect(canvas.focusedId).toBe(SOME_ID)
+  })
+
   it('query-only change (facets/realm drilldown) keeps the selection', async () => {
     const cell = useCellStore()
     await cell.load(SOME_ID)
