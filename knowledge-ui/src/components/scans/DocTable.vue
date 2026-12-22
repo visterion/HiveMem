@@ -97,7 +97,7 @@ function formatDate(iso: string): string {
   transition: background 0.1s;
 }
 .dtbl-row:hover { background: var(--bg-0, #f9f9f9); }
-.dtbl-row.sel { background: var(--honey-glow, rgba(229,160,0,.08)); }
+.dtbl-row.sel { background: var(--honey-dim); }
 
 .dc-check {
   all: unset;
@@ -192,5 +192,15 @@ function formatDate(iso: string): string {
 .sl-status.rejected {
   background: rgba(239, 68, 68, 0.12);
   color: var(--danger-text);
+}
+
+/* --text-2 and a tinted badge are too faint on the honey tint of a selected row. */
+.dtbl-row.sel :is(.dtbl-muted, .dtbl-type) { color: var(--text-1); }
+.dtbl-row.sel .sl-status { background: var(--bg-0); }
+
+/* `all: unset` above also drops the global touch size. The title sets the row height,
+   which keeps the 44px areas of neighbouring check marks apart. */
+@media (pointer:coarse) {
+  .dtbl-title { min-height: var(--tap); justify-content: center; }
 }
 </style>

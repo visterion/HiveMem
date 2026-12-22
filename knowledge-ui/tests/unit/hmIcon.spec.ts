@@ -16,4 +16,11 @@ describe('HmIcon', () => {
     const w = mount(HmIcon, { props: { name: 'nope' } })
     expect(w.find('svg').exists()).toBe(true)
   })
+  it.each(['hive', 'filter', 'grid', 'list', 'bookmark', 'more', 'back', 'download', 'plus', 'trash', 'document'])(
+    'draws the %s icon', (name) => {
+      expect(mount(HmIcon, { props: { name } }).find('svg').element.children.length).toBeGreaterThan(0)
+    })
+  it('is hidden from assistive technology: the control around it carries the name', () => {
+    expect(mount(HmIcon, { props: { name: 'filter' } }).find('svg').attributes('aria-hidden')).toBe('true')
+  })
 })

@@ -101,11 +101,15 @@ input, select, textarea { color-scheme:dark; }
   ):where(:not(.tap-dense, .v-input *)) { min-height:var(--tap); min-width:var(--tap); }
 
   /* For a small control inside a chip, card or table row: the drawing keeps its size,
-     an invisible area around it takes the tap. */
-  :where(.tap-dense) { position:relative; }
+     an invisible 44px area centred on it takes the tap.
+     `contain` ties ::after to the control whatever its own position is: `position:relative`
+     here would lose against a component's `all:unset` (the area then fills the page) or,
+     if forced, break a control that is itself position:absolute.
+     The parent must not clip it, and the next control needs 44px centre to centre. */
+  .tap-dense { contain:layout !important; }
   .tap-dense::after {
     content:''; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%);
-    width:max(100%, var(--tap)); height:max(100%, var(--tap));
+    width:var(--tap); height:var(--tap);
   }
 
   /* iOS zooms the page when a focused field has smaller text. */

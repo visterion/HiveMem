@@ -157,14 +157,14 @@ onMounted(async () => {
 
       <div class="toggle">
         <button
-          :class="['toggle-btn', 'tap-dense', { active: store.mode === 'grid' }]"
+          :class="['toggle-btn', { active: store.mode === 'grid' }]"
           :title="t('scans.gridView')"
           @click="store.setMode('grid')"
         >
           <HmIcon name="photos" :size="16" />
         </button>
         <button
-          :class="['toggle-btn', 'tap-dense', { active: store.mode === 'list' }]"
+          :class="['toggle-btn', { active: store.mode === 'list' }]"
           :title="t('scans.listView')"
           @click="store.setMode('list')"
         >
@@ -322,10 +322,14 @@ onMounted(async () => {
 
 @media (max-width: 959px) {
   .search-input { min-width: 120px; }
+  /* The search field takes its own line, so sort and both view buttons fit below it. */
+  .scans-toolbar { flex-wrap: wrap; }
+  .searchbar { flex-basis: 100%; }
 }
 
 .toggle {
   display: flex;
+  flex: none;
   gap: 2px;
   border: 1px solid var(--line, #e0e0e0);
   border-radius: 9px;
@@ -340,6 +344,7 @@ onMounted(async () => {
   color: var(--text-2, #888);
   display: flex;
   align-items: center;
+  justify-content: center;
   transition: background 0.12s, color 0.12s;
 }
 
