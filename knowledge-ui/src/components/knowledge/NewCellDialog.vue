@@ -16,17 +16,19 @@ const cellStore = useCellStore()
 
 // Signal is a fixed enum on the backend.
 const SIGNALS = ['facts', 'events', 'discoveries', 'preferences', 'advice']
+const DEFAULT_IMPORTANCE = 3
 const realm = ref('')
 const signal = ref('')
 const topic = ref('')
-const importance = ref(3)
+const importance = ref(DEFAULT_IMPORTANCE)
 const saving = ref(false)
 const error = ref(false)
 const realmMissing = ref(false)
 const editor = ref<InstanceType<typeof CellEditor> | null>(null)
 const realmField = ref<InstanceType<typeof RealmField> | null>(null)
 
-const dirtyFields = computed(() => !!(realm.value.trim() || topic.value.trim()))
+const dirtyFields = computed(() => !!(realm.value.trim() || topic.value.trim() || signal.value)
+  || importance.value !== DEFAULT_IMPORTANCE)
 watch(realm, () => { realmMissing.value = false })
 
 async function onCreate(content: string) {
