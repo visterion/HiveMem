@@ -97,6 +97,8 @@ export class MockApiClient implements ApiClient {
 
   async call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
     await this.delay()
+    // For tests: the tools named in localStorage (comma-separated) fail, like isError from the backend.
+    if (localStorage.getItem('hivemem_mock_fail')?.split(',').includes(tool)) throw new Error('simulated failure')
     const fn = this.handlers[tool]
     if (!fn) throw new Error(`Mock not implemented: ${tool}`)
     return fn(args) as T

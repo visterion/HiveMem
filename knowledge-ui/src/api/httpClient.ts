@@ -88,11 +88,13 @@ export class HttpApiClient implements ApiClient {
       throw new Error(msg)
     }
     const json = await res.json() as {
-      result?: { content?: Array<{ text?: string; type?: string }> }
+      result?: { content?: Array<{ text?: string; type?: string }>; isError?: boolean }
       error?: { message: string }
     }
     if (json.error) throw new Error(json.error.message)
     const text = json.result?.content?.[0]?.text
+    // A tool that failed is HTTP 200 as well: isError, and the reason as plain text.
+    if (json.result?.isError) throw new Error(text || `${tool} failed`)
     if (text === undefined) return undefined as T
     try {
       return JSON.parse(text) as T

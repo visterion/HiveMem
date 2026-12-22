@@ -7,6 +7,7 @@ import { i18n } from '../../src/i18n'
 import { useCanvasStore } from '../../src/stores/canvas'
 import { useCellStore } from '../../src/stores/cell'
 import { useReaderStore } from '../../src/stores/reader'
+import { useUiStore } from '../../src/stores/ui'
 import type { Cell } from '../../src/api/types'
 
 function makeCell(id: string, validFrom: string): Cell {
@@ -130,5 +131,14 @@ describe('TimeMachineRoute', () => {
     expect(reader.cellId).toBe('jun')
     // Only scans/search write deep-link params: timemachine must not.
     expect(window.location.search).not.toContain('cell=')
+  })
+
+  it('closes the empty reader and says so when the cell cannot be loaded', async () => {
+    const w = mountPage()
+    vi.spyOn(useCellStore(), 'load').mockRejectedValue(new Error('down'))
+    await w.find('[data-test="tm-card"]').trigger('click')
+    await flushPromises()
+    expect(useReaderStore().open).toBe(false)
+    expect(useUiStore().toast?.kind).toBe('error')
   })
 })

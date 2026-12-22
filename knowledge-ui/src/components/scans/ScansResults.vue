@@ -142,7 +142,7 @@ onMounted(async () => {
   // Deep link: /scans?doc=<id> opens the reader for that document directly.
   const doc = route?.query.doc
   if (typeof doc === 'string') {
-    await store.load()
+    await store.load().catch(() => {}) // doReload() shows the failure; the document may still open
     await store.openDocument(doc, 'document')
   }
 })

@@ -41,6 +41,15 @@ describe('HttpApiClient', () => {
     await expect(c.call('search')).rejects.toThrow('embedding service unavailable')
   })
 
+  it('rejects a failed tool, which the backend reports as HTTP 200 with isError and plain text', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      jsonrpc: '2.0', id: '1',
+      result: { content: [{ type: 'text', text: 'canceling statement due to statement timeout' }], isError: true },
+    }))))
+    const c = new HttpApiClient({ endpoint: '/mcp', token: 't' })
+    await expect(c.call('revise_cell')).rejects.toThrow('canceling statement due to statement timeout')
+  })
+
   it('falls back to the HTTP status for non-JSON error bodies', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>bad gateway</html>', { status: 502 })))
     const c = new HttpApiClient({ endpoint: '/mcp', token: 't' })

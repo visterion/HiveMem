@@ -5,6 +5,7 @@ import StateMessage from '../components/shell/StateMessage.vue'
 import { useCanvasStore } from '../stores/canvas'
 import { useCellStore } from '../stores/cell'
 import { useReaderStore } from '../stores/reader'
+import { useUiStore } from '../stores/ui'
 import { useLayout } from '../composables/useLayout'
 import { cellsOnDay, dayOf, dayToIso, formatDay, monthMarks, sortByValidFrom, today } from '../composables/timeline'
 import { realmColorFor } from '../composables/realmMeta'
@@ -78,8 +79,13 @@ function cellDate(iso: string | null): string {
 // the visible payoff of a card click (same reader as Hive's cell open). Reader.vue only
 // writes deep-link params on scans/search (Task 8 allowlist), so no ?cell= here.
 function openCell(id: string) {
-  void cellStore.load(id)
-  useReaderStore().openReader(id, 'info')
+  const reader = useReaderStore()
+  cellStore.load(id).catch(() => {
+    if (reader.cellId !== id) return
+    reader.close() // it would stay empty
+    useUiStore().pushToast('error', t('reader.viewer.loadError'))
+  })
+  reader.openReader(id, 'info')
 }
 
 // The store keeps the failure in loadError, which the template shows.

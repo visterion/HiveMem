@@ -11,6 +11,15 @@ describe('MockApiClient', () => {
     expect(typeof s.last_activity).toBe('string')
   })
 
+  it('fails the tools named in localStorage', async () => {
+    localStorage.setItem('hivemem_mock_fail', 'revise_cell,status')
+    const c = new MockApiClient()
+    await expect(c.call('status')).rejects.toThrow('simulated failure')
+    await expect(c.call('list')).resolves.toBeTruthy()
+    localStorage.removeItem('hivemem_mock_fail')
+    await expect(c.call('status')).resolves.toBeTruthy()
+  })
+
   it('search returns cells array', async () => {
     const c = new MockApiClient()
     const res = await c.call<Cell[]>('search', { query: '' })

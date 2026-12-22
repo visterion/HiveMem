@@ -40,6 +40,26 @@ test.describe('cell editor (SP4)', () => {
     await expect(page.locator('[data-test="cell-text"]')).toContainText('EDITED_CONTENT_MARKER_42')
   })
 
+  test('a failed save keeps the draft; the next try saves it', async ({ page }) => {
+    await gotoMock(page, '/')
+    await openFirstCell(page)
+    await page.locator('[data-test="reader-edit"]').click()
+    const cm = page.locator('[data-test="cell-editor-cm"] .cm-content')
+    await cm.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('DRAFT_MARKER_7')
+    await page.evaluate(() => localStorage.setItem('hivemem_mock_fail', 'revise_cell'))
+    await page.locator('[data-test="cell-editor-save"]').click()
+    await expect(page.locator('[data-test="reader-save-error"]')).toBeVisible()
+    await expect(cm).toContainText('DRAFT_MARKER_7')
+
+    await page.evaluate(() => localStorage.removeItem('hivemem_mock_fail'))
+    await page.locator('[data-test="cell-editor-save"]').click()
+    await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
+    await page.locator('[data-test="toggle-text"]').click()
+    await expect(page.locator('[data-test="cell-text"]')).toContainText('DRAFT_MARKER_7')
+  })
+
   test('save stays disabled until the content actually changes', async ({ page }) => {
     await gotoMock(page, '/')
     await openFirstCell(page)
