@@ -120,7 +120,7 @@ defineExpose({
 
       <div v-if="!archiveEmpty" class="sr-tools">
         <h2 class="sr-count" aria-live="polite">{{ loading && !rows.length ? t('search.searching') : heading }}</h2>
-        <SortMenu v-if="!isHome" :sort="sortShown" :options="sortOptions" @change="setSort($event as KnowledgeSort)" />
+        <SortMenu v-if="!isHome && rows.length > 1" :sort="sortShown" :options="sortOptions" @change="setSort($event as KnowledgeSort)" />
         <button
           v-if="!docked" type="button" :class="['sr-filter', { on: activeFilters }]" data-test="stage-filter"
           :aria-label="activeFilters ? t('search.filterOn', { n: activeFilters }) : t('search.filter')"
@@ -204,7 +204,7 @@ defineExpose({
 .sr-new:hover { border-color:currentColor; }
 
 .sr-tools { display:flex; align-items:center; gap:8px; min-height:44px; margin-top:4px; }
-.sr-count { margin:0 auto 0 0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
+.sr-count { margin:0 auto 0 0; white-space:nowrap; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
 .sr-filter { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:0 12px; border:1px solid var(--line-2); border-radius:9px;
   background:var(--bg-3); color:var(--text-0); font-size:var(--fs-small); cursor:pointer; }
 .sr-filter.on { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
@@ -255,5 +255,7 @@ defineExpose({
   .sr-new { padding:0; }
   .sr-new span { display:none; }
 }
-@container (max-width: 380px) { .sr-filter span { display:none; } }
+.sr-tools :deep(.sort-btn) { white-space:nowrap; }
+/* Beside the sort button there is no room for the word; the button keeps its accessible name. */
+@container (max-width: 440px) { .sr-tools:has(.sortmenu) .sr-filter span { display:none; } }
 </style>
