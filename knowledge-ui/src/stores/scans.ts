@@ -43,6 +43,11 @@ export const useScansStore = defineStore('scans', {
     facetCounts: {} as FacetCounts,
     openId: null as string | null,
     loading: false,
+    /** A reload() is running, as opposed to loadMore(). */
+    reloading: false,
+    /** How the last reload() ended; `failed` makes the list show an error with a retry. */
+    loadState: 'idle' as 'idle' | 'ok' | 'failed',
+    reloadSeq: 0,
     offset: 0,
     /** True when the last list_documents page was full — more docs may exist (M54). */
     hasMore: false,
@@ -247,7 +252,20 @@ export const useScansStore = defineStore('scans', {
       if (correspondentFacet.length) merged['correspondent'] = correspondentFacet
       this.facetCounts = merged
     },
-    async reload() { await Promise.all([this.load(), this.loadFacets()]) },
+    async reload() {
+      const seq = ++this.reloadSeq
+      this.reloading = true
+      let state: 'ok' | 'failed' = 'failed'
+      try {
+        await Promise.all([this.load(), this.loadFacets()])
+        state = 'ok'
+      } finally {
+        if (seq === this.reloadSeq) { this.reloading = false; this.loadState = state }
+      }
+    },
+    /** Reload after a successful write. The write stands even when this fails, so it never
+     * rejects: the list shows the failure (loadState) instead. */
+    async refresh() { await this.reload().catch(() => {}) },
     setQuery(q: string) { this.query = q },
     setSort(s: 'newest' | 'oldest' | 'title') { this.sort = s },
     setMode(m: 'grid' | 'list') { this.mode = m },
@@ -310,7 +328,7 @@ export const useScansStore = defineStore('scans', {
       const api = useApi()
       if (add.length) await api.call('manage_tags', { cell_ids: [cellId], add })
       if (remove.length) await api.call('manage_tags', { cell_ids: [cellId], remove })
-      await this.reload()
+      await this.refresh()
     },
 
     // ── Bulk actions ─────────────────────────────────────────────────────────
@@ -321,7 +339,7 @@ export const useScansStore = defineStore('scans', {
       const add = addTags?.length ? addTags : undefined
       const remove = removeTags?.length ? removeTags : undefined
       await api.call('manage_tags', { cell_ids, add, remove })
-      await this.reload()
+      await this.refresh()
     },
     async bulkReclassify(realm?: string, signal?: string, topic?: string) {
       const api = useApi()
@@ -329,7 +347,7 @@ export const useScansStore = defineStore('scans', {
       if (!cell_ids.length) return
       await api.call('reclassify', { cell_ids, realm, signal, topic })
       this.clearSelection()
-      await this.reload()
+      await this.refresh()
     },
     /** Approve or reject the selected pending documents; returns how many the server changed. */
     async decideSelected(decision: 'committed' | 'rejected'): Promise<number> {
@@ -338,6 +356,7 @@ export const useScansStore = defineStore('scans', {
       const res = await useApi().call<{ count?: number }>('approve_pending', { ids, decision })
       this.clearSelection()
       this.metaById = new Map() // its statuses are outdated now
+      await this.refresh()
       return res?.count ?? ids.length
     },
 

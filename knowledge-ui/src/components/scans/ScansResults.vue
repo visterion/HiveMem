@@ -21,30 +21,9 @@ const { isMobile } = useLayout()
 // Optional: some unit tests mount ScansResults without a router installed.
 const route = useRoute()
 
-// reload() can fail (network/backend restart); before this, a failed load left
-// `store.filtered` empty and showed the misleading "no results" empty state
-// instead of an error + retry (E5).
-const loadError = ref(false)
-const lastLoadSucceeded = ref(false)
-const reloading = ref(false)
-let reloadCount = 0
-
-async function doReload() {
-  const run = ++reloadCount
-  reloading.value = true
-  moreError.value = false
-  try {
-    await store.reload()
-    loadError.value = false
-    lastLoadSucceeded.value = true
-  } catch {
-    loadError.value = true
-    lastLoadSucceeded.value = false
-  } finally {
-    if (run === reloadCount) reloading.value = false
-  }
-  await fillView()
-}
+// A failed reload ends up in store.loadState and shows an error with a retry, never the
+// misleading "no results" (E5).
+function doReload() { return store.refresh() }
 
 // Local debounced query, kept in sync when the store's query changes elsewhere
 // (e.g. saved views or programmatic resets).
@@ -97,6 +76,13 @@ async function retryMore() {
   moreError.value = false
   if (await loadNextPage()) await fillView()
 }
+
+// Whoever started the reload (toolbar, filter panel, bulk action): start paging afresh.
+watch(() => store.reloading, running => {
+  if (running) return
+  moreError.value = false
+  if (store.loadState === 'ok') fillView()
+})
 
 onMounted(() => {
   if (typeof IntersectionObserver === 'undefined') return
@@ -207,7 +193,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div ref="canvasEl" :class="['scan-canvas', { selecting: store.selection.size > 0 }]" :aria-busy="reloading">
+    <div ref="canvasEl" :class="['scan-canvas', { selecting: store.selection.size > 0 }]" :aria-busy="store.reloading">
       <div class="seg" role="group" :aria-label="t('scans.status')">
         <button
           v-for="v in STATUS_VIEWS" :key="v"
@@ -236,20 +222,20 @@ onMounted(async () => {
         <button v-if="store.activeCount > 0" class="fchip clear" :aria-label="t('scans.resetFilters')" @click="onClearFacets">{{ t('scans.reset') }}</button>
       </div>
 
-      <div v-if="loadError" class="empty error">
+      <div v-if="store.loadState === 'failed' && !store.reloading" class="empty error">
         <HmIcon name="scans" :size="44" />
         <span class="empty-title">{{ t('scans.loadError') }}</span>
         <button class="retry-btn" @click="doReload">{{ t('common.retry') }}</button>
       </div>
 
-      <div v-else-if="reloading && store.results.length === 0" class="docgrid" data-test="scans-loading">
+      <div v-else-if="store.reloading && store.results.length === 0" class="docgrid" data-test="scans-loading">
         <div v-for="i in 8" :key="i" class="skeleton" />
       </div>
 
-      <!-- Gated on lastLoadSucceeded: a failed load must not show "no results" —
+      <!-- Gated on loadState: a failed load must not show "no results" —
            that's misleading when the real problem is a network/backend error (E5).
            Gated on hasMore: a later page can still hold a match. -->
-      <div v-else-if="store.filtered.length === 0 && !store.loading && !store.hasMore && lastLoadSucceeded" class="empty">
+      <div v-else-if="store.filtered.length === 0 && !store.loading && !store.hasMore && store.loadState === 'ok'" class="empty">
         <HmIcon name="document" :size="44" />
         <span class="empty-title">{{ emptyText.title }}</span>
         <span v-if="emptyText.sub">{{ emptyText.sub }}</span>
@@ -259,7 +245,7 @@ onMounted(async () => {
         <button v-else-if="store.activeCount > 0" class="retry-btn" @click="onClearFacets">{{ t('scans.resetFilters') }}</button>
       </div>
 
-      <div v-else-if="store.mode === 'grid'" :class="['docgrid', { stale: reloading }]">
+      <div v-else-if="store.mode === 'grid'" :class="['docgrid', { stale: store.reloading }]">
         <DocCard
           v-for="d in store.filtered"
           :key="d.id"
@@ -275,7 +261,7 @@ onMounted(async () => {
 
       <DocTable
         v-else
-        :class="{ stale: reloading }"
+        :class="{ stale: store.reloading }"
         :rows="store.filtered"
         :q="store.query"
         :selection="store.selection"
@@ -285,14 +271,14 @@ onMounted(async () => {
       />
 
       <div v-if="store.searchTruncated" class="list-hint">{{ t('scans.searchTruncated') }}</div>
-      <div v-if="store.loading && !reloading" class="list-hint" role="status">{{ t('scans.loadingMore') }}</div>
+      <div v-if="store.loading && !store.reloading" class="list-hint" role="status">{{ t('scans.loadingMore') }}</div>
       <div v-if="moreError" class="list-hint">
         {{ t('scans.loadError') }} <button class="retry-btn" @click="retryMore">{{ t('common.retry') }}</button>
       </div>
       <div ref="sentinelEl" class="scroll-sentinel" />
     </div>
 
-    <BulkBar @done="doReload" />
+    <BulkBar v-if="store.selection.size > 0" />
   </div>
 </template>
 

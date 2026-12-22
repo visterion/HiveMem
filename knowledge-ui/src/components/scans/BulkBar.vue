@@ -9,7 +9,6 @@ import HmIcon from '../shell/HmIcon.vue'
 // ask first, tag and realm take their value.
 type Mode = 'idle' | 'approve' | 'reject' | 'tag' | 'realm'
 
-const emit = defineEmits<{ (e: 'done'): void }>()
 const { t } = useI18n()
 const store = useScansStore()
 const ui = useUiStore()
@@ -28,7 +27,7 @@ const heading = computed(() => {
 
 // An armed question must not survive a change of what it is about.
 watch(() => [...store.selection].join(), () => {
-  if (!store.selection.size || mode.value === 'approve' || mode.value === 'reject') mode.value = 'idle'
+  if (mode.value === 'approve' || mode.value === 'reject') mode.value = 'idle'
 })
 
 async function open(m: Mode) {
@@ -39,13 +38,12 @@ async function open(m: Mode) {
   root.value?.querySelector<HTMLElement>('input, .bulk-cancel')?.focus()
 }
 
-async function run(action: () => Promise<string>, done: () => void = () => {}) {
+async function run(action: () => Promise<string>) {
   if (busy.value) return
   busy.value = true
   try {
     ui.pushToast('success', await action())
     mode.value = 'idle'
-    done()
   } catch {
     // Keep the selection so the user can retry.
     ui.pushToast('error', t('common.actionFailed'))
@@ -59,7 +57,7 @@ function decide() {
   return run(async () => {
     const n = await store.decideSelected(approve ? 'committed' : 'rejected')
     return t(approve ? 'scans.approvedN' : 'scans.rejectedN', { n })
-  }, () => emit('done'))
+  })
 }
 
 function submitValue() {
@@ -75,8 +73,7 @@ function submitValue() {
 </script>
 
 <template>
-  <!-- The condition is in here, not at the caller: `done` is emitted after the selection is cleared. -->
-  <div v-if="store.selection.size > 0" ref="root" class="bulkbar" @keydown.esc.stop="mode = 'idle'">
+  <div ref="root" class="bulkbar" @keydown.esc.stop="mode = 'idle'">
     <span class="bulk-count" aria-live="polite">{{ heading }}</span>
 
     <div v-if="mode === 'idle'" class="bulk-actions">
@@ -93,7 +90,7 @@ function submitValue() {
       <button :class="['bulk-btn', mode === 'approve' ? 'primary' : 'danger']" data-test="bulk-confirm" :disabled="busy" @click="decide">
         {{ t(mode === 'approve' ? 'scans.yesApprove' : 'scans.yesReject') }}
       </button>
-      <button class="bulk-btn bulk-cancel" data-test="bulk-cancel" @click="mode = 'idle'">{{ t('common.cancel') }}</button>
+      <button class="bulk-btn bulk-cancel" data-test="bulk-cancel" @click="mode = 'idle'">{{ t('scans.cancel') }}</button>
     </div>
 
     <form v-else class="bulk-actions form" @submit.prevent="submitValue">
@@ -105,7 +102,7 @@ function submitValue() {
       <button type="submit" class="bulk-btn primary" :disabled="busy || !value.trim()">
         {{ t(mode === 'tag' ? 'scans.apply' : 'scans.move') }}
       </button>
-      <button type="button" class="bulk-btn bulk-cancel" @click="mode = 'idle'">{{ t('common.cancel') }}</button>
+      <button type="button" class="bulk-btn bulk-cancel" @click="mode = 'idle'">{{ t('scans.cancel') }}</button>
     </form>
 
     <button class="bulk-close" :title="t('scans.clearSelection')" :aria-label="t('scans.clearSelection')" @click="store.clearSelection()">

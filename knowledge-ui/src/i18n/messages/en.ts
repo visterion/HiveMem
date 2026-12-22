@@ -249,7 +249,7 @@ export default {
     sortShort: { newest: 'Newest', oldest: 'Oldest', title: 'A–Z' }, more: '+ {n} more', less: 'Show less',
     nothingPending: 'Nothing pending', nothingPendingSub: 'Every document has been reviewed.', noRejected: 'No rejected documents',
     searchAllStates: 'Search every status', loadingMore: 'Loading more documents…',
-    clearSelection: 'Clear selection', reject: 'Reject', apply: 'Add', move: 'Move',
+    cancel: 'Cancel', clearSelection: 'Clear selection', reject: 'Reject', apply: 'Add', move: 'Move',
     confirmApprove: 'Approve {n}?', confirmReject: 'Reject {n}?', yesApprove: 'Yes, approve', yesReject: 'Yes, reject',
     approvedN: '{n} approved', rejectedN: '{n} rejected', taggedN: '{n} tagged', movedN: '{n} moved',
   },

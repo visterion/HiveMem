@@ -364,4 +364,36 @@ describe('scans store', () => {
     // Selection cleared
     expect(s.selection.size).toBe(0)
   })
+
+  describe('a write stands when only the reload after it fails', () => {
+    const cases: [string, string, (s: ReturnType<typeof useScansStore>) => Promise<unknown>][] = [
+      ['editTags', 'manage_tags', s => s.editTags('p', ['x'], [])],
+      ['bulkTag', 'manage_tags', s => s.bulkTag(['x'])],
+      ['bulkReclassify', 'reclassify', s => s.bulkReclassify('archive')],
+      ['decideSelected', 'approve_pending', s => s.decideSelected('committed')],
+    ]
+    function setup(failing: string[]) {
+      const s = useScansStore()
+      s.results = [{ id: 'p', status: 'pending' }] as any
+      s.toggleSelect('p')
+      vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string) => {
+        if (failing.includes(tool)) throw new Error('boom')
+        return tool === 'list_documents' ? [] : {}
+      })
+      return s
+    }
+    for (const [name, tool, write] of cases) {
+      it(`${name}: resolves and marks the list as failed`, async () => {
+        const s = setup(['list_documents'])
+        await expect(write(s)).resolves.not.toThrow()
+        expect(s.loadState).toBe('failed')
+        expect(s.reloading).toBe(false)
+      })
+      it(`${name}: still rejects when the write itself fails`, async () => {
+        const s = setup([tool])
+        await expect(write(s)).rejects.toThrow('boom')
+        expect(s.selection.size).toBe(1)
+      })
+    }
+  })
 })

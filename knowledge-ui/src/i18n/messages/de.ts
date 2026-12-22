@@ -249,7 +249,7 @@ export default {
     sortShort: { newest: 'Neueste', oldest: 'Älteste', title: 'A–Z' }, more: '+ {n} mehr', less: 'Weniger',
     nothingPending: 'Nichts offen', nothingPendingSub: 'Alle Dokumente sind geprüft.', noRejected: 'Keine abgelehnten Dokumente',
     searchAllStates: 'In allen Status suchen', loadingMore: 'Weitere Dokumente werden geladen…',
-    clearSelection: 'Auswahl aufheben', reject: 'Ablehnen', apply: 'Hinzufügen', move: 'Verschieben',
+    cancel: 'Abbrechen', clearSelection: 'Auswahl aufheben', reject: 'Ablehnen', apply: 'Hinzufügen', move: 'Verschieben',
     confirmApprove: '{n} freigeben?', confirmReject: '{n} ablehnen?', yesApprove: 'Ja, freigeben', yesReject: 'Ja, ablehnen',
     approvedN: '{n} freigegeben', rejectedN: '{n} abgelehnt', taggedN: '{n} getaggt', movedN: '{n} verschoben',
   },

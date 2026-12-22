@@ -135,7 +135,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
 }
 .dtbl-meta { display: flex; min-width: 0; font-size: 13px; line-height: 1.4; color: var(--text-1); white-space: nowrap; }
 .dtbl-corr { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dtbl-corr::after { content: '·'; margin: 0 6px; }
+.dtbl-corr + span::before { content: '·'; margin: 0 6px; }
 
 .sl-status {
   justify-self: start;
@@ -152,7 +152,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
 .sl-status.pending { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn-text); }
 .sl-status.rejected { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-text); }
 /* A tinted badge is too faint on the honey tint of a selected row. */
-.dtbl-row.sel .sl-status { background: var(--bg-0); }
+.dtbl-row.sel .sl-status:not(.committed) { background: var(--bg-0); }
 
 .mini-tag {
   min-width: 0;

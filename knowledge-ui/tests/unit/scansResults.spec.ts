@@ -9,6 +9,7 @@ import { i18n } from '../../src/i18n/index'
 import { resetApi } from '../../src/api/useApi'
 import { MockApiClient } from '../../src/api/mockClient'
 import { useScansStore } from '../../src/stores/scans'
+import { useUiStore } from '../../src/stores/ui'
 
 describe('ScansResults', () => {
   beforeEach(() => { setActivePinia(createPinia()); i18n.global.locale.value='de'
@@ -80,6 +81,22 @@ describe('ScansResults', () => {
     expect(approvals()[0][1]).toEqual({ ids: [id], decision: 'committed' })
     expect(w.find('.bulkbar').exists()).toBe(false)
     expect(spy.mock.calls.some(c => c[0] === 'list_documents')).toBe(true)
+    spy.mockRestore()
+  })
+
+  it('reports a saved tag as saved and the list as failed when only the reload breaks', async () => {
+    const { w, s } = await mountLoaded()
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) => {
+      if (tool === 'list_documents') throw new Error('boom')
+      return {}
+    })
+    await w.find('[data-test="bulk-tag"]').trigger('click')
+    await w.find('.bulk-input').setValue('x')
+    await w.find('.bulk-actions.form').trigger('submit')
+    await flushPromises()
+    expect(useUiStore().toast?.kind).toBe('success')
+    expect(w.find('.empty.error').exists()).toBe(true)
     spy.mockRestore()
   })
 
@@ -231,6 +248,40 @@ describe('ScansResults', () => {
       s.facets.year.add('2023')
       await flushPromises()
       expect(w.find('.res-count').text()).not.toContain('von')
+    })
+  })
+
+  describe('paging until the view is full', () => {
+    // The sentinel stays in view when a filter leaves few of the loaded rows; the observer
+    // reports no change then.
+    function setup(failOn = -1) {
+      const pages = [100, 100, 50]
+      let n = 0
+      const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) => {
+        if (tool !== 'list_documents') return {}
+        if (n === failOn) { n++; throw new Error('boom') }
+        const page = n++
+        return Array.from({ length: pages[page] ?? 0 }, (_, i) => ({ id: `${page}-${i}`, realm: 'documents', tags: [], status: 'committed', created_at: '2024-01-01' }))
+      })
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return { top: 0, bottom: this.classList.contains('scan-canvas') ? 500 : 1 } as DOMRect
+      })
+      return () => { spy.mockRestore(); rect.mockRestore() }
+    }
+
+    it('loads every page while the end of the list stays visible', async () => {
+      const restore = setup()
+      const { s } = await mountLoaded()
+      expect(s.results).toHaveLength(250)
+      restore()
+    })
+
+    it('stops at a failed page and offers a retry instead of looping', async () => {
+      const restore = setup(1)
+      const { w, s } = await mountLoaded()
+      expect(s.results).toHaveLength(100)
+      expect(w.find('.list-hint .retry-btn').exists()).toBe(true)
+      restore()
     })
   })
 
