@@ -12,7 +12,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 function isInDialog(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
-  return !!target.closest('[role="dialog"], .v-overlay')
+  return !!target.closest('dialog, [role="dialog"], .v-overlay')
 }
 
 export function useKeybindings() {

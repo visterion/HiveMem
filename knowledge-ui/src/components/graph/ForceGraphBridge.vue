@@ -125,6 +125,12 @@ watch(graph, () => {
 // Pure visual changes: re-render only, no force reinstall.
 watch([size, () => canvas.focusedId, () => canvas.hoveredId], renderReact)
 
+// The detail panel narrows the graph: bring the selected node back into the middle.
+watch(() => canvas.focusedId, id => {
+  const node = id ? graph.value.nodes.find(n => n.id === id) as { x?: number; y?: number } | undefined : undefined
+  if (node?.x !== undefined && node.y !== undefined) fgRef.current?.centerAt?.(node.x, node.y, 400)
+})
+
 onBeforeUnmount(() => {
   if (zoomTimer) { clearTimeout(zoomTimer); zoomTimer = null }
   resizeObserver?.disconnect()

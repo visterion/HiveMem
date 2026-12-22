@@ -57,6 +57,14 @@ test.describe('obsidian import (SP4)', () => {
     await expect(done).toContainText('52 tunnels')
   })
 
+  test('is reachable from the settings page', async ({ page }) => {
+    await gotoMock(page, '/settings')
+    await page.locator('[data-test="settings-import"]').click()
+    await expect(page.locator('[data-test="obsidian-dialog"]')).toBeVisible()
+    await page.locator('[data-test="obsidian-close"]').click()
+    await expect(page.locator('[data-test="obsidian-dialog"]')).toHaveCount(0)
+  })
+
   test('reports an empty archive with no .md files', async ({ page }) => {
     await gotoMock(page, '/')
     await page.locator('[data-test="reader-import"]').first().click()
