@@ -294,7 +294,7 @@ function addLabel(kind: string, text: string, anchor: { x: number; y: number }, 
   placeLabel(label)
   labelLayer!.addChild(label)
 }
-function countText(count: number): string { return t('realms.cells', { n: n(count) }) }
+function countText(count: number): string { return t('realms.cells', { n: n(count) }, count) }
 
 function render() {
   if (!world || !app || !realmLayer || !signalLayer || !cellLayer || !labelLayer || !edgesGraphics) return
