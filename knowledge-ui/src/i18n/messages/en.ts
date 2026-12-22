@@ -248,6 +248,8 @@ export default {
     empty: 'No cells yet', panel: 'Selected cell',
     keyPoints: 'Key points', insight: 'Insight', links: 'Links', facts: 'Facts', text: 'Text',
     open: 'Open in full', unknownCell: 'Cell not shown in the graph',
+    legend: 'Legend', legendRealms: 'Realms', legendSize: 'The bigger the dot, the more links.',
+    view: 'View', zoomIn: 'Zoom in', zoomOut: 'Zoom out', showAll: 'Show all', loadingCount: 'Loading… {n} cells',
     relation: { related_to: 'related to', builds_on: 'builds on', contradicts: 'contradicts', refines: 'refines' },
   },
   timemachine: {

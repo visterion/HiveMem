@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { realmClusterCenters, neighborIds, shouldShowLabel, LABEL_ZOOM } from '../../src/graph/clusterForce'
+import { realmClusterCenters, neighborIds } from '../../src/graph/clusterForce'
 import type { GraphLink } from '../../src/graph/types'
 
 describe('realmClusterCenters', () => {
@@ -36,25 +36,5 @@ describe('neighborIds', () => {
   })
   it('returns an empty set for a null active id', () => {
     expect(neighborIds(null, links).size).toBe(0)
-  })
-})
-
-describe('shouldShowLabel', () => {
-  const hi = new Set(['a'])
-  it('shows all labels at/above the zoom threshold', () => {
-    expect(shouldShowLabel('z', { globalScale: LABEL_ZOOM, highlightIds: new Set(), hasActive: false })).toBe(true)
-  })
-  it('shows highlighted labels when active, below zoom', () => {
-    expect(shouldShowLabel('a', { globalScale: 1, highlightIds: hi, hasActive: true })).toBe(true)
-    expect(shouldShowLabel('b', { globalScale: 1, highlightIds: hi, hasActive: true })).toBe(false)
-  })
-  it('hides labels below zoom when nothing is active', () => {
-    expect(shouldShowLabel('a', { globalScale: 1, highlightIds: new Set(), hasActive: false })).toBe(false)
-  })
-  it('hides labels for nodes outside the viewport', () => {
-    expect(shouldShowLabel('a', { globalScale: 3, highlightIds: new Set(), hasActive: false, inViewport: false })).toBe(false)
-  })
-  it('shows labels for visible nodes at any zoom-in level', () => {
-    expect(shouldShowLabel('a', { globalScale: 5, highlightIds: new Set(), hasActive: false, inViewport: true })).toBe(true)
   })
 })

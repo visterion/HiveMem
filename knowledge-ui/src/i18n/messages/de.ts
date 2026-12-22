@@ -248,6 +248,8 @@ export default {
     empty: 'Noch keine Zellen', panel: 'Ausgewählte Zelle',
     keyPoints: 'Kernpunkte', insight: 'Erkenntnis', links: 'Verknüpfungen', facts: 'Fakten', text: 'Text',
     open: 'Vollständig öffnen', unknownCell: 'Zelle außerhalb des Graphen',
+    legend: 'Legende', legendRealms: 'Realms', legendSize: 'Je größer der Punkt, desto mehr Verknüpfungen.',
+    view: 'Ansicht', zoomIn: 'Vergrößern', zoomOut: 'Verkleinern', showAll: 'Alles zeigen', loadingCount: 'Lädt… {n} Zellen',
     relation: { related_to: 'verwandt mit', builds_on: 'baut auf', contradicts: 'widerspricht', refines: 'präzisiert' },
   },
   timemachine: {
