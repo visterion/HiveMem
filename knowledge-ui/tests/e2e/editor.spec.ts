@@ -186,6 +186,8 @@ test.describe('an unsaved draft survives "keep writing"', () => {
 
   test('Back to another page, reached by a link to a cell', async ({ page }) => {
     await gotoMock(page, '/upload')
+    // The app instance is only on the page once the view is mounted.
+    await expect(page.locator('.stage-body > *').first()).toBeVisible({ timeout: 15_000 })
     await page.evaluate(() => (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$router
       .push({ name: 'search', query: { cell: 'doc-contract-001' } }))
     await page.locator('[data-test="reader-edit"]').click()
