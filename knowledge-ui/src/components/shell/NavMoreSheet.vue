@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useHistoryClose } from '../../composables/useHistoryClose'
+import { useLayout } from '../../composables/useLayout'
 import HmIcon from './HmIcon.vue'
 import type { NavItem } from './navItems'
 
@@ -15,17 +17,32 @@ const { t } = useI18n()
 // Native modal dialog: focus trap, Escape and the inert page behind it come with it.
 // Every way out goes through close(), which also hands the focus back to the opener.
 const dialog = ref<HTMLDialogElement | null>(null)
-onMounted(() => dialog.value?.showModal())
 function close() { dialog.value?.close() }
+
+// The sheet has a history entry of its own, so the browser's back closes it.
+const { arm, disarm } = useHistoryClose(close)
+const { isMobile } = useLayout()
+watch(isMobile, m => { if (!m) close() })
+onMounted(() => { dialog.value?.showModal(); arm() })
+
+let leaving = false
+function onClose() {
+  if (!leaving) disarm()
+  emit('close')
+}
 function go(name: string) {
+  if (route.name !== name) {
+    // The new page takes over the sheet's history entry: back leads to the page before.
+    leaving = true
+    void router.replace({ name })
+  }
   close()
-  void router.push({ name })
 }
 </script>
 
 <template>
   <dialog ref="dialog" class="more" data-test="nav-more-sheet" aria-labelledby="nav-more-title"
-          @close="emit('close')" @click.self="close">
+          @close="onClose" @click.self="close">
     <div class="more-body">
       <div class="more-head">
         <!-- Takes the initial focus, so no single entry looks preselected. -->

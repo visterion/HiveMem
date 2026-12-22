@@ -57,6 +57,18 @@ describe('useKeybindings input/dialog guards', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
+  it.each(['button', 'a', 'summary', 'span'])('Enter on a focused %s only does what that control does', (tag) => {
+    const cell = useCellStore(); const reader = useReaderStore()
+    cell.currentId = 'c1'
+    const open = vi.spyOn(reader, 'openReader').mockImplementation(() => {})
+    const control = document.createElement(tag)
+    if (tag === 'span') control.setAttribute('role', 'button')
+    const inner = control.appendChild(document.createElement('i'))
+    document.body.appendChild(control)
+    press(inner, 'Enter')
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('"?" inside a text input does NOT toast the hints', () => {
     const ui = useUiStore()
     const toast = vi.spyOn(ui, 'pushToast')

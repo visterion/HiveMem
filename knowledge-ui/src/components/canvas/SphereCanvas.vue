@@ -85,8 +85,12 @@ onMounted(async () => {
   zoom = 1; panX = 0; panY = 0
   didInitialFit = false
   userInteracted = false
-  app = new Application()
-  await app.init({ background: 0x050510, resizeTo: root.value, antialias: true, resolution: devicePixelRatio, autoDensity: true })
+  const starting = new Application()
+  await starting.init({ background: 0x050510, resizeTo: root.value, antialias: true, resolution: devicePixelRatio, autoDensity: true })
+  // Pixi can only be destroyed once init is through (its plugins do not exist before that),
+  // so when the component went away meanwhile, the clean-up happens here.
+  if (!alive) { destroyApp(starting); return }
+  app = starting
   root.value.appendChild(app.canvas)
   world = new Container(); app.stage.addChild(world)
   realmLayer = new Container(); world.addChild(realmLayer)
@@ -225,8 +229,13 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   alive = false
   cleanup?.(); cleanup = null
-  app?.destroy(true, { children: true, texture: false }); app = null; world = null
+  if (app) destroyApp(app)
+  app = null; world = null
 })
+
+function destroyApp(a: Application) {
+  a.destroy(true, { children: true, texture: false })
+}
 
 function animateSpawn(sprite: any) {
   const targetScale = sprite.scale.x

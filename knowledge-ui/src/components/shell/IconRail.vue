@@ -23,7 +23,7 @@ const moreItems = computed(() => MORE_ITEMS.filter(visibleFor(auth.role)))
 const inMore = computed(() => moreItems.value.some(it => isActive(it.name)))
 
 const moreOpen = ref(false)
-watch([() => route.name, isMobile], () => { moreOpen.value = false })
+watch(() => route.fullPath, () => { moreOpen.value = false })
 
 function go(name: string) {
   if (isMobile.value && route.name === name && name === 'search') { ui.toggleDrawer(); return }
@@ -50,7 +50,7 @@ function isActive(name: string) { return route.name === name }
         <span class="rail-label">{{ t('nav.more') }}</span>
       </button>
     </div>
-    <NavMoreSheet v-if="isMobile && moreOpen" :items="moreItems" @close="moreOpen = false" />
+    <NavMoreSheet v-if="moreOpen" :items="moreItems" @close="moreOpen = false" />
   </nav>
 </template>
 

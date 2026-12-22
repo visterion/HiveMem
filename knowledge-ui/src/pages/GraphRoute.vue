@@ -34,7 +34,7 @@ useKeybindings()
       <template v-else>
         <ForceGraphBridge v-if="canvas.loaded" />
         <div v-if="!canvas.cells.length" class="splash">
-          {{ canvas.loaded && !canvas.streamActive ? t('graph.empty') : t('common.loading') }}
+          {{ canvas.loaded && !canvas.loading ? t('graph.empty') : t('common.loading') }}
         </div>
       </template>
     </div>

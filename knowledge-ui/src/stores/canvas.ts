@@ -23,12 +23,17 @@ export const useCanvasStore = defineStore('canvas', {
     _streamAbort: false,
     _loadingTopLevel: false,
   }),
+  getters: {
+    // Covers a retry too, where `loaded` is still true from the run before. While this is
+    // set, `cells` being empty says nothing: views show "loading" then, never "empty".
+    loading: (s): boolean => s._loadingTopLevel || s.streamActive,
+  },
   actions: {
     async loadTopLevel() {
       // Guard against double-runs (e.g. two routes mounting in quick succession):
       // a second call while the first load or its stream is still active would
       // append every cell/tunnel a second time (M56).
-      if (this._loadingTopLevel || this.streamActive) return
+      if (this.loading) return
       this._loadingTopLevel = true
       this.loadError = false
       try {

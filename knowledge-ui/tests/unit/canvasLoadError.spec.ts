@@ -77,15 +77,32 @@ describe('canvas store: a failed load is not an empty archive', () => {
       w.unmount()
     })
 
-  it.each([['TimeMachine', TimeMachineRoute], ['Graph', GraphRoute]])(
+  it.each([['TimeMachine', TimeMachineRoute], ['Graph', GraphRoute], ['Hive', HomeRoute]])(
     '%s calls an archive empty only after a successful load', async (_name, page) => {
       fetchMock.mockResolvedValue(new Response(JSON.stringify({ cells: [], tunnels: [], done: true }), { status: 200 }))
+      vi.mocked(MockApiClient.prototype.call).mockResolvedValue([])
       const w = mount(page as typeof GraphRoute, {
-        global: { plugins: [i18n], stubs: { ScanPanel: true, ForceGraphBridge: true } },
+        global: { plugins: [i18n], stubs: { ScanPanel: true, ForceGraphBridge: true, SphereCanvas: true } },
       })
       await flushPromises()
       expect(w.text()).toContain('Noch keine Zellen')
       expect(w.find('[role="alert"]').exists()).toBe(false)
+      w.unmount()
+    })
+
+  it.each([['TimeMachine', TimeMachineRoute], ['Graph', GraphRoute], ['Hive', HomeRoute]])(
+    '%s shows loading, not "empty", while a retry waits for the realm list', async (_name, page) => {
+      fetchMock.mockResolvedValue(new Response('', { status: 503 }))
+      const w = mount(page as typeof GraphRoute, {
+        global: { plugins: [i18n], stubs: { ScanPanel: true, ForceGraphBridge: true, SphereCanvas: true } },
+      })
+      await flushPromises()
+      vi.mocked(MockApiClient.prototype.call).mockReturnValue(new Promise(() => {}))
+      await w.find('[data-test="load-retry"]').trigger('click')
+      await flushPromises()
+      expect(useCanvasStore().loading).toBe(true)
+      expect(w.text()).toContain('Lädt')
+      expect(w.text()).not.toContain('Noch keine Zellen')
       w.unmount()
     })
 })

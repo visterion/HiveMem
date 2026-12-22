@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCanvasStore } from '../stores/canvas'
 import { useCellStore } from '../stores/cell'
@@ -37,7 +37,7 @@ const visible = computed(() => known.value.slice(-LIST_LIMIT).reverse())
 // The stream delivers only the most recently created cells. Say so, or the count
 // would pass for the size of the whole archive.
 const total = computed(() => canvas.realms.reduce((sum, r) => sum + r.cell_count, 0))
-const partial = computed(() => !canvas.streamActive && total.value > canvas.cells.length)
+const partial = computed(() => !canvas.loading && total.value > canvas.cells.length)
 
 const position = (d: number) => (d - range.value.min) / Math.max(1, range.value.max - range.value.min)
 const marks = computed(() => {
@@ -53,12 +53,20 @@ const longDate = computed(() => formatDay(day.value, locale.value, { day: 'numer
 function setDay(value: number) {
   day.value = Math.min(range.value.max, Math.max(range.value.min, value))
 }
-function onDate(e: Event) {
+// A date field reports half-typed years ("0202-04-01"), so while the field is in use only
+// days in range count and its text stays untouched. Leaving it settles on the shown day.
+const field = ref(dayToIso(day.value))
+watch(day, d => { field.value = dayToIso(d) })
+function onDateInput(e: Event) {
+  field.value = (e.target as HTMLInputElement).value
+  const picked = dayOf(field.value)
+  if (picked !== null && picked >= range.value.min && picked <= range.value.max) day.value = picked
+}
+function onDateDone(e: Event) {
   const input = e.target as HTMLInputElement
   const picked = dayOf(input.value)
   if (picked !== null) setDay(picked)
-  // A cleared or out-of-range field goes back to the day that is actually shown.
-  input.value = dayToIso(day.value)
+  input.value = field.value = dayToIso(day.value)
 }
 function cellDate(iso: string | null): string {
   const d = dayOf(iso)
@@ -82,7 +90,7 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
   <div class="page">
     <LoadError v-if="canvas.loadError" @retry="load" />
     <div v-else-if="!sorted.length" class="tm-empty">
-      {{ canvas.loaded && !canvas.streamActive ? t('timemachine.empty') : t('common.loading') }}
+      {{ canvas.loaded && !canvas.loading ? t('timemachine.empty') : t('common.loading') }}
     </div>
     <div v-else class="tm-wrap">
       <h1>{{ t('timemachine.title', { date: longDate }) }}</h1>
@@ -92,8 +100,9 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
         <div class="tm-bar">
           <label class="tm-date">
             <span>{{ t('timemachine.day') }}</span>
-            <input type="date" data-test="tm-date" required :value="dayToIso(day)"
-                   :min="dayToIso(range.min)" :max="dayToIso(range.max)" @change="onDate" />
+            <input type="date" data-test="tm-date" required :value="field"
+                   :min="dayToIso(range.min)" :max="dayToIso(range.max)" 
+                   @input="onDateInput" @change="onDateInput" @blur="onDateDone" @keydown.enter="onDateDone" />
           </label>
           <button v-if="day !== now" class="tm-today" data-test="tm-today" @click="setDay(now)">{{ t('timemachine.today') }}</button>
           <div class="tm-count" data-test="tm-count">{{ t('timemachine.count', { n: n(known.length) }, known.length) }}</div>
