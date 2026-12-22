@@ -591,6 +591,26 @@ describe('graph interactions', () => {
     expect(canvas.hoveredId).toBe(null)
   })
 
+  it('centres the graph on a newly selected node, which the detail panel might otherwise push out of view', async () => {
+    const canvas = useCanvasStore()
+    canvas.cells = [makeCell('cell-1'), makeCell('cell-2')] as any
+    const wrapper = mount(ForceGraphBridge)
+    await nextTick()
+    const props = reactRoot.render.mock.calls.at(-1)![0].props
+    const centerAt = vi.fn()
+    props.forceGraphRef.current = { centerAt }
+    Object.assign(props.graph.nodes[1], { x: 30, y: -40 }) // positions come from the running simulation
+
+    canvas.setFocus('cell-2')
+    await nextTick()
+    expect(centerAt).toHaveBeenCalledWith(30, -40, 400)
+    canvas.setFocus(null)
+    await nextTick()
+    expect(centerAt).toHaveBeenCalledTimes(1)
+    props.forceGraphRef.current = undefined
+    wrapper.unmount()
+  })
+
   it('Escape clears cell detail and shared graph interaction state', async () => {
     const canvas = useCanvasStore()
     const cell = useCellStore()
