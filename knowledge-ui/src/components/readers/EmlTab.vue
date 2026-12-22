@@ -2,11 +2,14 @@
 import { ref, computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PostalMime from 'postal-mime'
+import { usePrefsStore } from '../../stores/prefs'
+import { mailDocument } from './mailDocument'
 
 const props = defineProps<{ url: string }>()
 const parsed = ref<any>(null)
 const err = ref('')
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const prefs = usePrefsStore()
 
 watchEffect(async () => {
   const url = props.url
@@ -27,39 +30,33 @@ watchEffect(async () => {
   }
 })
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
 // Security: email HTML is attacker-controlled (stored XSS vector). It is rendered
 // inside a sandboxed iframe WITHOUT allow-scripts / allow-same-origin, so injected
 // markup can never execute JS or touch the app's cookie-authed origin. Links still
 // open via allow-popups (escaping the sandbox into a normal tab).
-const bodyDoc = computed(() => {
-  if (!parsed.value) return ''
-  const html = parsed.value.html
-    ? String(parsed.value.html)
-    : `<pre style="white-space:pre-wrap;font-family:inherit;margin:0">${escapeHtml(String(parsed.value.text ?? ''))}</pre>`
-  return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">`
-    + `<style>body{margin:0;font-family:system-ui,sans-serif;font-size:15px;line-height:1.55;color:#e8e8ea;background:transparent}`
-    + `blockquote{border-left:2px solid #666;padding-left:10px;color:#999}`
-    + `img{max-width:100%}a{color:#8ab4f8}</style></head><body>${html}</body></html>`
+const bodyDoc = computed(() => (parsed.value ? mailDocument(parsed.value, prefs.theme) : ''))
+
+const dateText = computed(() => {
+  const raw = parsed.value?.date
+  if (!raw) return ''
+  const d = new Date(raw)
+  return Number.isNaN(d.getTime()) ? raw : d.toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
 })
+const recipients = computed(() => (parsed.value?.to ?? []).map((r: any) => r.address).filter(Boolean).join(', '))
 </script>
 
 <template>
   <article class="eml">
-    <v-alert v-if="err" type="error" variant="tonal">{{ err }}</v-alert>
-    <template v-else-if="parsed">
+    <p v-if="err" class="eml-error" role="alert">{{ t('reader.eml.parseError') }}<small>{{ err }}</small></p>
+    <div v-else-if="!parsed" class="eml-loading"><v-progress-circular indeterminate :aria-label="t('reader.loading')" /></div>
+    <template v-else>
       <header>
-        <div><strong>{{ t('reader.eml.from') }}</strong> {{ parsed.from?.address }}</div>
-        <div><strong>{{ t('reader.eml.to') }}</strong> {{ parsed.to?.map((r: any) => r.address).join(', ') }}</div>
-        <div><strong>{{ t('reader.eml.subject') }}</strong> {{ parsed.subject }}</div>
-        <div><strong>{{ t('reader.eml.date') }}</strong> {{ parsed.date }}</div>
+        <h1>{{ parsed.subject || t('reader.eml.noSubject') }}</h1>
+        <dl>
+          <dt>{{ t('reader.eml.from') }}</dt><dd>{{ parsed.from?.address }}</dd>
+          <template v-if="recipients"><dt>{{ t('reader.eml.to') }}</dt><dd>{{ recipients }}</dd></template>
+          <template v-if="dateText"><dt>{{ t('reader.eml.date') }}</dt><dd>{{ dateText }}</dd></template>
+        </dl>
       </header>
       <iframe
         class="body-frame"
@@ -73,8 +70,13 @@ const bodyDoc = computed(() => {
 </template>
 
 <style scoped>
-.eml { max-width: 780px; margin: 0 auto; font-family: system-ui, sans-serif; padding: 20px 0; color: #e8e8ea; display: flex; flex-direction: column; }
-header { border-bottom: 1px solid #2a2a3a; padding-bottom: 12px; margin-bottom: 18px; font-size: 13px; color: #aaa; }
-header strong { color: #eee; margin-right: 4px; }
-.body-frame { width: 100%; min-height: 60vh; flex: 1; border: 0; background: transparent; }
+.eml { max-width:780px; min-height:100%; margin:0 auto; padding:24px 0; display:flex; flex-direction:column; gap:16px; color:var(--text-0); }
+h1 { font-family:var(--font-display); font-size:var(--fs-h2); line-height:1.25; margin:0 0 12px; overflow-wrap:anywhere; }
+dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 12px; margin:0; font-size:var(--fs-small); }
+dt { color:var(--text-2); }
+dd { margin:0; color:var(--text-1); overflow-wrap:anywhere; }
+.body-frame { width:100%; min-height:320px; flex:1; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-2); }
+.eml-loading { flex:1; display:grid; place-items:center; color:var(--honey-text); }
+.eml-error { margin:auto; text-align:center; color:var(--danger-text); }
+.eml-error small { display:block; margin-top:4px; font-size:var(--fs-small); color:var(--text-2); }
 </style>

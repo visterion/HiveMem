@@ -41,3 +41,14 @@ describe('MarkdownTab KaTeX rendering (H7)', () => {
     expect(w.find('.katex .base').exists()).toBe(false)
   })
 })
+
+describe('MarkdownTab code blocks', () => {
+  it('marks only highlighted blocks, whose colours need a dark background in both themes', () => {
+    const w = mount(MarkdownTab, { props: { content: '```js\nconst a = 1\n```\n\n```\nplain <b>\n```' } })
+    const [highlighted, plain] = w.findAll('pre')
+    expect(highlighted.classes()).toContain('hl')
+    expect(highlighted.find('.hljs-keyword').exists()).toBe(true)
+    expect(plain.classes()).not.toContain('hl')
+    expect(plain.text()).toBe('plain <b>')
+  })
+})

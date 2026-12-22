@@ -95,6 +95,20 @@ describe('App.vue auth error handling (E5)', () => {
     void useCanvasStore()
   })
 
+  it('a toast with its own action offers that instead of reload, once', async () => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      (tool === 'wake_up' ? { role: 'admin', identity: 'me' } : {}))
+    const w = mount(App, globalOpts)
+    await flushPromises()
+    const run = vi.fn()
+    useUiStore().pushToast('info', 'removed', { label: 'Undo it', run })
+    await flushPromises()
+    expect(w.findAll('button').some(b => ['Neu laden', 'Reload'].includes(b.text()))).toBe(false)
+    await w.findAll('button').find(b => b.text() === 'Undo it')!.trigger('click')
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(useUiStore().toast).toBeNull()
+  })
+
   it('the retry button drops the re-auth guard, the mounted path does not', async () => {
     const clearReauthGuardMock = vi.mocked(clearReauthGuard)
     const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) => {
