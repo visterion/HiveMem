@@ -1,17 +1,18 @@
 import { describe, it, expect } from 'vitest'
-import { realmMetaFor, realmColorFor, REALM_META } from '../../src/composables/realmMeta'
+import { hasRealmDescription, realmColorFor, realmKey } from '../../src/composables/realmMeta'
 
 describe('realmMeta', () => {
-  it('returns metadata for a known realm', () => {
-    const m = realmMetaFor('legal')
-    expect(m.priv).toBe('local')
-    expect(m.desc.length).toBeGreaterThan(0)
+  it('knows which realms have a description text', () => {
+    expect(['codebase', 'documents', 'engineering', 'finance', 'legal', 'medical', 'private', 'work']
+      .every(hasRealmDescription)).toBe(true)
+    expect(hasRealmDescription('gardening')).toBe(false)
+    expect(hasRealmDescription('constructor')).toBe(false)
   })
 
-  it('falls back to cloud/empty for an unknown realm', () => {
-    const m = realmMetaFor('Distributed Systems')
-    expect(m.priv).toBe('cloud')
-    expect(m.desc).toBe('')
+  it('maps a missing realm to the shared sentinel', () => {
+    expect(realmKey(null)).toBe('none')
+    expect(realmKey('')).toBe('none')
+    expect(realmKey('work')).toBe('work')
   })
 
   it('maps known realms to a CSS var color', () => {
@@ -26,11 +27,6 @@ describe('realmMeta', () => {
     const b = realmColorFor('Databases')
     expect(a).toBe(b)
     expect(a.startsWith('#')).toBe(true)
-  })
-
-  it('covers exactly the 8 SP-A realm vars', () => {
-    expect(Object.keys(REALM_META).sort()).toEqual(
-      ['codebase', 'documents', 'engineering', 'finance', 'legal', 'medical', 'private', 'work'])
   })
 })
 
@@ -53,12 +49,5 @@ describe('realmColorFor with no realm', () => {
   it('still hashes an unknown realm to a stable colour', () => {
     expect(realmColorFor('hivemem')).toBe(realmColorFor('hivemem'))
     expect(realmColorFor('hivemem')).not.toBe(realmColorFor(null))
-  })
-})
-
-describe('realmMetaFor with no realm', () => {
-  it('does not throw on null', () => {
-    expect(() => realmMetaFor(null)).not.toThrow()
-    expect(realmMetaFor(null).priv).toBe('cloud')
   })
 })
