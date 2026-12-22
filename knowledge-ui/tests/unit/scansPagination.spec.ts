@@ -67,14 +67,8 @@ describe('scans store — pagination, stale responses, status facet', () => {
     expect(s.loading).toBe(false)
   })
 
-  it('status facet is single-select, other facets stay multi-select (L-F8)', () => {
+  it('facets are multi-select', () => {
     const s = useScansStore()
-    s.toggleFacet('status', 'pending')
-    s.toggleFacet('status', 'committed')
-    expect([...s.facets.status]).toEqual(['committed'])
-    s.toggleFacet('status', 'committed') // toggle off
-    expect(s.facets.status.size).toBe(0)
-
     s.toggleFacet('tag', 'a')
     s.toggleFacet('tag', 'b')
     expect(s.facets.tag.size).toBe(2)
@@ -113,22 +107,40 @@ describe('scans store — pagination, stale responses, status facet', () => {
   it('loadFacets() discards a stale response overtaken by a newer load()/loadFacets() (M53 mirror)', async () => {
     let resolveFirst!: (v: unknown) => void
     let call = 0
-    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string) => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string, args?: Record<string, unknown>) => {
       if (tool === 'list_documents') return Promise.resolve([])
       if (tool !== 'facet_count') return Promise.resolve({})
+      // the segment counts are a second facet_count, on status alone
+      if ((args?.fields as string[]).length === 1) return Promise.resolve({ status: [] })
       call++
       if (call === 1) return new Promise(res => { resolveFirst = res })
-      return Promise.resolve({ status: [{ value: 'new', count: 1 }] })
+      return Promise.resolve({ tag: [{ value: 'new', count: 1 }] })
     })
     const s = useScansStore()
     const p1 = s.loadFacets() // captures the current loadSeq
     await s.load() // bumps loadSeq — invalidates the in-flight loadFacets above
     const p2 = s.loadFacets()
     await p2
-    expect(s.facetCounts.status?.[0]?.value).toBe('new')
-    resolveFirst({ status: [{ value: 'old', count: 1 }] })
+    expect(s.facetCounts.tag?.[0]?.value).toBe('new')
+    resolveFirst({ tag: [{ value: 'old', count: 1 }] })
     await p1
-    expect(s.facetCounts.status?.[0]?.value).toBe('new') // stale response must not win
+    expect(s.facetCounts.tag?.[0]?.value).toBe('new') // stale response must not win
+  })
+
+  it('paging in more rows does not discard facets that are still loading', async () => {
+    let resolveFacets!: (v: unknown) => void
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string, args?: Record<string, unknown>) => {
+      if (tool === 'list_documents') return Promise.resolve([docRow('a')])
+      if ((args?.fields as string[]).length === 1) return Promise.resolve({ status: [] })
+      return new Promise(res => { resolveFacets = res })
+    })
+    const s = useScansStore()
+    s.hasMore = true
+    const facets = s.loadFacets()
+    await s.loadMore()
+    resolveFacets({ tag: [{ value: 'x', count: 1 }] })
+    await facets
+    expect(s.facetCounts.tag?.[0]?.value).toBe('x')
   })
 
   it('openDocument does not open the reader when the cell cannot be loaded (M55)', async () => {

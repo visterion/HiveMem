@@ -2,7 +2,9 @@
 import { ref, computed, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HmIcon from '../shell/HmIcon.vue'
-const props = defineProps<{ sort: string; options?: [string, string][]; align?: 'left' | 'right' }>()
+const props = defineProps<{ sort: string; options?: [string, string][]; align?: 'left' | 'right'
+  /** One-word button label for a tight toolbar; needs the sort keys newest, oldest, title. */
+  compact?: boolean }>()
 const emit = defineEmits<{ (e:'change', v:string): void }>()
 const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
@@ -11,6 +13,7 @@ const opts = computed<[string,string][]>(() => props.options ?? [
   ['newest', t('scans.newestFirst')], ['oldest', t('scans.oldestFirst')], ['title', t('scans.titleAZ')],
 ])
 const cur = computed(() => opts.value.find(o => o[0] === props.sort))
+const label = computed(() => cur.value ? cur.value[1] : t('scans.sortBy'))
 function pick(k:string){ emit('change', k); close() }
 
 // Close on outside click / Escape — NOT on mouseleave. The popup is position:absolute
@@ -36,18 +39,28 @@ onBeforeUnmount(close)
 </script>
 <template>
   <div ref="root" class="sortmenu">
-    <button class="sort-btn" @click="toggle"><HmIcon name="sort" :size="15" /> {{ cur ? cur[1] : t('scans.sortBy') }} <HmIcon name="chevdown" :size="13" /></button>
+    <button class="sort-btn" :aria-label="`${t('scans.sortBy')}: ${label}`" :aria-expanded="open" @click="toggle">
+      <HmIcon name="sort" :size="16" /> {{ compact && cur ? t('scans.sortShort.' + cur[0]) : label }} <HmIcon name="chevdown" :size="13" />
+    </button>
     <div v-if="open" class="sort-pop" :class="`align-${props.align ?? 'right'}`">
-      <button v-for="[k,lbl] in opts" :key="k" :class="{ on: sort===k }" @click="pick(k)">{{ lbl }}</button>
+      <button v-for="[k,lbl] in opts" :key="k" :class="{ on: sort===k }" :aria-pressed="sort===k" @click="pick(k)">
+        <span>{{ lbl }}</span><HmIcon v-if="sort===k" name="check" :size="14" />
+      </button>
     </div>
   </div>
 </template>
 <style scoped>
-.sortmenu { position:relative; }
-.sort-btn { display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--text-1); padding:7px 11px; border-radius:9px; border:1px solid var(--line); background:var(--bg-3); cursor:pointer; }
-.sort-pop { position:absolute; top:calc(100% + 6px); background:var(--bg-3); border:1px solid var(--line-2); border-radius:11px; padding:5px; min-width:168px; box-shadow:var(--shadow-2); z-index:50; }
+.sortmenu { position:relative; flex:none; }
+.sort-btn { display:inline-flex; align-items:center; gap:7px; min-height:38px; white-space:nowrap; font-size:var(--fs-small); color:var(--text-1); padding:0 11px; border-radius:9px; border:1px solid var(--line-2); background:var(--bg-2); cursor:pointer; }
+.sort-btn:hover { color:var(--text-0); background:var(--bg-3); }
+.sort-btn svg { flex:none; }
+.sort-pop { position:absolute; top:calc(100% + 6px); background:var(--bg-2); border:1px solid var(--line-2); border-radius:11px; padding:5px; min-width:184px; box-shadow:var(--shadow-2); z-index:50; }
 .sort-pop.align-right { right:0; }
 .sort-pop.align-left { left:0; }
-.sort-pop button { display:block; width:100%; text-align:left; padding:8px 11px; border-radius:7px; font-size:13px; color:var(--text-1); background:none; border:none; cursor:pointer; }
-.sort-pop button.on { color:var(--honey-text); }
+.sort-pop button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:36px; text-align:left; white-space:nowrap; padding:0 11px; border-radius:7px; font-size:var(--fs-small); color:var(--text-1); background:none; border:none; cursor:pointer; }
+.sort-pop button:hover { background:var(--bg-3); color:var(--text-0); }
+.sort-pop button.on { color:var(--text-0); font-weight:600; }
+.sort-pop button.on svg { color:var(--honey-text); }
+.sortmenu button:focus-visible { outline:2px solid var(--honey); outline-offset:-1px; }
+@media (pointer:coarse) { .sort-btn, .sort-pop button { min-height:var(--tap); } }
 </style>

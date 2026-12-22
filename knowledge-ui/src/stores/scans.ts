@@ -5,17 +5,29 @@ import { useReaderStore } from './reader'
 import { useUiStore } from './ui'
 import type { Cell, DocumentRow, FacetCounts, SavedSearch, SearchDocumentRow } from '../api/types'
 
-export type FacetKey = 'tag' | 'status' | 'realm' | 'year' | 'signal' | 'correspondent'
-export interface SavedView { id: string; name: string; icon?: string; filter: Partial<Record<FacetKey, string[]>> }
+export type FacetKey = 'tag' | 'realm' | 'year' | 'signal' | 'correspondent'
+/** Which documents the list shows. A view, not a filter: it is always set and never counted. */
+export type StatusView = 'committed' | 'pending' | 'rejected' | 'all'
+export const STATUS_VIEWS: StatusView[] = ['committed', 'pending', 'rejected', 'all']
+export const FACET_KEYS: FacetKey[] = ['correspondent', 'tag', 'year', 'realm', 'signal']
+/** `status` holds the status view; views saved before it was stored have none. */
+export type ViewFilter = Partial<Record<FacetKey | 'status', string[]>>
+export interface SavedView { id: string; name: string; icon?: string; filter: ViewFilter }
 
 const REALM = 'documents'
 /** Standard server-side facet fields (no correspondent — that's derived client-side) */
-const SERVER_FACET_FIELDS = ['tag', 'status', 'realm', 'year', 'signal'] as const
+const SERVER_FACET_FIELDS = ['tag', 'realm', 'year', 'signal'] as const
 /** Page size for both browse (list_documents, paginated) and search (capped). */
 const PAGE_SIZE = 100
+/** Buckets per facet; the tool's own default of 10 hides most tags. */
+const FACET_LIMIT = 50
+/** A tag on this share of all documents says nothing about a single one ... */
+const UBIQUITOUS_SHARE = 0.95
+/** ... unless there are only a few documents. */
+const UBIQUITOUS_MIN_DOCS = 20
 
 function emptyFacets(): Record<FacetKey, Set<string>> {
-  return { tag: new Set(), status: new Set(), realm: new Set(), year: new Set(), signal: new Set(), correspondent: new Set() }
+  return { tag: new Set(), realm: new Set(), year: new Set(), signal: new Set(), correspondent: new Set() }
 }
 
 export const useScansStore = defineStore('scans', {
@@ -23,6 +35,7 @@ export const useScansStore = defineStore('scans', {
     query: '',
     savedView: 'all' as string,
     facets: emptyFacets(),
+    statusView: 'committed' as StatusView,
     sort: 'newest' as 'newest' | 'oldest' | 'title',
     mode: 'grid' as 'grid' | 'list',
     selection: new Set<string>(),
@@ -36,8 +49,11 @@ export const useScansStore = defineStore('scans', {
     // Monotonic token: only the latest load()/loadMore() commits results, so an
     // older, slower response can't overwrite a newer one (M53).
     loadSeq: 0,
+    /** Same for loadFacets(); its own token, because loadMore() must not discard running facets. */
+    facetSeq: 0,
     savedViews: [] as SavedView[],
-    // Meta collected from every successful list_documents load (browse load()/
+    // Meta of the current status view (emptied when it changes), collected from every
+    // successful list_documents load (browse load()/
     // loadMore()), keyed by cell id. `search` never returns has_thumbnail/
     // attachment_id/page_count/status/correspondent (see SearchDocumentRow), so
     // search-mode results are enriched from this map instead. Limitation: only
@@ -67,36 +83,43 @@ export const useScansStore = defineStore('scans', {
       })
     },
     activeCount(s): number {
-      const keys: FacetKey[] = ['tag', 'status', 'realm', 'year', 'signal', 'correspondent']
-      return keys.reduce((n, k) => n + s.facets[k].size, 0)
+      return FACET_KEYS.reduce((n, k) => n + s.facets[k].size, 0)
     },
     /** Search results are capped at PAGE_SIZE (no server pagination) — a full page means truncation (M54). */
     searchTruncated(s): boolean {
       return !!s.query.trim() && s.results.length >= PAGE_SIZE
     },
-    /** Total documents across all statuses, from the status facet buckets (which
-     * already cover every status regardless of mode) — falls back to the loaded
-     * result count when facets haven't loaded yet. Consumed by ScansPanel (sidebar
-     * "N Dokumente") and ScansResults (grid "loaded von total" label). */
+    /** Documents in the selected status view. While searching it is the number of hits:
+     * the facets count full-text matches, which is not what the semantic search returns.
+     * Falls back to the loaded rows while the facets have not loaded yet. */
     totalDocs(s): number {
       const buckets = s.facetCounts.status
-      if (buckets && buckets.length > 0) return buckets.reduce((n, b) => n + b.count, 0)
-      return s.results.length
+      if (s.query.trim() || !buckets?.length) return s.results.length
+      if (s.statusView === 'all') return buckets.reduce((n, b) => n + b.count, 0)
+      return buckets.find(b => b.value === s.statusView)?.count ?? 0
+    },
+    /** How many documents the current filters leave; year, realm, signal and correspondent
+     * only narrow the loaded rows. */
+    shownCount(): number {
+      return this.filtered.length === this.results.length ? this.totalDocs : this.filtered.length
+    },
+    /** Selected documents a decision can apply to: approve_pending only touches pending ones.
+     * Search hits under `all` may have no known status, so they count as undecided. */
+    decidableIds(s): string[] {
+      return s.results.filter(r => s.selection.has(r.id) && (!r.status || r.status === 'pending')).map(r => r.id)
+    },
+    /** Tags on (nearly) every document: noise on a card and useless as a filter. */
+    ubiquitousTags(s): Set<string> {
+      const total = this.totalDocs
+      if (s.query.trim() || total < UBIQUITOUS_MIN_DOCS) return new Set()
+      return new Set((s.facetCounts.tag ?? []).filter(t => t.count >= total * UBIQUITOUS_SHARE).map(t => t.value))
     },
   },
   actions: {
-    // `browse` selects the count basis for list_documents (the Scans grid): with no
-    // status facet selected, browse mode requests status='all' (all statuses, matching
-    // facet_count's unfiltered default) instead of the tool's own default of
-    // "committed"-only — otherwise the grid undercounts against the header/sidebar
-    // totals, which already sum every status bucket. `search` keeps its own default
-    // (status omitted) since search results never carry a `status` field anyway.
-    serverArgs(browse = false): Record<string, unknown> {
+    serverArgs(): Record<string, unknown> {
       const tags = [...this.facets.tag]
-      const status = this.facets.status.size ? [...this.facets.status][0] : (browse ? 'all' : undefined)
-      const args: Record<string, unknown> = { realm: REALM }
+      const args: Record<string, unknown> = { realm: REALM, status: this.statusView }
       if (tags.length) args.tags = tags
-      if (status) args.status = status
       return args
     },
     // Record has_thumbnail/attachment_id/page_count/status/correspondent for every
@@ -123,20 +146,15 @@ export const useScansStore = defineStore('scans', {
           // search regardless of `include` — SearchDocumentRow types those as
           // optional so card/table rendering degrades gracefully instead of
           // assuming the full DocumentRow shape. Fetch list_documents in parallel
-          // (status:'all', same basis as browse) to fill metaById with thumbnail
-          // meta for search results to merge against — unless a prior browse/search
-          // load already populated it, in which case reuse that (avoids a redundant
-          // round-trip on every keystroke). Search now shares browse's status
-          // basis: 'all' unless a status facet is selected, so the grid/search
-          // count stays consistent with the sidebar facet totals (which already
-          // sum every status bucket) — see totalDocs getter.
-          const searchArgs = this.serverArgs(true)
+          // (same status view) to fill metaById with thumbnail meta for search results
+          // to merge against — unless a prior load of this view already populated it
+          // (avoids a redundant round-trip on every keystroke).
           const searchPromise = api.call<SearchDocumentRow[]>('search', {
-            query: this.query, realm: REALM, ...searchArgs,
+            query: this.query, ...this.serverArgs(),
             include: ['content', 'tags', 'created_at', 'summary'], limit: PAGE_SIZE,
           })
           const metaPromise = this.metaById.size === 0
-            ? api.call<DocumentRow[]>('list_documents', { realm: REALM, status: 'all', sort: 'newest', limit: PAGE_SIZE })
+            ? api.call<DocumentRow[]>('list_documents', { realm: REALM, status: this.statusView, sort: 'newest', limit: PAGE_SIZE })
             : Promise.resolve(null)
           const [searchRows, metaRows] = await Promise.all([searchPromise, metaPromise])
           if (seq !== this.loadSeq) return // stale — a newer load() owns the state (M53)
@@ -146,12 +164,14 @@ export const useScansStore = defineStore('scans', {
           // the documented precedence). NOTE: only covers docs within the newest
           // PAGE_SIZE (100) list_documents rows — a search hit outside that window
           // keeps the placeholder (no thumbnail meta available client-side).
-          this.results = (searchRows ?? []).map(r => ({ ...this.metaById.get(r.id), ...r }))
+          // Every hit of a single-status search has that status, known or not.
+          const stamp = this.statusView === 'all' ? {} : { status: this.statusView }
+          this.results = (searchRows ?? []).map(r => ({ ...this.metaById.get(r.id), ...r, ...stamp }))
           this.offset = this.results.length
           this.hasMore = false // search has no pagination; see searchTruncated getter
         } else {
           const rows = await api.call<DocumentRow[]>('list_documents', {
-            ...this.serverArgs(true), sort: this.sort, limit: PAGE_SIZE, offset: 0,
+            ...this.serverArgs(), sort: this.sort, limit: PAGE_SIZE, offset: 0,
           }) ?? []
           if (seq !== this.loadSeq) return
           this.updateMetaById(rows)
@@ -171,7 +191,7 @@ export const useScansStore = defineStore('scans', {
       this.loading = true
       try {
         const rows = await useApi().call<DocumentRow[]>('list_documents', {
-          ...this.serverArgs(true), sort: this.sort, limit: PAGE_SIZE, offset: this.offset,
+          ...this.serverArgs(), sort: this.sort, limit: PAGE_SIZE, offset: this.offset,
         }) ?? []
         if (seq !== this.loadSeq) return
         this.updateMetaById(rows)
@@ -183,20 +203,26 @@ export const useScansStore = defineStore('scans', {
       }
     },
     async loadFacets() {
-      // Mirror load()'s M53 loadSeq guard: a slower loadFacets() triggered by an
-      // earlier reload() must not clobber facetCounts computed for a newer one
-      // (e.g. rapid facet toggling / typing).
-      const seq = this.loadSeq
+      // Mirror load()'s M53 guard: a slower loadFacets() triggered by an earlier
+      // reload() must not clobber facetCounts computed for a newer one (e.g. rapid
+      // facet toggling / typing).
+      const seq = ++this.facetSeq
       const api = useApi()
       const args: Record<string, unknown> = {
         realm: REALM,
         fields: [...SERVER_FACET_FIELDS, 'fact:vendor', 'fact:party'],
+        limit: FACET_LIMIT,
       }
       if (this.query.trim()) args.query = this.query
       const tags = [...this.facets.tag]; if (tags.length) args.tags = tags
-      const status = this.facets.status.size ? [...this.facets.status][0] : undefined; if (status) args.status = status
-      const raw = await api.call<FacetCounts>('facet_count', args)
-      if (seq !== this.loadSeq) return // stale — a newer load()/loadFacets() owns the state
+      const statusArgs = { ...args, fields: ['status'] }
+      // facet_count has no `all`: leaving the status out counts every status.
+      if (this.statusView !== 'all') args.status = this.statusView
+      const [raw, statuses] = await Promise.all([
+        api.call<FacetCounts>('facet_count', args),
+        api.call<FacetCounts>('facet_count', statusArgs),
+      ])
+      if (seq !== this.facetSeq) return // stale — a newer loadFacets() owns the state
 
       // Merge fact:vendor + fact:party into a synthetic 'correspondent' facet.
       // Counts are summed by value (deduplicated: same entity appearing in both
@@ -214,6 +240,7 @@ export const useScansStore = defineStore('scans', {
 
       // Expose standard facets + correspondent; drop the raw fact: keys
       const merged: FacetCounts = {}
+      if (statuses.status) merged.status = statuses.status
       for (const k of SERVER_FACET_FIELDS) {
         if (raw[k]) merged[k] = raw[k]
       }
@@ -226,28 +253,30 @@ export const useScansStore = defineStore('scans', {
     setMode(m: 'grid' | 'list') { this.mode = m },
     toggleFacet(key: FacetKey, val: string) {
       const set = this.facets[key]
-      if (key === 'status') {
-        // The server accepts a single status and serverArgs() sends only one — make
-        // status honest single-select (radio semantics) instead of silently applying
-        // just the first of a multi-selection (L-F8).
-        const had = set.has(val)
-        set.clear()
-        if (!had) set.add(val)
-        return
-      }
       set.has(val) ? set.delete(val) : set.add(val)
     },
-    clearFacets() { this.facets = emptyFacets(); this.savedView = 'all' },
+    setStatusView(v: StatusView) {
+      if (v === this.statusView) return
+      this.statusView = v
+      this.metaById = new Map()
+      // The selected documents leave the screen, so no bulk action may still hit them.
+      this.clearSelection()
+    },
+    clearFacets() { this.facets = emptyFacets(); this.savedView = 'all'; this.setStatusView('committed') },
+    /** The current filters and status view in the shape a saved view stores. */
+    currentFilter(): ViewFilter {
+      const filter: ViewFilter = { status: [this.statusView] }
+      for (const k of FACET_KEYS) if (this.facets[k].size) filter[k] = [...this.facets[k]]
+      return filter
+    },
     setSavedView(id: string) {
+      if (id === 'all') return this.clearFacets()
       this.savedView = id
       this.facets = emptyFacets()
-      if (id !== 'all') {
-        const v = this.savedViews.find(x => x.id === id)
-        if (v) for (const k of Object.keys(v.filter) as FacetKey[]) {
-          const vals = v.filter[k]
-          if (vals) this.facets[k] = new Set(vals)
-        }
-      }
+      const filter = this.savedViews.find(x => x.id === id)?.filter ?? {}
+      for (const k of FACET_KEYS) if (filter[k]) this.facets[k] = new Set(filter[k])
+      const status = filter.status?.[0] as StatusView | undefined
+      this.setStatusView(status && STATUS_VIEWS.includes(status) ? status : 'all')
     },
 
     // ── Saved views via server tools (replaces localStorage) ────────────────
@@ -255,16 +284,16 @@ export const useScansStore = defineStore('scans', {
       const api = useApi()
       const rows = await api.call<SavedSearch[]>('saved_searches', { action: 'list' })
       this.savedViews = rows.map(r => {
-        let filter: Partial<Record<FacetKey, string[]>>
+        let filter: ViewFilter
         if (typeof r.filter === 'string') {
           try { filter = JSON.parse(r.filter) } catch { filter = {} }
         } else {
-          filter = (r.filter ?? {}) as Partial<Record<FacetKey, string[]>>
+          filter = (r.filter ?? {}) as ViewFilter
         }
         return { id: r.id, name: r.name, filter }
       })
     },
-    async saveView(name: string, filter: Partial<Record<FacetKey, string[]>>) {
+    async saveView(name: string, filter: ViewFilter) {
       const api = useApi()
       await api.call('saved_searches', { action: 'save', name, filter })
       await this.loadSavedViews()
@@ -272,6 +301,7 @@ export const useScansStore = defineStore('scans', {
     async deleteView(id: string) {
       const api = useApi()
       await api.call('saved_searches', { action: 'delete', id })
+      if (this.savedView === id) this.savedView = 'all'
       await this.loadSavedViews()
     },
 
@@ -300,6 +330,15 @@ export const useScansStore = defineStore('scans', {
       await api.call('reclassify', { cell_ids, realm, signal, topic })
       this.clearSelection()
       await this.reload()
+    },
+    /** Approve or reject the selected pending documents; returns how many the server changed. */
+    async decideSelected(decision: 'committed' | 'rejected'): Promise<number> {
+      const ids = this.decidableIds
+      if (!ids.length) return 0
+      const res = await useApi().call<{ count?: number }>('approve_pending', { ids, decision })
+      this.clearSelection()
+      this.metaById = new Map() // its statuses are outdated now
+      return res?.count ?? ids.length
     },
 
     // ── Selection ────────────────────────────────────────────────────────────

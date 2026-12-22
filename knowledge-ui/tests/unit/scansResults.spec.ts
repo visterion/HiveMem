@@ -28,7 +28,100 @@ describe('ScansResults', () => {
     expect(w.find('.bulkbar').exists()).toBe(true)
   })
 
-  it('bulk Tag button calls store.bulkTag when prompted', async () => {
+  async function mountLoaded() {
+    const vuetify = createVuetify({ components, directives })
+    const w = mount(ScansResults, { global: { plugins: [i18n, vuetify] } })
+    await vi.advanceTimersByTimeAsync(500); await flushPromises()
+    return { w, s: useScansStore() }
+  }
+
+  it('starts on approved documents; the status buttons switch the list', async () => {
+    const { w, s } = await mountLoaded()
+    expect(w.find('[data-test="status-committed"]').attributes('aria-pressed')).toBe('true')
+    expect(s.results.every(r => r.status === 'committed')).toBe(true)
+    await w.find('[data-test="status-rejected"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(500); await flushPromises()
+    expect(s.results.length).toBeGreaterThan(0)
+    expect(s.results.every(r => r.status === 'rejected')).toBe(true)
+    expect(w.find('[data-test="status-rejected"]').text()).toContain(String(s.totalDocs))
+    expect(w.find('.fchip').exists()).toBe(false) // the status is no filter chip
+  })
+
+  it('offers approve and reject only for pending documents', async () => {
+    const { w, s } = await mountLoaded()
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    expect(w.find('[data-test="bulk-approve"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Export')
+    await w.find('[data-test="status-pending"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(500); await flushPromises()
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    expect(w.find('[data-test="bulk-approve"]').exists()).toBe(true)
+    expect(w.find('[data-test="bulk-reject"]').exists()).toBe(true)
+  })
+
+  it('approve asks first; cancel takes the place of the approve button; then the list reloads', async () => {
+    const { w, s } = await mountLoaded()
+    s.setStatusView('pending')
+    const p = s.load(); await vi.advanceTimersByTimeAsync(500); await p
+    const id = s.results[0].id
+    s.toggleSelect(id); await flushPromises()
+    const spy = vi.spyOn(MockApiClient.prototype, 'call')
+    const approvals = () => spy.mock.calls.filter(c => c[0] === 'approve_pending')
+    await w.find('[data-test="bulk-approve"]').trigger('click')
+    expect(w.find('.bulk-count').text()).toBe('1 freigeben?')
+    expect(w.findAll('.bulk-btn').at(-1)!.attributes('data-test')).toBe('bulk-cancel')
+    expect(approvals()).toHaveLength(0)
+    await w.find('[data-test="bulk-cancel"]').trigger('click')
+    expect(w.find('[data-test="bulk-approve"]').exists()).toBe(true)
+
+    await w.find('[data-test="bulk-approve"]').trigger('click')
+    await w.find('[data-test="bulk-confirm"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(1000); await flushPromises()
+    expect(approvals()[0][1]).toEqual({ ids: [id], decision: 'committed' })
+    expect(w.find('.bulkbar').exists()).toBe(false)
+    expect(spy.mock.calls.some(c => c[0] === 'list_documents')).toBe(true)
+    spy.mockRestore()
+  })
+
+  it('a failed approval keeps the selection for a retry', async () => {
+    const { w, s } = await mountLoaded()
+    s.setStatusView('pending')
+    const p = s.load(); await vi.advanceTimersByTimeAsync(500); await p
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    vi.spyOn(s, 'decideSelected').mockRejectedValue(new Error('boom'))
+    await w.find('[data-test="bulk-approve"]').trigger('click')
+    await w.find('[data-test="bulk-confirm"]').trigger('click')
+    await flushPromises()
+    expect(s.selection.size).toBe(1)
+    expect(w.find('[data-test="bulk-confirm"]').exists()).toBe(true)
+  })
+
+  it('an armed approval is dropped when the selection changes', async () => {
+    const { w, s } = await mountLoaded()
+    s.setStatusView('pending')
+    const p = s.load(); await vi.advanceTimersByTimeAsync(500); await p
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    await w.find('[data-test="bulk-approve"]').trigger('click')
+    s.toggleSelect(s.results[1].id); await flushPromises()
+    expect(w.find('[data-test="bulk-confirm"]').exists()).toBe(false)
+  })
+
+  it('says that nothing is pending instead of "no results"', async () => {
+    const { w, s } = await mountLoaded()
+    s.setStatusView('pending'); s.results = []; await flushPromises()
+    expect(w.find('.empty').text()).toContain('Nichts offen')
+  })
+
+  it('filter chips are buttons that remove the filter', async () => {
+    const { w, s } = await mountLoaded()
+    s.facets.tag.add('tax_return'); await flushPromises()
+    const chip = w.find('button.fchip')
+    expect(chip.text()).toBe('tax return')
+    await chip.trigger('click')
+    expect(s.facets.tag.size).toBe(0)
+  })
+
+  it('bulk Tag button asks for the tags in place and calls store.bulkTag', async () => {
     const vuetify = createVuetify({ components, directives })
     const w = mount(ScansResults, { global: { plugins: [i18n, vuetify] } })
     await vi.advanceTimersByTimeAsync(500); await flushPromises()
@@ -37,14 +130,14 @@ describe('ScansResults', () => {
     await flushPromises()
 
     const bulkTagSpy = vi.spyOn(s, 'bulkTag').mockResolvedValue()
-    vi.stubGlobal('prompt', () => 'invoice,contract')
-    await w.findAll('.bulk-btn')[0].trigger('click')
+    await w.find('[data-test="bulk-tag"]').trigger('click')
+    await w.find('.bulk-input').setValue('invoice,contract')
+    await w.find('.bulk-actions.form').trigger('submit')
     await flushPromises()
     expect(bulkTagSpy).toHaveBeenCalledWith(['invoice', 'contract'])
-    vi.unstubAllGlobals()
   })
 
-  it('bulk Realm button calls store.bulkReclassify when prompted', async () => {
+  it('bulk Realm button asks for the realm in place and calls store.bulkReclassify', async () => {
     const vuetify = createVuetify({ components, directives })
     const w = mount(ScansResults, { global: { plugins: [i18n, vuetify] } })
     await vi.advanceTimersByTimeAsync(500); await flushPromises()
@@ -53,11 +146,11 @@ describe('ScansResults', () => {
     await flushPromises()
 
     const reclassSpy = vi.spyOn(s, 'bulkReclassify').mockResolvedValue()
-    vi.stubGlobal('prompt', () => 'archive')
-    await w.findAll('.bulk-btn')[1].trigger('click')
+    await w.find('[data-test="bulk-realm"]').trigger('click')
+    await w.find('.bulk-input').setValue('archive')
+    await w.find('.bulk-actions.form').trigger('submit')
     await flushPromises()
     expect(reclassSpy).toHaveBeenCalledWith('archive')
-    vi.unstubAllGlobals()
   })
 
   it('rejected doc card shows a status badge; committed does not (Task 6)', async () => {
@@ -65,6 +158,8 @@ describe('ScansResults', () => {
     const w = mount(ScansResults, { global: { plugins: [i18n, vuetify] } })
     await vi.advanceTimersByTimeAsync(500); await flushPromises()
     const s = useScansStore()
+    s.setStatusView('all')
+    const p = s.load(); await vi.advanceTimersByTimeAsync(500); await p; await flushPromises()
     const rejectedRow = s.results.find(r => r.status === 'rejected')
     const committedRow = s.results.find(r => r.status === 'committed')
     expect(rejectedRow).toBeTruthy()
@@ -76,7 +171,7 @@ describe('ScansResults', () => {
 
     const rejectedBadge = cards[rejectedIdx].find('[data-test="dc-status"]')
     expect(rejectedBadge.exists()).toBe(true)
-    expect(rejectedBadge.text()).toBe('abgelehnt')
+    expect(rejectedBadge.text()).toBe('Abgelehnt')
 
     const committedBadge = cards[committedIdx].find('[data-test="dc-status"]')
     expect(committedBadge.exists()).toBe(false)

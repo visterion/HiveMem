@@ -19,8 +19,9 @@ describe('scans store', () => {
     expect(s.results[0]).toHaveProperty('tags')
   })
 
-  it('browse mode loads all statuses and rows carry status', async () => {
+  it('statusView "all" loads every status and rows carry it', async () => {
     const s = useScansStore()
+    s.setStatusView('all')
     const p = s.load(); await vi.advanceTimersByTimeAsync(300); await p
     expect(s.results.some(r => r.status === 'rejected')).toBe(true)
     expect(s.results.some(r => r.status === 'pending')).toBe(true)
@@ -44,6 +45,7 @@ describe('scans store', () => {
 
   it('search results are enriched with thumbnail meta from list_documents', async () => {
     const s = useScansStore()
+    s.setStatusView('all')
     s.query = 'Acme'
     const p = s.load(); await vi.advanceTimersByTimeAsync(300); await p
     expect(s.results.length).toBeGreaterThan(0)
@@ -51,25 +53,136 @@ describe('scans store', () => {
     expect(withThumb?.has_thumbnail).toBe(true)
   })
 
-  it('search mode requests status all unless a status facet is selected', async () => {
+  it('starts on committed documents: list and search both send that status', async () => {
     const s = useScansStore()
+    expect(s.statusView).toBe('committed')
     const spy = vi.spyOn(useApi(), 'call')
-    s.query = 'SYNTHETIC ENERGY'
     const p1 = s.load(); await vi.advanceTimersByTimeAsync(300); await p1
-    const searchCall = spy.mock.calls.find(c => c[0] === 'search')
-    expect(searchCall?.[1]).toMatchObject({ status: 'all' })
-    spy.mockClear()
-    s.facets.status.add('rejected')
+    expect(spy.mock.calls.find(c => c[0] === 'list_documents')?.[1]).toMatchObject({ status: 'committed' })
+    expect(s.results.every(r => r.status === 'committed')).toBe(true)
+    s.query = 'SYNTHETIC ENERGY'
     const p2 = s.load(); await vi.advanceTimersByTimeAsync(300); await p2
-    const second = spy.mock.calls.find(c => c[0] === 'search')
-    expect(second?.[1]).toMatchObject({ status: 'rejected' })
+    expect(spy.mock.calls.find(c => c[0] === 'search')?.[1]).toMatchObject({ status: 'committed' })
+    s.setStatusView('rejected')
+    spy.mockClear()
+    const p3 = s.load(); await vi.advanceTimersByTimeAsync(300); await p3
+    expect(spy.mock.calls.find(c => c[0] === 'search')?.[1]).toMatchObject({ status: 'rejected' })
   })
 
-  it('totalDocs getter sums the status facet buckets', async () => {
+  it('the status view is not a counted filter', () => {
+    const s = useScansStore()
+    s.setStatusView('rejected')
+    expect(s.activeCount).toBe(0)
+  })
+
+  it('counts the segments without a status filter and totals the selected one', async () => {
     const s = useScansStore()
     const p = s.loadFacets(); await vi.advanceTimersByTimeAsync(300); await p
-    const expected = (s.facetCounts.status ?? []).reduce((n, x) => n + x.count, 0)
-    expect(s.totalDocs).toBe(expected)
+    const buckets = s.facetCounts.status ?? []
+    expect(buckets.map(b => b.value).sort()).toEqual(['committed', 'pending', 'rejected'])
+    const of = (v: string) => buckets.find(b => b.value === v)!.count
+    expect(s.totalDocs).toBe(of('committed'))
+    s.setStatusView('rejected')
+    expect(s.totalDocs).toBe(of('rejected'))
+    s.setStatusView('all')
+    expect(s.totalDocs).toBe(buckets.reduce((n, b) => n + b.count, 0))
+  })
+
+  it('facets follow the status view and leave the status out for "all"', async () => {
+    const s = useScansStore()
+    const spy = vi.spyOn(useApi(), 'call')
+    const facetArgs = () => spy.mock.calls.filter(c => c[0] === 'facet_count').map(c => c[1] as any)
+      .find(a => a.fields.includes('tag'))
+    const p1 = s.loadFacets(); await vi.advanceTimersByTimeAsync(300); await p1
+    expect(facetArgs().status).toBe('committed')
+    spy.mockClear(); s.setStatusView('all')
+    const p2 = s.loadFacets(); await vi.advanceTimersByTimeAsync(300); await p2
+    expect(facetArgs()).not.toHaveProperty('status')
+  })
+
+  it('totals the found rows while searching: full-text facet counts do not match the semantic hits', () => {
+    const s = useScansStore()
+    s.facetCounts = { status: [{ value: 'committed', count: 6 }] } as any
+    s.results = Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, realm: 'documents' } as any))
+    s.query = 'x'
+    expect(s.totalDocs).toBe(40)
+  })
+
+  it('stamps the status view on search rows, which never carry a status', async () => {
+    const s = useScansStore()
+    vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string) =>
+      tool === 'search' ? [{ id: 's1', realm: 'documents', tags: [] }] : [])
+    s.query = 'x'
+    s.setStatusView('pending')
+    await s.load()
+    expect(s.results[0].status).toBe('pending')
+    s.setStatusView('all')
+    await s.load()
+    expect(s.results[0].status).toBeUndefined()
+  })
+
+  it('collects thumbnail meta per status view', async () => {
+    const s = useScansStore()
+    const spy = vi.spyOn(useApi(), 'call').mockResolvedValue([])
+    s.metaById.set('d1', { status: 'committed' })
+    s.setStatusView('rejected')
+    s.query = 'x'
+    await s.load()
+    expect(spy.mock.calls.find(c => c[0] === 'list_documents')?.[1]).toMatchObject({ status: 'rejected' })
+  })
+
+  it('reset and "all documents" go back to committed', () => {
+    const s = useScansStore()
+    s.setStatusView('rejected'); s.toggleFacet('tag', 'a'); s.clearFacets()
+    expect(s.statusView).toBe('committed'); expect(s.activeCount).toBe(0)
+    s.setStatusView('rejected'); s.setSavedView('all')
+    expect(s.statusView).toBe('committed')
+  })
+
+  it('a status change drops the selection: hidden documents must not be part of a bulk action', () => {
+    const s = useScansStore()
+    s.toggleSelect('d1'); s.setStatusView('pending')
+    expect(s.selection.size).toBe(0)
+  })
+
+  it('saved views store the status; one without it loads as all', () => {
+    const s = useScansStore()
+    s.setStatusView('rejected'); s.toggleFacet('tag', 'a')
+    expect(s.currentFilter()).toEqual({ tag: ['a'], status: ['rejected'] })
+    s.savedViews = [
+      { id: 'old', name: 'Old', filter: { tag: ['a'] } },
+      { id: 'new', name: 'New', filter: { status: ['pending'] } },
+      { id: 'bad', name: 'Bad', filter: { status: ['nonsense'] } },
+    ]
+    s.setSavedView('old'); expect(s.statusView).toBe('all'); expect(s.facets.tag.has('a')).toBe(true)
+    s.setSavedView('new'); expect(s.statusView).toBe('pending')
+    s.setSavedView('bad'); expect(s.statusView).toBe('all')
+  })
+
+  it('only pending or unknown documents can be decided', () => {
+    const s = useScansStore()
+    s.results = [{ id: 'c', status: 'committed' }, { id: 'p', status: 'pending' }, { id: 'r', status: 'rejected' }, { id: 'u' }] as any
+    for (const id of ['c', 'p', 'r', 'u']) s.toggleSelect(id)
+    expect(s.decidableIds).toEqual(['p', 'u'])
+  })
+
+  it('decideSelected sends the decidable ids, returns the server count and clears the selection', async () => {
+    const s = useScansStore()
+    s.results = [{ id: 'p', status: 'pending' }, { id: 'c', status: 'committed' }] as any
+    s.toggleSelect('p'); s.toggleSelect('c')
+    const spy = vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string) =>
+      tool === 'approve_pending' ? { decision: 'rejected', count: 1 } : tool === 'facet_count' ? {} : [])
+    await expect(s.decideSelected('rejected')).resolves.toBe(1)
+    expect(spy).toHaveBeenCalledWith('approve_pending', { ids: ['p'], decision: 'rejected' })
+    expect(s.selection.size).toBe(0)
+  })
+
+  it('knows the tags that nearly every document carries, once the collection is big enough', () => {
+    const s = useScansStore()
+    s.facetCounts = { status: [{ value: 'committed', count: 100 }], tag: [{ value: 'scanned', count: 97 }, { value: 'tax', count: 40 }] } as any
+    expect([...s.ubiquitousTags]).toEqual(['scanned'])
+    s.facetCounts = { status: [{ value: 'committed', count: 2 }], tag: [{ value: 'scanned', count: 2 }] } as any
+    expect(s.ubiquitousTags.size).toBe(0)
   })
 
   it('toggleFacet updates the facet set', () => {
@@ -146,7 +259,7 @@ describe('scans store', () => {
     // Apply the saved view and verify facets restore correctly
     s.setSavedView(restored!.id)
     expect(s.facets.tag.has('contract')).toBe(true)
-    expect(s.facets.status.has('pending')).toBe(true)
+    expect(s.statusView).toBe('pending')
   })
 
   it('loadSavedViews loads from server and populates savedViews', async () => {

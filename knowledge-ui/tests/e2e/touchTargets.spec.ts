@@ -17,12 +17,13 @@ async function openScanList(page: Page) {
   await expect(page.locator('.dtbl-row').first()).toBeVisible()
 }
 
-/** Problems with the invisible hit area of every visible .tap-dense control. */
+/** Problems with the hit area of every visible control that draws smaller than it taps:
+ *  .tap-dense enlarges a small control invisibly, .dc-check is a real 44px button around a small ring. */
 function hitAreaProblems(page: Page): Promise<{ checked: number; problems: string[] }> {
   return page.evaluate((tap) => {
     const problems: string[] = []
     let checked = 0
-    for (const el of document.querySelectorAll('.tap-dense')) {
+    for (const el of document.querySelectorAll('.tap-dense, .dc-check')) {
       const r = el.getBoundingClientRect()
       if (!r.width || r.bottom > innerHeight - tap || r.top < 0) continue
       checked++
@@ -50,10 +51,10 @@ test('scan list: tapping a title opens the document and selects nothing', async 
   await expect(page.locator('.dtbl-row.sel')).toHaveCount(0)
 })
 
-test('scan list: a tap beside the check mark selects its own row', async ({ page }) => {
+test('scan list: a tap beside the check ring selects its own row', async ({ page }) => {
   await openScanList(page)
   const check = (await page.locator('.dtbl-row .dc-check').nth(1).boundingBox())!
-  await page.touchscreen.tap(check.x + check.width / 2, check.y - 8)
+  await page.touchscreen.tap(check.x + check.width / 2, check.y + 3)
   await expect(page.locator('.dtbl-row').nth(1)).toHaveClass(/\bsel\b/)
   await expect(page.locator('.dtbl-row.sel')).toHaveCount(1)
 })
