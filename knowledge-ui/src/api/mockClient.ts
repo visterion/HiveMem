@@ -1,5 +1,5 @@
 import { palace as mockPalace } from '../data/mock'
-import type { ApiClient, HiveEvent, Cell, Realm, Signal, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue } from './types'
+import type { ApiClient, HiveEvent, Cell, Realm, Signal, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue, ArchivistLogEntry } from './types'
 import { NO_REALM } from '../composables/realmMeta'
 
 // 'populated' (default): one failed file + one degraded batch, like a small backlog.
@@ -63,6 +63,7 @@ export class MockApiClient implements ApiClient {
       approve_pending: () => ({ ok: true }),
       queen_runs: () => this.queenRuns(),
       queen_run_detail: (args: { run_id: string }) => this.queenRunDetail(args),
+      archivist_log: () => this.archivistLog(),
       consumption_queue: () => this.consumptionQueue(),
       consumption_retry: (args: { sha256?: string }) => this.consumptionRetry(args),
       list_agents: () => [],
@@ -536,10 +537,23 @@ export class MockApiClient implements ApiClient {
       { type: 'tunnel', id: 'p-2', title: 'hivemem/naming -[refines]-> hivemem/naming',
         description: 'Supersedes the older rename note.',
         realm: 'hivemem', signal: null,
-        from_cell: '00000000-0000-0000-0000-0000000000c3',
-        to_cell: '00000000-0000-0000-0000-0000000000d4',
+        from_cell: 'c3000000-0000-0000-0000-000000000000',
+        to_cell: 'd4000000-0000-0000-0000-000000000000',
         created_by: 'queen', created_at: '2026-06-02T03:00:14Z' },
     ]
+  }
+
+  private archivistLog(): { entries: ArchivistLogEntry[] } {
+    return {
+      entries: [
+        { op_type: 'reclassify_cell', at: '2026-06-02T04:00:00Z', cell_id: '00000000-0000-0000-0000-0000000000e5',
+          reason: 'Mentions a rollout plan and a release date.', agent_id: 'inbox-archivist',
+          old_realm: 'inbox', old_topic: null, old_signal: null,
+          new_realm: 'engineering', new_topic: 'rollout', new_signal: 'events' },
+        { op_type: 'archivist_skip', at: '2026-06-02T04:00:05Z', cell_id: '00000000-0000-0000-0000-0000000000f6',
+          reason: 'Too short to classify.', agent_id: 'inbox-archivist' },
+      ],
+    }
   }
 
   // Synthetic ingest-review data only: never a real filename, sender or document title —

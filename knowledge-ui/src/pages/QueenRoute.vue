@@ -1,73 +1,110 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQueenStore } from '../stores/queen'
 import { useUiStore } from '../stores/ui'
-import { realmColorFor } from '../composables/realmMeta'
+import { fmtCost, fmtDateTime, fmtDuration } from '../composables/queenFormat'
 import HmIcon from '../components/shell/HmIcon.vue'
+import ProposalCard from '../components/queen/ProposalCard.vue'
+import IngestPanel from '../components/queen/IngestPanel.vue'
 
 const store = useQueenStore()
 const ui = useUiStore()
-const { t } = useI18n()
+const { t, te, locale } = useI18n()
 const detailOpen = ref(false)
+const closeBtn = ref<HTMLButtonElement | null>(null)
 let timer: number | null = null
 
-function fmtCost(micros: number | null) { return micros == null ? '—' : `$${(micros / 1_000_000).toFixed(4)}` }
-function fmtDuration(ms: number | null) { return ms == null ? '—' : `${(ms / 1000).toFixed(1)}s` }
-function fmtTime(iso: string | null) { return iso ? new Date(iso).toLocaleString() : '—' }
-function fmtAge(seconds: number) {
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-  if (seconds < 86_400) return `${(seconds / 3600).toFixed(1)}h`
-  return `${(seconds / 86_400).toFixed(1)}d`
+// --- tabs ---
+const TABS = ['proposals', 'ingest', 'runs', 'log'] as const
+type Tab = typeof TABS[number]
+const tab = ref<Tab>('proposals')
+// True once the first load has answered, either way. Before that the lists are empty because
+// nothing is known yet, and neither a count nor "nothing there" may be shown.
+const ready = ref(false)
+const archivistFailed = ref(false)
+const tabCount = computed<Record<Tab, number | null>>(() => {
+  const q = store.ingestQueue
+  return {
+    proposals: store.pendingFailed && !store.pending.length ? null : store.pending.length,
+    ingest: !q || q.unavailable ? null : q.failedFiles.length + q.degradedBatches.length + q.stalledRows.length,
+    runs: store.unavailable ? null : store.total || store.runs.length,
+    log: archivistFailed.value ? null : store.archivistLog.length,
+  }
+})
+function selectTab(next: Tab) {
+  tab.value = next
+  const el = document.getElementById(`queen-tab-${next}`)
+  el?.focus({ preventScroll: true })
+  el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+function onTabKey(e: KeyboardEvent) {
+  const i = TABS.indexOf(tab.value), last = TABS.length - 1
+  const next = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key]
+  if (next === undefined) return
+  e.preventDefault()
+  selectTab(TABS[next])
 }
 
-const STATUS: Record<string, { label: string; color: string }> = {
-  done: { label: 'done', color: 'var(--good-text)' },
-  running: { label: 'running', color: 'var(--honey-text)' },
-  failed: { label: 'error', color: 'var(--danger-text)' },
-  skip: { label: 'skip', color: 'var(--text-2)' },
+// --- runs ---
+const STATUS_COLOR: Record<string, string> = {
+  done: 'var(--good-text)', running: 'var(--honey-text)', failed: 'var(--danger-text)',
 }
-function statusMeta(s: string) { return STATUS[s] ?? { label: s, color: 'var(--text-2)' } }
+function statusLabel(s: string) { return te(`queen.runStatus.${s}`) ? t(`queen.runStatus.${s}`) : s }
 function statusStyle(s: string) {
-  const c = statusMeta(s).color
+  const c = STATUS_COLOR[s] ?? 'var(--text-2)'
   return { color: c, borderColor: `color-mix(in srgb, ${c} 35%, transparent)`, background: `color-mix(in srgb, ${c} 8%, transparent)` }
-}
-function kindIcon(type: string | null): string {
-  switch (type) {
-    case 'tunnel': return 'graph'
-    case 'cell': return 'reader'
-    case 'stale': return 'history'
-    default: return 'sparkle'
-  }
 }
 const sumCost = computed(() =>
   store.costAvailable ? store.runs.reduce((s, r) => s + (r.costMicros ?? 0), 0) : null)
 const detailRun = computed(() => store.selectedRun?.run as Record<string, any> | undefined)
-// Row counts per ledger state. countsByState() has no WHERE clause, so `done` grows
-// monotonically and reads 5000 after a bulk run — this is an all-time census of the ledger,
-// NOT a queue depth, and the label says so. Sorted descending so the biggest group leads.
-const ingestStateCounts = computed(() =>
-  Object.entries(store.ingestQueue?.stateCounts ?? {}).sort((a, b) => b[1] - a[1]))
 
-async function openRun(id: string) {
+// --- proposals ---
+const PAGE = 20
+const limit = ref(PAGE)
+const visible = computed(() => store.pending.slice(0, limit.value))
+const hiddenCount = computed(() => store.pending.length - visible.value.length)
+
+let openedFrom: HTMLElement | null = null
+async function openRun(id: string, e: Event) {
+  openedFrom = e.currentTarget as HTMLElement
   try {
     await store.selectRun(id)
     detailOpen.value = true
+    await nextTick()
+    closeBtn.value?.focus()
   } catch {
     ui.pushToast('error', t('common.loadFailed'))
   }
 }
-function closeDetail() { detailOpen.value = false }
+function closeDetail() {
+  detailOpen.value = false
+  openedFrom?.focus()
+}
+
+// Ids with a decision on its way: a second click must not send the same id again.
+const deciding = ref(new Set<string>())
 
 async function decide(id: string, approved: boolean) {
+  if (deciding.value.has(id)) return
+  deciding.value.add(id)
   try {
     await store.approve(id, approved)
   } catch {
     ui.pushToast('error', t('common.actionFailed'))
+  } finally {
+    deciding.value.delete(id)
   }
 }
 
 const confirmingAcceptAll = ref(false)
+// Width of the arm button at the moment it was pressed. Cancel takes at least this width, so it
+// covers the whole spot and no part of Confirm can end up under the pointer.
+const armWidth = ref(0)
+function armAcceptAll(e: Event) {
+  armWidth.value = (e.currentTarget as HTMLElement).offsetWidth
+  confirmingAcceptAll.value = true
+}
 
 // Any change to the pending set invalidates an existing arm: the background poll
 // (refreshSafe, every 10s) reassigns store.pending independently of this button, so an
@@ -117,318 +154,260 @@ async function onRetry(sha256: string) {
 }
 
 // Background refresh must never surface as an unhandled rejection (e.g. during a
-// backend restart) — remember the failure and recover silently on the next tick.
-const refreshFailed = ref(false)
-function refreshSafe() {
-  Promise.all([store.refresh(), store.loadArchivistLog()])
-    .then(() => { refreshFailed.value = false })
-    .catch(() => { refreshFailed.value = true })
+// backend restart) — each tab shows its own failure and recovers on the next tick.
+async function refreshSafe(): Promise<boolean> {
+  const [main, log] = await Promise.allSettled([store.refresh(), store.loadArchivistLog()])
+  archivistFailed.value = log.status === 'rejected'
+  return main.status === 'fulfilled' && log.status === 'fulfilled'
 }
 
 onMounted(async () => {
-  try {
-    await store.refresh()
-    await store.loadArchivistLog()
-  } catch {
-    refreshFailed.value = true
-    ui.pushToast('error', t('common.loadFailed'))
-  }
   timer = window.setInterval(refreshSafe, 10_000)
+  const ok = await refreshSafe()
+  ready.value = true
+  if (!ok) ui.pushToast('error', t('common.loadFailed'))
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
 
 <template>
   <div class="page">
-    <div class="hexfield" style="opacity:.5" />
     <div class="queen-wrap">
-      <div class="q-head">
-        <div class="q-hex">♛</div>
-        <div>
-          <div class="h-eyebrow">{{ t('nav.queen') }}</div>
-          <h1 class="h-display" style="font-size:30px;margin:2px 0 0">{{ t('queen.activity') }}</h1>
-        </div>
-        <div class="q-kpis">
-          <div class="kpi"><div class="kpi-v">{{ store.runs.length }}</div><div class="kpi-k">{{ t('queen.kpiRuns') }}</div></div>
-          <div class="kpi"><div class="kpi-v" style="color:var(--honey-text)">{{ store.pending.length }}</div><div class="kpi-k">{{ t('queen.kpiProposals') }}</div></div>
-          <div v-if="store.costAvailable" class="kpi"><div class="kpi-v">{{ fmtCost(sumCost) }}</div><div class="kpi-k">{{ t('queen.kpiCost') }}</div></div>
-        </div>
+      <header class="q-head">
+        <span class="q-hex"><HmIcon name="queen" :size="24" /></span>
+        <h1>{{ t('queen.title') }}</h1>
+      </header>
+
+      <div class="tabs" role="tablist" :aria-label="t('queen.tabs.label')">
+        <button v-for="k in TABS" :id="`queen-tab-${k}`" :key="k" type="button" role="tab" class="tab"
+                :data-test="`tab-${k}`" :aria-selected="tab === k" aria-controls="queen-panel"
+                :tabindex="tab === k ? 0 : -1" @click="selectTab(k)" @keydown="onTabKey">
+          {{ t(`queen.tabs.${k}`) }}
+          <span v-if="ready && tabCount[k] !== null" class="tab-n">{{ tabCount[k]!.toLocaleString(locale) }}</span>
+        </button>
       </div>
 
-      <div v-if="store.unavailable" class="notice">{{ t('queen.unavailable') }}</div>
-      <div v-if="refreshFailed" class="notice">{{ t('common.loadFailed') }}</div>
-
-      <div class="card q-card">
-        <div class="qtable">
-          <div class="qrow qhead">
-            <span>{{ t('queen.started') }}</span><span>{{ t('queen.agent') }}</span><span>{{ t('queen.trigger') }}</span>
-            <span>{{ t('queen.status') }}</span><span>{{ t('queen.duration') }}</span><span>{{ t('queen.cost') }}</span>
-          </div>
-          <button v-for="r in store.runs" :key="r.id" type="button" class="qrow qrow-btn" @click="openRun(r.id)">
-            <span class="q-time">{{ fmtTime(r.startedAt) }}</span>
-            <span class="q-agent"><span class="bee-dot" /> {{ r.agent }}</span>
-            <span><span class="chip">{{ r.trigger ?? '—' }}</span></span>
-            <span><span class="qstatus" :style="statusStyle(r.status)">{{ statusMeta(r.status).label }}</span></span>
-            <span class="q-mono">{{ fmtDuration(r.durationMs) }}</span>
-            <span class="q-mono">{{ fmtCost(r.costMicros) }}<span v-if="(r.llmCalls ?? 0) > 0" class="q-found"> · {{ r.llmCalls }} {{ t('queen.llmCalls') }}</span></span>
-          </button>
-          <div v-if="store.runs.length === 0" class="q-empty">{{ t('queen.noRuns') }}</div>
-        </div>
-      </div>
-
-      <div class="q-prop-head">
-        <h2 class="h-display" style="font-size:22px;margin:0">{{ t('queen.openProposals') }}</h2>
-        <span class="panel-sub">{{ t('queen.queenSub') }}</span>
-        <template v-if="store.pending.length">
-          <button v-if="!confirmingAcceptAll" data-test="accept-all" class="btn ghost accept-all"
-                  :disabled="acceptAllBusy" @click="confirmingAcceptAll = true">
-            {{ t('queen.acceptAll', { count: store.pending.length }) }}
-          </button>
-          <!-- Invariant: the confirm button must never occupy the spot the arm button just
-               vacated, or the second click of a double-click commits everything irreversibly.
-               The arm button is right-aligned (margin-left:auto), so this wrapper is too, and
-               Cancel is its LAST child -- Cancel is what lands under the pointer. Do not
-               reorder these two buttons, and do not drop the wrapper: giving both buttons
-               margin-left:auto instead splits the free space between them and puts Confirm
-               back on the right edge. Pinned by queenRoute.spec.ts. -->
-          <div v-else class="accept-all-pair">
-            <button data-test="accept-all-confirm" class="btn" :disabled="acceptAllBusy"
-                    @click="acceptAll">
-              {{ t('queen.acceptAllConfirm', { count: store.pending.length }) }}
+      <div id="queen-panel" role="tabpanel" :aria-labelledby="`queen-tab-${tab}`">
+        <template v-if="tab === 'proposals'">
+          <div v-if="ready && store.pendingFailed" class="notice" role="alert">{{ t('common.loadFailed') }}</div>
+          <template v-if="store.pending.length">
+            <div class="prop-bar">
+              <p class="prop-count">
+                {{ hiddenCount ? t('queen.shown', { shown: visible.length, total: store.pending.length })
+                  : t('queen.waiting', { count: store.pending.length }, store.pending.length) }}
+              </p>
+              <button v-if="!confirmingAcceptAll" type="button" data-test="accept-all" class="btn accept-all"
+                      :disabled="acceptAllBusy" @click="armAcceptAll">
+                {{ t('queen.acceptAll', { count: store.pending.length }) }}
+              </button>
+              <!-- Invariant: the confirm button must never occupy the spot the arm button just
+                   vacated, or the second click of a double-click commits everything irreversibly.
+                   The arm button is right-aligned (margin-left:auto), so this wrapper is too, and
+                   Cancel is its LAST child -- Cancel is what lands under the pointer, at least as
+                   wide as the arm button was. Where both do not fit on one line, wrap-reverse keeps
+                   Cancel on the upper line, which is where the arm button was. Do not reorder
+                   these two buttons, and do not drop the wrapper: giving both buttons
+                   margin-left:auto instead splits the free space between them and puts Confirm
+                   back on the right edge. Pinned by queenRoute.spec.ts and queen.spec.ts (e2e). -->
+              <div v-else class="accept-all-pair">
+                <button type="button" data-test="accept-all-confirm" class="btn primary" :disabled="acceptAllBusy"
+                        @click="acceptAll">
+                  {{ t('queen.acceptAllConfirm', { count: store.pending.length }) }}
+                </button>
+                <button type="button" data-test="accept-all-cancel" class="btn" :disabled="acceptAllBusy"
+                        :style="{ minWidth: armWidth + 'px' }" @click="confirmingAcceptAll = false">
+                  {{ t('queen.acceptAllCancel') }}
+                </button>
+              </div>
+            </div>
+            <p v-if="confirmingAcceptAll && hiddenCount" class="accept-all-hint" role="status">
+              {{ t('queen.acceptAllHint', { count: hiddenCount }, hiddenCount) }}
+            </p>
+            <ul class="card prop-list">
+              <ProposalCard v-for="p in visible" :key="p.id" :proposal="p"
+                            :busy="acceptAllBusy || deciding.has(p.id)" @decide="ok => decide(p.id, ok)" />
+            </ul>
+            <button v-if="hiddenCount" type="button" data-test="show-more" class="btn show-more" @click="limit += PAGE">
+              {{ t('queen.showMore', { count: Math.min(PAGE, hiddenCount) }) }}
             </button>
-            <button data-test="accept-all-cancel" class="btn ghost" :disabled="acceptAllBusy"
-                    @click="confirmingAcceptAll = false">
-              {{ t('queen.acceptAllCancel') }}
-            </button>
+          </template>
+          <p v-else-if="!ready" class="card state" role="status">{{ t('common.loading') }}</p>
+          <div v-else-if="!store.pendingFailed" class="card state">
+            <strong>{{ t('queen.noProposals') }}</strong>
+            <span>{{ t('queen.noProposalsSub') }}</span>
           </div>
         </template>
-      </div>
-      <div v-if="store.pending.length === 0" class="card q-noprop">{{ t('queen.noProposals') }}</div>
-      <div v-else class="prop-grid">
-        <div v-for="p in store.pending" :key="p.id" class="prop-card">
-          <div class="prop-top">
-            <span class="prop-bee"><HmIcon :name="kindIcon(p.type)" :size="15" /></span>
-            <div class="prop-head-text">
-              <div class="prop-title">{{ p.title }}</div>
-              <div class="prop-bee-name">{{ p.type || 'queen' }}</div>
+
+        <template v-else-if="tab === 'ingest'">
+          <IngestPanel v-if="store.ingestQueue" :queue="store.ingestQueue" @retry="onRetry" />
+          <p v-else class="card state" role="status">{{ t('common.loading') }}</p>
+        </template>
+
+        <template v-else-if="tab === 'runs'">
+          <div v-if="store.unavailable" class="notice">{{ t('queen.unavailable') }}</div>
+          <template v-else-if="store.runs.length">
+            <p v-if="store.costAvailable" class="runs-cost">{{ t('queen.runsCost', { cost: fmtCost(sumCost, locale) }) }}</p>
+            <div class="card qtable">
+              <div class="qrow qhead">
+                <span>{{ t('queen.agent') }}</span><span>{{ t('queen.status') }}</span><span>{{ t('queen.started') }}</span>
+                <span>{{ t('queen.trigger') }}</span><span>{{ t('queen.duration') }}</span><span>{{ t('queen.cost') }}</span>
+              </div>
+              <button v-for="r in store.runs" :key="r.id" type="button" class="qrow qrow-btn" @click="openRun(r.id, $event)">
+                <span class="q-agent">{{ r.agent }}</span>
+                <span><span class="qstatus" :style="statusStyle(r.status)">{{ statusLabel(r.status) }}</span></span>
+                <span class="q-time">{{ fmtDateTime(r.startedAt, locale) }}</span>
+                <span>{{ r.trigger ?? '—' }}</span>
+                <span>{{ fmtDuration(r.durationMs, locale) }}</span>
+                <span>{{ fmtCost(r.costMicros, locale) }}<template v-if="(r.llmCalls ?? 0) > 0"> · {{ t('queen.llmCalls', { n: r.llmCalls }, r.llmCalls!) }}</template></span>
+              </button>
             </div>
-            <span class="prop-pending">{{ t('queen.pending') }}</span>
-          </div>
-          <div v-if="p.realm" class="prop-cell"><span class="rdot" :style="{ background: realmColorFor(p.realm) }" /> {{ p.realm }}</div>
-          <p v-if="p.description" class="prop-detail">{{ p.description }}</p>
-          <!-- Both endpoints, not just one: when a tunnel joins two cells of the same
-               realm/topic (the common case in this data), the title alone cannot tell
-               them apart, and the user has to be able to read each side before deciding. -->
-          <div v-if="p.from_cell && p.to_cell" class="prop-links">
-            <RouterLink :to="{ name: 'search', query: { cell: p.from_cell } }" class="prop-link">
-              {{ t('queen.linkFrom') }} {{ p.from_cell.slice(0, 8) }}
-            </RouterLink>
-            <RouterLink :to="{ name: 'search', query: { cell: p.to_cell } }" class="prop-link">
-              {{ t('queen.linkTo') }} {{ p.to_cell.slice(0, 8) }}
-            </RouterLink>
-          </div>
-          <div class="prop-actions">
-            <button class="btn" style="flex:1" @click="decide(p.id, true)"><HmIcon name="check" :size="15" /> {{ t('queen.accept') }}</button>
-            <button class="btn ghost" style="flex:1" @click="decide(p.id, false)"><HmIcon name="close" :size="15" /> {{ t('queen.reject') }}</button>
-          </div>
-        </div>
-      </div>
+          </template>
+          <p v-else class="card state">{{ ready ? t('queen.noRuns') : t('common.loading') }}</p>
+        </template>
 
-      <section class="q-card q-archivist">
-        <div class="q-prop-head">
-          <HmIcon name="reader" />
-          <span>{{ t('queen.archivistLog') }}</span>
-        </div>
-        <p v-if="!store.archivistLog.length" class="q-empty">{{ t('queen.archivistEmpty') }}</p>
-        <ul v-else class="alog">
-          <li v-for="(e, i) in store.archivistLog" :key="i" class="alog-row">
-            <template v-if="e.op_type === 'reclassify_cell'">
-              <span class="alog-badge alog-filed">{{ t('queen.filed') }}</span>
-              <RouterLink :to="{ name: 'search', query: { cell: e.cell_id } }" class="alog-cell">{{ e.cell_id.slice(0, 8) }}</RouterLink>
-              <span class="alog-move">{{ e.old_realm }}/{{ e.old_topic }} → {{ e.new_realm }}/{{ e.new_topic }} · {{ e.new_signal }}</span>
-            </template>
-            <template v-else>
-              <span class="alog-badge alog-skip">{{ t('queen.skipped') }}</span>
-              <RouterLink :to="{ name: 'search', query: { cell: e.cell_id } }" class="alog-cell">{{ e.cell_id.slice(0, 8) }}</RouterLink>
-            </template>
-            <span class="alog-reason" :title="e.reason || ''">{{ e.reason }}</span>
-          </li>
-        </ul>
-      </section>
-
-      <section v-if="store.ingestQueue" class="q-card q-ingest">
-        <div class="q-prop-head">
-          <HmIcon name="reader" />
-          <span>{{ t('queen.ingest.title') }}</span>
-        </div>
-
-        <div v-if="store.ingestQueue.unavailable" class="notice">{{ t('queen.ingest.unavailable') }}</div>
         <template v-else>
-          <p class="ingest-recon">
-            {{ t('queen.ingest.reconciliation', {
-              orphans: store.ingestQueue.reconciliation.orphansRestaged,
-              missing: store.ingestQueue.reconciliation.rowsWithoutFile,
-              misplaced: store.ingestQueue.reconciliation.misplacedFailed,
-            }) }}
-          </p>
-          <p v-if="ingestStateCounts.length" class="ingest-states">
-            <span class="ingest-states-label">{{ t('queen.ingest.stateCounts') }}</span>
-            <span v-for="[state, count] in ingestStateCounts" :key="state" class="ingest-state-chip">{{ state }}: {{ count }}</span>
-          </p>
-
-          <div class="section-label">{{ t('queen.ingest.failedFiles') }}</div>
-          <p v-if="!store.ingestQueue.failedFiles.length" class="q-empty">{{ t('queen.ingest.none') }}</p>
-          <div v-else class="ingest-table">
-            <div v-for="f in store.ingestQueue.failedFiles" :key="f.sha256" class="ingest-row">
-              <span class="ingest-file">{{ f.filename }}</span>
-              <span class="q-mono">{{ f.attempts }}</span>
-              <span class="ingest-err">{{ f.lastError ?? '—' }}</span>
-              <button class="btn ghost ingest-retry" @click="onRetry(f.sha256)">{{ t('queen.ingest.retry') }}</button>
-            </div>
-          </div>
-
-          <div class="section-label">{{ t('queen.ingest.degradedBatches') }}</div>
-          <p v-if="!store.ingestQueue.degradedBatches.length" class="q-empty">{{ t('queen.ingest.none') }}</p>
-          <div v-else class="ingest-table">
-            <div v-for="b in store.ingestQueue.degradedBatches" :key="b.sha256" class="ingest-row">
-              <span class="ingest-file">{{ b.filename }}</span>
-              <span class="q-mono">{{ b.degradedPages }} / {{ b.totalPages }}</span>
-              <span class="q-mono" :title="t('queen.ingest.blankPages')">{{ b.blankPages ?? '—' }} {{ t('queen.ingest.blankPagesShort') }}</span>
-              <span class="q-mono">{{ fmtTime(b.updatedAt) }}</span>
-              <button class="btn ghost ingest-retry" @click="onRetry(b.sha256)">{{ t('queen.ingest.retry') }}</button>
-            </div>
-          </div>
-
-          <div class="section-label">{{ t('queen.ingest.stalledRows') }}</div>
-          <p v-if="!store.ingestQueue.stalledRows.length" class="q-empty">{{ t('queen.ingest.none') }}</p>
-          <div v-else class="ingest-table">
-            <div v-for="s in store.ingestQueue.stalledRows" :key="s.sha256" class="ingest-row">
-              <span class="ingest-file">{{ s.filename }}</span>
-              <span class="q-mono">{{ s.state }}</span>
-              <span class="q-mono">{{ fmtAge(s.ageSeconds) }}</span>
-              <button class="btn ghost ingest-retry" @click="onRetry(s.sha256)">{{ t('queen.ingest.retry') }}</button>
-            </div>
-          </div>
+          <div v-if="archivistFailed" class="notice" role="alert">{{ t('common.loadFailed') }}</div>
+          <ul v-if="store.archivistLog.length" class="card alog">
+            <li v-for="(e, i) in store.archivistLog" :key="i" class="alog-row">
+              <div class="alog-head">
+                <span :class="['alog-badge', { filed: e.op_type === 'reclassify_cell' }]">
+                  {{ e.op_type === 'reclassify_cell' ? t('queen.filed') : t('queen.skipped') }}
+                </span>
+                <RouterLink :to="{ name: 'search', query: { cell: e.cell_id } }" class="alog-cell">
+                  <template v-if="e.op_type === 'reclassify_cell'">
+                    {{ [e.old_realm, e.old_topic].filter(Boolean).join('/') || '—' }} →
+                    {{ [e.new_realm, e.new_topic].filter(Boolean).join('/') || '—' }}
+                  </template>
+                  <template v-else>{{ e.cell_id.slice(0, 8) }}</template>
+                </RouterLink>
+                <span v-if="e.new_signal" class="alog-badge">{{ e.new_signal }}</span>
+                <span class="alog-time">{{ fmtDateTime(e.at, locale) }}</span>
+              </div>
+              <p v-if="e.reason" class="alog-reason">{{ e.reason }}</p>
+            </li>
+          </ul>
+          <p v-else-if="!archivistFailed" class="card state">{{ ready ? t('queen.archivistEmpty') : t('common.loading') }}</p>
         </template>
-      </section>
+      </div>
     </div>
 
     <div v-if="detailOpen" class="q-detail-backdrop" @click="closeDetail">
-      <div class="q-detail card fade-in" @click.stop>
-        <button class="q-detail-close" @click="closeDetail"><HmIcon name="close" :size="18" /></button>
-        <div class="h-eyebrow">{{ t('queen.run', { id: detailRun?.id ?? '' }) }}</div>
-        <div v-if="detailRun" style="margin-top:8px">
-          <span class="qstatus" :style="statusStyle(String(detailRun.status ?? ''))">{{ statusMeta(String(detailRun.status ?? '')).label }}</span>
+      <div class="q-detail card" role="dialog" aria-modal="true" aria-labelledby="queen-run-title"
+           @click.stop @keydown.esc.stop="closeDetail">
+        <div class="q-detail-head">
+          <h2 id="queen-run-title">{{ t('queen.run', { id: detailRun?.id ?? '' }) }}</h2>
+          <button ref="closeBtn" type="button" class="q-detail-close" :aria-label="t('queen.closeRun')" @click="closeDetail">
+            <HmIcon name="close" :size="20" />
+          </button>
         </div>
-        <p class="prop-detail" style="margin-top:12px">{{ detailRun?.summary ?? '' }}</p>
+        <span v-if="detailRun" class="qstatus" :style="statusStyle(String(detailRun.status ?? ''))">{{ statusLabel(String(detailRun.status ?? '')) }}</span>
+        <p v-if="detailRun?.summary" class="q-summary">{{ detailRun.summary }}</p>
         <p v-if="detailRun?.error" class="q-err">{{ detailRun.error }}</p>
-        <div class="section-label">{{ t('queen.events') }}</div>
-        <div class="q-events">
-          <div v-for="(e, i) in (store.selectedRun?.events ?? [])" :key="i" class="q-event">
-            <span class="q-mono">{{ fmtTime((e as any).at ?? null) }}</span>
+        <h3>{{ t('queen.events') }}</h3>
+        <ul class="q-events">
+          <li v-for="(e, i) in (store.selectedRun?.events ?? [])" :key="i">
+            <span class="q-time">{{ fmtDateTime((e as any).at ?? null, locale) }}</span>
             <span>{{ e.type }}</span>
-          </div>
-        </div>
+          </li>
+        </ul>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.page { flex:1; overflow-y:auto; min-height:0; height:100%; position:relative; }
-.queen-wrap { position:relative; padding:34px 44px 60px; max-width:1180px; margin:0 auto; }
-.h-eyebrow { font-size:var(--fs-label); letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
-.h-display { font-family:var(--font-display); font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
-.panel-sub { font-size:12px; color:var(--text-2); }
-.notice { margin:18px 0; padding:14px 18px; border-radius:12px; background:var(--bg-2); border:1px solid var(--line); color:var(--text-1); }
+.page { overflow-y:auto; height:100%; position:relative; }
+.queen-wrap { padding:32px 40px 56px; max-width:1100px; margin:0 auto; }
+.q-head { display:flex; align-items:center; gap:12px; }
+.q-head h1 { margin:0; font-family:var(--font-display); font-size:var(--fs-h1); line-height:1.2; font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
+.q-hex { width:44px; height:44px; display:grid; place-items:center; border-radius:12px; background:var(--honey-dim); color:var(--honey-text); flex:none; }
 
-.q-head { display:flex; align-items:center; gap:14px; }
-.q-hex { width:44px; height:44px; display:grid; place-items:center; border-radius:12px;
-  background:var(--honey-dim); color:var(--honey-text); font-size:22px; flex:none; }
-.q-kpis { margin-left:auto; display:flex; gap:10px; }
-.kpi { background:var(--bg-2); border:1px solid var(--line); border-radius:12px; padding:10px 16px; text-align:center; min-width:76px; }
-.kpi-v { font-family:var(--font-display); font-size:22px; font-weight:700; }
-.kpi-k { font-size:var(--fs-label); color:var(--text-2); text-transform:uppercase; letter-spacing:.06em; margin-top:2px; }
+.tabs { display:flex; gap:4px; margin:20px 0 24px; border-bottom:1px solid var(--line-2); overflow-x:auto; scrollbar-width:none; }
+.tabs::-webkit-scrollbar { display:none; }
+.tab { flex:none; display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; background:none; border:none;
+  border-bottom:2px solid transparent; color:var(--text-1); font-size:var(--fs-body); font-weight:500; white-space:nowrap; cursor:pointer; }
+.tab:hover { color:var(--text-0); }
+.tab[aria-selected="true"] { color:var(--text-0); border-bottom-color:var(--honey); }
+.tab:focus-visible { outline:2px solid var(--honey); outline-offset:-3px; border-radius:8px; }
+.tab-n { min-width:22px; padding:1px 7px; border-radius:20px; background:var(--bg-3); color:var(--text-1); font-size:var(--fs-label);
+  line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+.tab[aria-selected="true"] .tab-n { background:var(--honey-dim); color:var(--honey-text); }
 
-.card { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow-1); }
-.q-card { margin-top:28px; overflow:hidden; }
-.qtable { display:flex; flex-direction:column; }
-.qrow { display:grid; grid-template-columns:1.4fr 1.3fr .8fr .8fr .7fr 1.3fr; align-items:center; gap:12px;
-  padding:14px 20px; border-bottom:1px solid var(--line); font-size:13.5px; text-align:left; }
-.qrow:last-child { border-bottom:none; }
-.qrow-btn { background:none; border:none; border-bottom:1px solid var(--line); cursor:pointer; color:var(--text-0); width:100%; }
-.qrow-btn:hover { background:var(--bg-3); }
-.qhead { font-size:var(--fs-label); letter-spacing:.08em; text-transform:uppercase; color:var(--text-2); background:var(--bg-1); }
-.q-empty { color:var(--text-2); }
-.q-time { color:var(--text-1); }
-.q-agent { display:inline-flex; align-items:center; gap:8px; font-weight:500; }
-.bee-dot { width:8px; height:8px; border-radius:50%; background:var(--honey); box-shadow:0 0 7px var(--honey); flex:none; }
-.q-mono { font-family:var(--font-mono); font-size:12px; color:var(--text-1); }
-.q-found { color:var(--honey-text); }
-.qstatus { font-size:12px; padding:3px 10px; border-radius:7px; border:1px solid; font-weight:500; text-transform:capitalize; }
-.chip { font-size:var(--fs-label); padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
-  border:1px solid var(--line); display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+.card { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow-1); }
+.notice { margin-bottom:16px; padding:16px 20px; border-radius:var(--radius); background:var(--bg-2); border:1px solid var(--line); color:var(--text-1); }
+.state { display:flex; flex-direction:column; gap:4px; margin:0; padding:32px 20px; text-align:center; color:var(--text-2); font-size:var(--fs-small); }
+.state strong { font-size:var(--fs-body); color:var(--text-0); font-weight:600; }
 
-.q-prop-head { display:flex; align-items:baseline; gap:12px; margin:36px 0 16px; }
-.q-noprop { padding:28px; color:var(--text-2); }
-.prop-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:16px; }
-.prop-card { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; padding:18px; box-shadow:var(--shadow-1); }
-.prop-top { display:flex; align-items:flex-start; gap:12px; }
-.prop-head-text { flex:1; min-width:0; }
-.prop-bee { width:36px; height:36px; border-radius:10px; background:var(--honey-dim); color:var(--honey-text); display:grid; place-items:center; flex:none; }
-.prop-title { font-weight:600; font-size:15px; }
-.prop-bee-name { font-size:12px; color:var(--text-2); margin-top:2px; }
-.prop-pending { margin-left:auto; font-size:var(--fs-label); padding:3px 9px; border-radius:7px; background:var(--honey-dim); color:var(--honey-text); font-weight:500; }
-.prop-cell { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-1); margin:14px 0 8px; }
-.rdot { width:9px; height:9px; border-radius:50%; flex:none; }
-.prop-detail { font-size:13.5px; line-height:1.55; color:var(--text-1); margin:0 0 16px; }
-.prop-links { display:flex; gap:14px; margin:0 0 16px; }
-.prop-link { font-family:var(--font-mono); font-size:12px; color:var(--text-2); text-decoration:none; }
-.prop-link:hover { color:var(--honey-text); }
-.accept-all { margin-left:auto; padding:8px 14px; font-size:13px; }
-.accept-all-pair { margin-left:auto; display:flex; gap:9px; }
-.accept-all-pair .btn { padding:8px 14px; font-size:13px; }
+.btn { min-height:40px; padding:0 16px; border-radius:10px; font-size:var(--fs-small); font-weight:600; background:var(--bg-2);
+  color:var(--text-0); border:1px solid var(--line-2); cursor:pointer; transition:background .14s; }
+.btn:hover:not(:disabled) { background:var(--bg-3); }
+.btn.primary { background:var(--honey); color:#1a1206; border-color:transparent; }
+.btn.primary:hover:not(:disabled) { background:var(--honey-bright); }
+.btn:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
 .btn:disabled { opacity:.55; cursor:not-allowed; }
-.prop-actions { display:flex; gap:9px; }
-.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:11px 16px; border-radius:11px;
-  font-size:14px; font-weight:600; background:var(--honey); color:#1a1206; transition:.14s; border:none; cursor:pointer; }
-.btn:hover { background:var(--honey-bright); }
-.btn.ghost { background:var(--bg-3); color:var(--text-0); border:1px solid var(--line-2); }
-.btn.ghost:hover { background:var(--bg-4); }
 
-.q-detail-backdrop { position:fixed; inset:0; z-index:200; background:rgba(5,6,9,0.78); backdrop-filter:blur(10px);
-  display:flex; align-items:center; justify-content:center; padding:40px; animation:fadeIn .2s; }
-.q-detail { position:relative; width:100%; max-width:520px; max-height:80vh; overflow-y:auto; padding:26px; }
-.q-detail-close { position:absolute; top:16px; right:16px; background:none; border:none; color:var(--text-2); cursor:pointer; }
-.q-detail-close:hover { color:var(--text-0); }
-.section-label { font-size:var(--fs-label); letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); font-weight:600; margin:18px 0 8px; }
-.q-events { display:flex; flex-direction:column; gap:8px; }
-.q-event { display:flex; gap:12px; font-size:13px; color:var(--text-1); }
-.q-err { color:var(--danger-text); font-size:13px; margin:8px 0 0; }
+/* flex-start: when the pair wraps to two lines, Cancel has to stay at the height of the arm button. */
+.prop-bar { display:flex; align-items:flex-start; gap:12px; margin-bottom:12px; }
+.prop-count { margin:0; padding:10px 0; color:var(--text-1); font-size:var(--fs-small); line-height:20px; }
+.accept-all { flex:none; margin-left:auto; }
+.accept-all-pair { margin-left:auto; display:flex; flex-wrap:wrap-reverse; justify-content:flex-end; gap:8px; }
+.accept-all-hint { margin:0 0 12px; text-align:right; color:var(--text-1); font-size:var(--fs-small); }
+.prop-list { list-style:none; margin:0; padding:0; }
+.show-more { display:block; margin:16px auto 0; }
 
-.q-archivist { margin-top:28px; padding:18px 20px; }
-.q-archivist .q-prop-head { margin:0 0 14px; font-weight:600; font-size:14px; }
-.alog { display:flex; flex-direction:column; gap:10px; padding:0; margin:0; list-style:none; }
-.alog-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; padding:8px 0; border-bottom:1px solid var(--line); }
-.alog-row:last-child { border-bottom:none; padding-bottom:0; }
-.alog-badge { font-size:var(--fs-label); padding:3px 9px; border-radius:7px; font-weight:500; flex:none; }
-.alog-filed { background:var(--honey-dim); color:var(--honey-text); }
-.alog-skip { background:var(--bg-3); color:var(--text-2); }
-.alog-cell { font-family:var(--font-mono); font-size:12px; color:var(--text-1); text-decoration:none; }
-.alog-cell:hover { color:var(--honey-text); }
-.alog-move { color:var(--text-1); font-size:12.5px; }
-.alog-reason { color:var(--text-2); font-size:12.5px; margin-left:auto; max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.runs-cost { margin:0 0 12px; color:var(--text-1); font-size:var(--fs-small); }
+.qtable { overflow:hidden; }
+.qrow { display:grid; grid-template-columns:1.4fr .8fr 1.3fr .8fr .7fr 1.5fr; align-items:center; gap:12px; width:100%; padding:12px 20px;
+  font-size:var(--fs-small); text-align:left; color:var(--text-1); }
+.qhead { font-size:var(--fs-label); font-weight:500; color:var(--text-2); }
+.qrow-btn { min-height:52px; background:none; border:none; border-top:1px solid var(--line); cursor:pointer; }
+.qrow-btn:hover { background:var(--bg-3); }
+.qrow-btn:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+.q-agent { font-weight:500; font-size:var(--fs-body); color:var(--text-0); overflow-wrap:anywhere; }
+.qstatus { display:inline-block; font-size:var(--fs-label); padding:2px 8px; border-radius:6px; border:1px solid; font-weight:500; }
 
-.q-ingest { padding:18px 20px; }
-.q-ingest .q-prop-head { margin:0 0 14px; font-weight:600; font-size:14px; }
-.ingest-recon { font-size:12.5px; color:var(--text-2); margin:0 0 8px; }
-.ingest-states { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; margin:0 0 16px; }
-.ingest-states-label { color:var(--text-2); text-transform:uppercase; letter-spacing:.06em; font-size:var(--fs-label); }
-.ingest-state-chip { background:var(--bg-4); color:var(--text-1); border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-family:var(--font-mono); }
-.ingest-table { display:flex; flex-direction:column; gap:0; margin-bottom:18px; }
-.ingest-row { display:flex; align-items:center; gap:14px; padding:10px 0; border-bottom:1px solid var(--line); font-size:13px; }
-.ingest-row:last-child { border-bottom:none; }
-.ingest-file { flex:1; min-width:0; font-weight:500; color:var(--text-0); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ingest-err { flex:2; min-width:0; color:var(--danger-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ingest-retry { flex:none; padding:6px 12px; font-size:12px; }
+.alog { list-style:none; margin:0; padding:0; }
+.alog-row { padding:12px 20px; border-top:1px solid var(--line); }
+.alog-row:first-child { border-top:none; }
+.alog-head { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; }
+.alog-badge { font-size:var(--fs-label); padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-3); color:var(--text-1); }
+.alog-badge.filed { background:var(--honey-dim); color:var(--honey-text); }
+.alog-cell { display:inline-flex; align-items:center; color:var(--text-0); font-weight:500; text-decoration:none; overflow-wrap:anywhere; }
+.alog-cell:hover { text-decoration:underline; text-underline-offset:3px; }
+.alog-cell:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+.alog-time { margin-left:auto; font-size:var(--fs-small); color:var(--text-2); }
+.alog-reason { margin:4px 0 0; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
+
+.q-detail-backdrop { position:fixed; inset:0; z-index:200; background:rgba(5,6,9,0.78); display:flex; align-items:center; justify-content:center; padding:16px; }
+.q-detail { width:100%; max-width:520px; max-height:min(80vh, 100%); overflow-y:auto; padding:20px 24px 24px; }
+.q-detail-head { display:flex; align-items:flex-start; gap:12px; margin-bottom:8px; }
+.q-detail-head h2 { flex:1; min-width:0; margin:0; padding-top:6px; font-family:var(--font-display); font-size:var(--fs-h3); line-height:1.4; font-weight:600; overflow-wrap:anywhere; }
+.q-detail-close { width:36px; height:36px; display:grid; place-items:center; margin-right:-8px; background:none; border:none; border-radius:10px; color:var(--text-1); cursor:pointer; }
+.q-detail-close:hover { background:var(--bg-3); color:var(--text-0); }
+.q-detail-close:focus-visible { outline:2px solid var(--honey); }
+.q-summary, .q-err { margin:12px 0 0; font-size:var(--fs-body); color:var(--text-1); overflow-wrap:anywhere; }
+.q-err { color:var(--danger-text); }
+.q-detail h3 { margin:20px 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--text-0); }
+.q-events { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; font-size:var(--fs-small); color:var(--text-1); }
+.q-events li { display:flex; flex-wrap:wrap; gap:0 12px; }
+.q-events .q-time { color:var(--text-2); }
+
+@media (max-width: 959px) { .queen-wrap { padding:20px 16px 32px; } }
+@media (max-width: 699px) {
+  .q-head { gap:10px; }
+  .q-hex { width:36px; height:36px; border-radius:10px; }
+  .q-head h1 { font-size:var(--fs-h2); }
+  .tabs { margin:12px -16px 16px; padding:0 8px; }
+  .tab { padding:0 10px; }
+  .qhead { display:none; }
+  .qrow-btn { display:flex; flex-wrap:wrap; gap:4px 16px; padding:12px 16px; }
+  .qhead + .qrow-btn { border-top:none; }
+  .q-agent { flex:1 1 60%; }
+  .alog-row { padding:12px 16px; }
+  .alog-time { margin-left:0; }
+}
+@media (pointer:coarse) {
+  .btn { min-height:var(--tap); }
+  .alog-cell { min-height:var(--tap); }
+}
 </style>

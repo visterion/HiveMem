@@ -4,6 +4,7 @@ import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import QueenRoute from '../../src/pages/QueenRoute.vue'
 import { resetApi } from '../../src/api/useApi'
+import { MockApiClient } from '../../src/api/mockClient'
 import { i18n } from '../../src/i18n'
 import { useQueenStore } from '../../src/stores/queen'
 import { useUiStore } from '../../src/stores/ui'
@@ -37,9 +38,12 @@ async function mountSeeded(pending: PendingApproval[]) {
 function dataRows(w: any) {
   return w.findAll('.qtable .qrow').filter((r: any) => !r.classes('qhead'))
 }
+async function openTab(w: any, key: string) {
+  await w.find(`[data-test="tab-${key}"]`).trigger('click')
+}
 async function mountReady() {
   const w = mount(QueenRoute, opts)
-  for (let i = 0; i < 60 && dataRows(w).length === 0; i++) {
+  for (let i = 0; i < 60 && !w.find('.prop-card').exists(); i++) {
     await new Promise(r => setTimeout(r, 25)); await flushPromises()
   }
   return w
@@ -47,9 +51,7 @@ async function mountReady() {
 
 async function mountIngestReady() {
   const w = await mountReady()
-  for (let i = 0; i < 60 && !w.find('.q-ingest').exists(); i++) {
-    await new Promise(r => setTimeout(r, 25)); await flushPromises()
-  }
+  await openTab(w, 'ingest')
   return w
 }
 
@@ -62,13 +64,34 @@ describe('QueenRoute (restyled)', () => {
     resetApi()
   })
 
-  it('renders KPIs and one run row per run with a status pill, no Vuetify', async () => {
+  it('opens on the proposals, with the counts in the tab labels', async () => {
     const w = await mountReady()
-    expect(w.find('.kpi').exists()).toBe(true)
+    const tabs = w.findAll('[role="tab"]')
+    expect(tabs.map(x => x.text().replace(/\s+/g, ' '))).toEqual(
+      ['Vorschläge 2', 'Scan-Nachkontrolle 3', 'Läufe 3', 'Ablage 2'])
+    expect(tabs.map(x => x.attributes('aria-selected'))).toEqual(['true', 'false', 'false', 'false'])
+    expect(w.find('[role="tabpanel"]').findAll('.prop-card')).toHaveLength(2)
+    expect(w.find('.qtable').exists()).toBe(false)
+  })
+
+  it('moves between the tabs with the arrow keys', async () => {
+    const w = await mountReady()
+    await w.find('[data-test="tab-proposals"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(w.find('[data-test="tab-ingest"]').attributes('aria-selected')).toBe('true')
+    expect(w.find('.q-ingest').exists()).toBe(true)
+    await w.find('[data-test="tab-ingest"]').trigger('keydown', { key: 'End' })
+    expect(w.find('[data-test="tab-log"]').attributes('aria-selected')).toBe('true')
+    expect(w.findAll('.alog-row')).toHaveLength(2)
+  })
+
+  it('renders one run row per run with a status pill and dates in the UI language', async () => {
+    const w = await mountReady()
+    await openTab(w, 'runs')
     expect(dataRows(w).length).toBeGreaterThanOrEqual(3)
     expect(w.text()).toContain('isolated-cell-bee')
     expect(w.findAll('.qstatus').length).toBeGreaterThanOrEqual(3)
     expect(w.html()).not.toContain('v-table')
+    expect(w.find('.q-time').text()).toMatch(/^02\.06\.2026/)
   })
 
   it('renders proposal cards and accepting one removes it', async () => {
@@ -82,8 +105,9 @@ describe('QueenRoute (restyled)', () => {
     expect(w.findAll('.prop-card').length).toBe(before - 1)
   })
 
-  it('opens the run-detail overlay with summary on row click', async () => {
+  it('opens the run-detail overlay with summary on row click, and closes it on Escape', async () => {
     const w = await mountReady()
+    await openTab(w, 'runs')
     await dataRows(w)[0].trigger('click')
     for (let i = 0; i < 60 && !w.find('.q-detail').exists(); i++) {
       await new Promise(r => setTimeout(r, 25)); await flushPromises()
@@ -91,6 +115,9 @@ describe('QueenRoute (restyled)', () => {
     const ov = w.find('.q-detail')
     expect(ov.exists()).toBe(true)
     expect(ov.text()).toContain('Surveyed')
+    expect(ov.attributes('role')).toBe('dialog')
+    await ov.trigger('keydown', { key: 'Escape' })
+    expect(w.find('.q-detail').exists()).toBe(false)
   })
 
   const TUNNEL_ROW: PendingApproval = {
@@ -109,24 +136,98 @@ describe('QueenRoute (restyled)', () => {
     }
   }
 
-  it('renders a proposal title and its rationale as separate fields', async () => {
+  it('renders both ends, a readable relation and the rationale as separate fields', async () => {
     const { w } = await mountSeeded([TUNNEL_ROW])
     const card = w.find('.prop-card')
-    expect(card.find('.prop-title').text()).toBe('alpha/yoyo -[related_to]-> beta/yoyo')
+    expect(card.findAll('.prop-end').map(e => e.text())).toEqual(['alpha/yoyo', 'beta/yoyo'])
+    expect(card.find('.prop-rel').text()).toBe('verwandt mit')
     expect(card.find('.prop-detail').text()).toBe('Both notes cover the same yoyo migration.')
-    // The old propTitle() heuristic sliced the description at the first colon; a title that is
-    // now its own field must survive a colon in the text.
-    expect(card.find('.prop-title').text()).not.toContain('Both notes')
+    expect(card.text()).not.toContain('-[')
   })
 
-  it('links both endpoint cells of a tunnel proposal', async () => {
+  it('links both endpoint cells of a tunnel proposal through their names', async () => {
     const { w } = await mountSeeded([TUNNEL_ROW])
-    // Scoped to the card's own link row: page-wide this would also collect the archivist log's
-    // cell links, and would then be asserting the size of an unrelated list.
-    const links = w.find('.prop-card .prop-links').findAllComponents(RouterLinkStub)
+    const links = w.find('.prop-card').findAllComponents(RouterLinkStub)
     expect(links).toHaveLength(2)
     expect(links[0].props('to')).toEqual({ name: 'search', query: { cell: '00000000-0000-0000-0000-0000000000a1' } })
     expect(links[1].props('to')).toEqual({ name: 'search', query: { cell: '00000000-0000-0000-0000-0000000000b2' } })
+  })
+
+  it('adds the short ids when both ends carry the same name', async () => {
+    // More than half of the real proposals join two cells of one realm and topic. Names alone
+    // would read "A related to A" and leave nothing to decide on.
+    const { w } = await mountSeeded([{ ...TUNNEL_ROW, title: 'alpha/yoyo -[refines]-> alpha/yoyo',
+      from_cell: 'aaaaaaaa-0000-0000-0000-000000000001', to_cell: 'bbbbbbbb-0000-0000-0000-000000000002' }])
+    const ends = w.findAll('.prop-end').map(e => e.text().replace(/\s+/g, ' '))
+    expect(ends).toEqual(['alpha/yoyo aaaaaaaa', 'alpha/yoyo bbbbbbbb'])
+  })
+
+  it('shows a title it cannot split as it is, and an unknown relation by its raw name', async () => {
+    const { w } = await mountSeeded([
+      cellRow('p-1', 'a plain title', '2026-06-02T03:00:13Z'),
+      { ...TUNNEL_ROW, id: 'p-9', title: 'a/b -[invented_by]-> c/d' },
+    ])
+    expect(w.findAll('.prop-card')[0].find('.prop-title').text()).toContain('a plain title')
+    expect(w.findAll('.prop-card')[1].find('.prop-rel').text()).toBe('invented_by')
+  })
+
+  const many = (n: number) => Array.from({ length: n }, (_, i) =>
+    cellRow(`p-${i}`, `a/topic-${i}`, '2026-06-02T03:00:13Z'))
+
+  it('shows 20 proposals at a time', async () => {
+    const { w } = await mountSeeded(many(45))
+    expect(w.findAll('.prop-card')).toHaveLength(20)
+    expect(w.find('.prop-count').text()).toBe('20 von 45 angezeigt')
+    expect(w.find('[data-test="show-more"]').text()).toBe('Weitere 20 anzeigen')
+    await w.find('[data-test="show-more"]').trigger('click')
+    expect(w.findAll('.prop-card')).toHaveLength(40)
+    expect(w.find('[data-test="show-more"]').text()).toBe('Weitere 5 anzeigen')
+    await w.find('[data-test="show-more"]').trigger('click')
+    expect(w.findAll('.prop-card')).toHaveLength(45)
+    expect(w.find('[data-test="show-more"]').exists()).toBe(false)
+  })
+
+  it('accept-all states and commits the whole list, not only the page on screen', async () => {
+    const { w } = await mountSeeded(many(45))
+    const call = vi.spyOn(MockApiClient.prototype, 'call').mockResolvedValue({ decision: 'committed', count: 45 } as never)
+    expect(w.find('[data-test="accept-all"]').text()).toContain('45')
+    await w.find('[data-test="accept-all"]').trigger('click')
+    expect(w.find('[data-test="accept-all-confirm"]').text()).toContain('45')
+    expect(w.find('.accept-all-hint').text()).toContain('25')
+
+    await w.find('[data-test="accept-all-confirm"]').trigger('click')
+    await flushPromises()
+    const sent = call.mock.calls.filter(c => c[0] === 'approve_pending')
+    expect(sent).toHaveLength(1)
+    expect((sent[0][1] as { ids: string[] }).ids).toHaveLength(45)
+    call.mockRestore()
+  })
+
+  it('sends one decision for a double click on a card', async () => {
+    const { w, store } = await mountSeeded(many(1))
+    let settle: () => void = () => {}
+    const approve = vi.spyOn(store, 'approve').mockReturnValue(new Promise<void>(r => { settle = r }))
+    const btn = w.find('.prop-actions .btn')
+    await btn.trigger('click')
+    await btn.trigger('click')
+    expect(approve).toHaveBeenCalledTimes(1)
+    settle(); await flushPromises()
+    expect(w.find('.prop-actions .btn').attributes('disabled')).toBeUndefined()
+  })
+
+  it('does not claim "no proposals" when they could not be loaded', async () => {
+    const real = MockApiClient.prototype.call
+    const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(function (this: MockApiClient, tool: string, args?: any) {
+      return tool === 'pending_approvals' ? Promise.reject(new Error('offline')) : real.call(this, tool, args) as any
+    })
+    const w = mount(QueenRoute, opts)
+    expect(w.text()).not.toContain('Keine offenen Vorschläge')
+    for (let i = 0; i < 60 && !w.find('[role="alert"]').exists(); i++) {
+      await new Promise(r => setTimeout(r, 25)); await flushPromises()
+    }
+    expect(w.find('[role="alert"]').text()).toContain('Daten konnten nicht geladen werden.')
+    expect(w.text()).not.toContain('Keine offenen Vorschläge')
+    spy.mockRestore()
   })
 
   it('renders no body and no links for a proposal without a description or endpoints', async () => {
@@ -138,7 +239,7 @@ describe('QueenRoute (restyled)', () => {
     }])
     // An empty paragraph leaves a gap that reads like a half-loaded card.
     expect(w.find('.prop-card .prop-detail').exists()).toBe(false)
-    expect(w.find('.prop-card .prop-links').exists()).toBe(false)
+    expect(w.find('.prop-card .prop-end').exists()).toBe(false)
   })
 
   it('arms the accept-all button before committing, and commits every listed id on confirm', async () => {

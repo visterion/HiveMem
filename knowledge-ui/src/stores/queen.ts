@@ -33,6 +33,8 @@ export const useQueenStore = defineStore('queen', {
     unavailable: false,
     selectedRun: null as QueenRunDetail | null,
     pending: [] as PendingApproval[],
+    // The last pending_approvals call failed: an empty list then means "unknown", not "none".
+    pendingFailed: false,
     archivistLog: [] as ArchivistLogEntry[],
     ingestQueue: null as IngestQueue | null,
     loading: false,
@@ -69,6 +71,7 @@ export const useQueenStore = defineStore('queen', {
           this.costAvailable = false
           this.unavailable = true
         }
+        this.pendingFailed = pending === FAILED
         if (pending !== FAILED) this.pending = pending.filter(p => p.created_by === 'queen')
         this.ingestQueue = ingest === FAILED ? unavailableIngestQueue() : ingest
         // The per-section state above is already assigned and rendered; the throw only drives
