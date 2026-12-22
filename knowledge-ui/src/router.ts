@@ -11,7 +11,7 @@ const routes: RouteRecordRaw[] = [
       inspector: () => import('./components/knowledge/CellInspector.vue'),
     } },
   { path: '/hive', name: 'hive', component: () => import('./pages/HomeRoute.vue'),
-    meta: { title: 'nav.hive', icon: 'reader', full: true } },
+    meta: { title: 'nav.hive', icon: 'hive', full: true } },
   { path: '/graph', name: 'graph', component: () => import('./pages/GraphRoute.vue'),
     meta: { title: 'nav.graph', icon: 'graph', full: true } },
   { path: '/realms', name: 'realms', meta: { title: 'nav.realms', icon: 'realms', full: false },

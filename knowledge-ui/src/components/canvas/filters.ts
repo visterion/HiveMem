@@ -1,4 +1,4 @@
-import { AdvancedBloomFilter, OutlineFilter, ZoomBlurFilter, GodrayFilter } from 'pixi-filters'
+import { AdvancedBloomFilter, OutlineFilter, ZoomBlurFilter } from 'pixi-filters'
 
 export const focusFilter = () =>
   new AdvancedBloomFilter({
@@ -21,6 +21,3 @@ export const hoverFilter = () =>
 export const focusRing = () => new OutlineFilter({ color: 0x4dc4ff, thickness: 2 })
 
 export const snapPulse = () => new ZoomBlurFilter({ strength: 0.25 })
-
-export const godrays = () =>
-  new GodrayFilter({ alpha: 0.05, angle: 30, lacunarity: 2.75, gain: 0.3 })

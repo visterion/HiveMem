@@ -6,7 +6,9 @@ import ForceGraph2D, {
   type NodeObject as ForceGraphNodeObject
 } from 'react-force-graph-2d'
 import type { GraphLink, GraphNode } from '../../graph/types'
-import { neighborIds, shouldShowLabel, idOf } from '../../graph/clusterForce'
+import { neighborIds, idOf } from '../../graph/clusterForce'
+import { labelBudget, placeLabels, realmCentroids, shorten, type LabelCandidate } from '../../graph/labels'
+import { NO_REALM } from '../../composables/realmMeta'
 
 type ForceGraphNode = ForceGraphNodeObject<GraphNode>
 type ForceGraphLink = ForceGraphLinkObject<GraphNode, GraphLink>
@@ -18,9 +20,18 @@ type ForceGraphComponent = (
 
 const ForceGraph2DComponent = ForceGraph2D as unknown as ForceGraphComponent
 
+/** Canvas cannot read CSS custom properties: the bridge resolves them for the active theme. */
+export interface GraphColors { text: string; muted: string; background: string }
+
 const DIM = 0.15
-const LABEL_COLOR = '#C5CBD6'
-const DIM_LINK = 'rgba(70,214,224,0.08)'
+const NODE_PX = 12
+const REALM_PX = 15
+const FONT = '"IBM Plex Sans", system-ui, sans-serif'
+// Radius in screen pixels that reacts to a finger or pointer, however small the dot is drawn.
+const HIT_PX = 9
+const DIM_LINK = 'rgba(128,140,150,0.10)'
+
+interface Label extends LabelCandidate { gx: number; gy: number; realm: boolean }
 
 export function ForceGraphRoot(props: {
   graph: { nodes: GraphNode[]; links: GraphLink[] }
@@ -28,13 +39,73 @@ export function ForceGraphRoot(props: {
   height: number
   focusedId: string | null
   hoveredId: string | null
+  colors: GraphColors
+  noRealmLabel: string
   onNodeHover: (id: string | null) => void
   onNodeClick: (id: string) => void
+  onSettled?: () => void
   forceGraphRef?: MutableRefObject<ForceGraphMethods<GraphNode, GraphLink> | undefined>
 }) {
   const activeId = props.focusedId ?? props.hoveredId
   const hasActive = activeId != null
   const highlightIds = neighborIds(activeId, props.graph.links)
+  // The node in question first, then its neighbours, then by number of links.
+  const rank = (n: GraphNode) => (n.id === activeId ? 2e6 : highlightIds.has(n.id) ? 1e6 : 0) + n.val
+  const byImportance = [...props.graph.nodes].sort((a, b) => rank(b) - rank(a))
+
+  function radiusOf(node: ForceGraphNode): number {
+    return (node.val ?? 1) + (node.id === props.focusedId ? 4 : node.id === props.hoveredId ? 2 : 0)
+  }
+
+  // All labels are laid out together once per frame, above every node: only then can the
+  // important ones claim their place and the others stand back.
+  function drawLabels(ctx: CanvasRenderingContext2D, globalScale: number) {
+    const origin = props.forceGraphRef?.current?.graph2ScreenCoords?.(0, 0)
+      ?? { x: props.width / 2, y: props.height / 2 }
+    const candidate = (text: string, gx: number, gy: number, offset: number, realm: boolean): Label => {
+      const size = realm ? REALM_PX : NODE_PX
+      ctx.font = fontOf(realm, 1)
+      return {
+        text, gx, gy, realm, centred: realm,
+        x: origin.x + gx * globalScale, y: origin.y + gy * globalScale + offset,
+        // The canvas is scaled, text metrics are not: at font scale 1 they are screen pixels.
+        width: ctx.measureText(text).width, height: size * 1.3,
+      }
+    }
+    const realms = realmCentroids(props.graph.nodes, NO_REALM)
+      .map(r => candidate(r.realm === NO_REALM ? props.noRealmLabel : shorten(r.realm), r.x, r.y, 0, true))
+    const nodes: Label[] = []
+    const pool = labelBudget(globalScale)
+    for (const n of byImportance as ForceGraphNode[]) {
+      if (nodes.length >= pool * 2) break
+      if (n.x === undefined || n.y === undefined || !n.label) continue
+      if (hasActive && !highlightIds.has(String(n.id))) break
+      const x = origin.x + n.x * globalScale
+      const y = origin.y + n.y * globalScale
+      if (x < 0 || x > props.width || y < 0 || y > props.height) continue
+      nodes.push(candidate(shorten(n.label), n.x, n.y, radiusOf(n) * globalScale + 3, false))
+    }
+    // With a selection its surroundings matter most; otherwise the realms are the map.
+    const placed = placeLabels(hasActive ? [...nodes, ...realms] : [...realms, ...nodes], props, realms.length + pool)
+
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.lineJoin = 'round'
+    for (const l of placed) {
+      ctx.globalAlpha = l.realm && hasActive ? 0.55 : 1
+      ctx.font = fontOf(l.realm, globalScale)
+      ctx.textBaseline = l.centred ? 'middle' : 'top'
+      const x = (l.x - origin.x) / globalScale
+      const y = (l.y - origin.y) / globalScale
+      // An outline in the page colour keeps the text readable on dots and lines.
+      ctx.strokeStyle = props.colors.background
+      ctx.lineWidth = 4 / globalScale
+      ctx.strokeText(l.text, x, y)
+      ctx.fillStyle = l.realm ? props.colors.text : props.colors.muted
+      ctx.fillText(l.text, x, y)
+    }
+    ctx.restore()
+  }
 
   return createElement(ForceGraph2DComponent, {
     ref: props.forceGraphRef,
@@ -44,33 +115,26 @@ export function ForceGraphRoot(props: {
     graphData: props.graph,
     width: props.width,
     height: props.height,
-    nodeLabel: 'label',
+    // No tooltip: a hovered node gets its label on the canvas, and the library would put the
+    // title into the page as HTML.
+    nodeLabel: () => '',
     nodeColor: 'color',
-    nodeCanvasObject: (node: ForceGraphNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
+    nodePointerAreaPaint: (node: ForceGraphNode, color: string, ctx: CanvasRenderingContext2D, globalScale: number) => {
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.arc(node.x ?? 0, node.y ?? 0, Math.max(radiusOf(node), HIT_PX / globalScale), 0, 2 * Math.PI)
+      ctx.fill()
+    },
+    nodeCanvasObject: (node: ForceGraphNode, ctx: CanvasRenderingContext2D) => {
       const id = typeof node.id === 'string' ? node.id : String(node.id)
-      // Cull labels for nodes outside the visible canvas (±80px x / ±20px y margin) instead of
-      // drawing every label on every frame — this is what keeps a dense cluster from turning
-      // into unreadable label soup once it's zoomed past LABEL_ZOOM. Falls back to "visible"
-      // when the ForceGraph2D ref isn't wired up yet (e.g. first frames, or unit tests that
-      // construct ForceGraphRoot directly without a forceGraphRef).
-      const fg = props.forceGraphRef?.current
-      let inViewport = true
-      if (fg?.graph2ScreenCoords) {
-        const { x: sx, y: sy } = fg.graph2ScreenCoords(node.x ?? 0, node.y ?? 0)
-        inViewport = sx >= -80 && sx <= props.width + 80 && sy >= -20 && sy <= props.height + 20
-      }
-      const isFocused = id === props.focusedId
-      const isHovered = id === props.hoveredId
-      const dim = hasActive && !highlightIds.has(id) ? DIM : 1
-      const radius = (node.val ?? 1) + (isFocused ? 4 : isHovered ? 2 : 0)
+      const lit = id === props.focusedId || id === props.hoveredId || highlightIds.has(id)
+      const radius = radiusOf(node)
       const color = node.color ?? '#888888'
-
+      ctx.save()
+      ctx.globalAlpha = hasActive && !highlightIds.has(id) ? DIM : 1
       // shadowBlur is the most expensive Canvas2D op — reserve the glow for nodes
       // the user is actually looking at instead of paying it for every node per frame.
-      const glowing = isFocused || isHovered || (hasActive && highlightIds.has(id))
-      ctx.save()
-      ctx.globalAlpha = dim
-      if (glowing) {
+      if (lit) {
         ctx.shadowColor = color
         ctx.shadowBlur = radius * 1.6
       }
@@ -78,31 +142,18 @@ export function ForceGraphRoot(props: {
       ctx.arc(node.x ?? 0, node.y ?? 0, radius, 0, 2 * Math.PI)
       ctx.fillStyle = color
       ctx.fill()
-      ctx.shadowBlur = 0
-
-      if (shouldShowLabel(id, { globalScale, highlightIds, hasActive, inViewport })) {
-        // 12 / globalScale renders screen-constant (the canvas ctx is pre-scaled by
-        // globalScale before this callback runs), so this floor is defensive hygiene per
-        // the brief rather than the fix for the reported bug — see the root-cause note in
-        // ForceGraphBridge.vue's zoomTimer for what actually made labels vanish on zoom-in.
-        const fontSize = Math.max(12 / globalScale, 2.5)
-        ctx.font = `${fontSize}px sans-serif`
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'top'
-        ctx.fillStyle = LABEL_COLOR
-        ctx.fillText(node.label ?? '', node.x ?? 0, (node.y ?? 0) + radius + 1)
-      }
       ctx.restore()
     },
+    onRenderFramePost: drawLabels,
+    onEngineStop: props.onSettled,
     linkColor: (link: ForceGraphLink) => {
-      if (!hasActive) return link.color
-      const incident = highlightIds.has(idOf(link.source)) && highlightIds.has(idOf(link.target))
+      if (!hasActive) return `${link.color}99`
+      const incident = idOf(link.source) === activeId || idOf(link.target) === activeId
       return incident ? link.color : DIM_LINK
     },
     linkWidth: (link: ForceGraphLink) => {
       if (!hasActive) return 1
-      const incident = highlightIds.has(idOf(link.source)) && highlightIds.has(idOf(link.target))
-      return incident ? 2 : 1
+      return idOf(link.source) === activeId || idOf(link.target) === activeId ? 2 : 1
     },
     onNodeHover: (node: ForceGraphNode | null) =>
       props.onNodeHover(typeof node?.id === 'string' ? node.id : null),
@@ -110,4 +161,8 @@ export function ForceGraphRoot(props: {
       if (typeof node.id === 'string') props.onNodeClick(node.id)
     }
   })
+}
+
+function fontOf(realm: boolean, globalScale: number): string {
+  return `${realm ? 600 : 500} ${(realm ? REALM_PX : NODE_PX) / globalScale}px ${FONT}`
 }

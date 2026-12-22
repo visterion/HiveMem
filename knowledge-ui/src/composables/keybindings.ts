@@ -10,9 +10,14 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return !!target.closest('input, textarea, select, [contenteditable="true"], .cm-editor')
 }
 
+/** Enter already activates these; a page shortcut must not fire on top of that. */
+function isActivatable(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('button, a, summary, [role="button"]')
+}
+
 function isInDialog(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
-  return !!target.closest('[role="dialog"], .v-overlay')
+  return !!target.closest('dialog, [role="dialog"], .v-overlay')
 }
 
 export function useKeybindings() {
@@ -36,7 +41,7 @@ export function useKeybindings() {
         canvas.setHover(null)
       }
       else if (ui.activePanel) ui.activePanel = null
-    } else if (!typing && e.key === 'Enter' && cell.currentId && !reader.open) {
+    } else if (!typing && e.key === 'Enter' && !isActivatable(e.target) && cell.currentId && !reader.open) {
       reader.openReader(cell.currentId)
     } else if (!typing && e.key === '?' && !ui.showLoginDialog) {
       ui.pushToast('info', i18n.global.t('keybindings.hints'))
