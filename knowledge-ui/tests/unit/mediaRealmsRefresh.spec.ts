@@ -75,17 +75,17 @@ describe('realms store — invalidation (M57)', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('invalidate() makes the next loadRealms() refetch', async () => {
-    const spy = vi.spyOn(MockApiClient.prototype, 'call').mockResolvedValue(
-      [{ value: 'work', label: 'work', cell_count: 3 }] as never
-    )
+    const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((async (tool: string) =>
+      tool === 'list' ? [{ value: 'work', label: 'work', cell_count: 3 }] : { realm: [{ value: 'work', count: 3 }] }) as never)
+    const lists = () => spy.mock.calls.filter(c => c[0] === 'list').length
     const s = useRealmsStore()
     await s.loadRealms()
     await s.loadRealms() // cached — no second request
-    expect(spy).toHaveBeenCalledTimes(1)
+    expect(lists()).toBe(1)
 
     s.invalidate()
     await s.loadRealms()
-    expect(spy).toHaveBeenCalledTimes(2)
+    expect(lists()).toBe(2)
     expect(s.realms.map(r => r.id)).toEqual(['work'])
   })
 })

@@ -24,7 +24,7 @@ function sparkWidth(count: number): string {
   <div class="realms-stage">
     <h1 class="realms-title">{{ t('realms.title') }}</h1>
     <p v-if="store.realms.length" class="realms-sub">
-      {{ t('realms.subtitle', { realms: num(store.realms.length), cells: num(store.totalCells) }, store.realms.length) }}
+      {{ t('realms.subtitle', { realms: num(store.realmCount), cells: num(store.totalCells) }, store.realmCount) }}
     </p>
 
     <div v-if="store.failed" class="realms-state" role="alert">

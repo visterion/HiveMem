@@ -23,7 +23,7 @@ function open(id: string) { router.push({ path: '/', query: { realm: realmKey(id
     <div class="panel-head">
       <div class="panel-title">{{ t('realms.title') }}</div>
       <div v-if="store.realms.length" class="panel-sub">
-        {{ t('realms.subtitle', { realms: num(store.realms.length), cells: num(store.totalCells) }, store.realms.length) }}
+        {{ t('realms.subtitle', { realms: num(store.realmCount), cells: num(store.totalCells) }, store.realmCount) }}
       </div>
     </div>
     <div class="panel-body">

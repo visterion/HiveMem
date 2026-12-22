@@ -81,9 +81,9 @@ describe('RealmsStage', () => {
     expect(cards[2].find('.rc-desc').exists()).toBe(false)
   })
 
-  it('renders a realm without an id instead of throwing', async () => {
+  it('shows the cells without a realm as "Ohne Realm"', async () => {
     const s = seed()
-    s.realms = [{ id: null as unknown as string, count: 1, color: 'var(--text-2)' }]
+    s.realms = [{ id: 'none', count: 1, color: 'var(--text-2)' }]
     const router = makeRouter(); router.push('/realms'); await router.isReady()
     const w = mount(RealmsStage, { global: { plugins: [router, i18n] } })
     await flushPromises()

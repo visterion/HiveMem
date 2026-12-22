@@ -41,9 +41,9 @@ describe('RealmsPanel', () => {
     expect(w.findAll('.realm-li svg').length).toBe(0)
   })
 
-  it('renders a realm without an id as "Ohne Realm" instead of throwing', async () => {
+  it('shows the cells without a realm as "Ohne Realm"', async () => {
     const s = useRealmsStore()
-    s.realms = [{ id: null as unknown as string, count: 3, color: 'var(--text-2)' }]
+    s.realms = [{ id: 'none', count: 3, color: 'var(--text-2)' }]
     s.loaded = true
     const router = makeRouter()
     const spy = vi.spyOn(router, 'push')
