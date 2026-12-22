@@ -134,3 +134,23 @@ test('desktop keyboard: Ctrl+K, arrows between hits, Escape', async ({ page }) =
   await expect(page.locator('.cell-overlay')).toHaveCount(0)
   await expect(rows(page).nth(1)).toBeFocused()
 })
+
+test('a remote image in a cell is a link and is never requested', async ({ page }) => {
+  const remote: string[] = []
+  page.on('request', r => { if (/example\.(com|net)/i.test(r.url())) remote.push(r.url()) })
+  await gotoMock(page)
+  await page.locator('[data-test="reader-new"]').click()
+  await page.locator('[data-test="new-cell-realm"]').fill('engineering')
+  await page.locator('[data-test="cell-editor-cm"] .cm-content').click()
+  await page.keyboard.insertText([
+    '![Pixel](https://img.example.com/p.png)', '![](//img.example.com/q.png)', '![x](HTTP:\\\\img.example.net/r.png)',
+    '![y](https:/&#9;/img.example.net/s.png)', '<img src="https://img.example.com/t.png">',
+    '![own](data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=)',
+  ].join('\n\n'))
+  await page.locator('[data-test="cell-editor-save"]').click()
+  const text = page.locator('[data-test="cell-text"] .md')
+  await expect(text.getByRole('link', { name: 'Pixel (img.example.com)' })).toHaveAttribute('rel', 'noopener noreferrer')
+  await expect(text.locator('img')).toHaveCount(1) // the embedded one
+  await page.waitForTimeout(500)
+  expect(remote).toEqual([])
+})

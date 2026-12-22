@@ -50,6 +50,33 @@ md.use(resolvePlugin(markdownItKatexNs), { throwOnError: false })
 // around — see the comment above).
 md.renderer.rules.hr = () => '<hr class="page-sep" data-test="page-sep">\n'
 
+// Cell text can come from mails and web pages. Loading an image from there would tell its host
+// that the cell was opened, so only our own and embedded raster images are fetched; any other
+// one becomes a link. The URL parser decides, because it reads tabs, backslashes, "//host" and
+// upper case the way the browser would.
+const RASTER_DATA = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp)[;,]/i
+function isSafeImage(url: URL): boolean {
+  if (url.protocol === 'data:') return RASTER_DATA.test(url.href)
+  return url.protocol === 'blob:' || (/^https?:$/.test(url.protocol) && url.origin === location.origin)
+}
+// markdown-it percent-encodes control characters and backslashes; no honest image address has them.
+const DISGUISED = /[\\\x00-\x1f\x7f]|%(?:[01][\da-f]|5c|7f)/i
+function parseUrl(src: string): URL | null {
+  if (DISGUISED.test(src)) return null
+  try { return new URL(src, document.baseURI) } catch { return null }
+}
+const renderImage = md.renderer.rules.image!
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+  const url = parseUrl(tokens[idx].attrGet('src') ?? '')
+  if (url && isSafeImage(url)) return renderImage(tokens, idx, options, env, self)
+  const alt = self.renderInlineAsText(tokens[idx].children ?? [], options, env).trim()
+  const host = url?.host ?? ''
+  const text = md.utils.escapeHtml(alt && host ? `${alt} (${host})` : alt || host)
+  const depth = tokens.slice(0, idx).reduce((n, tk) => n + (tk.type === 'link_open' ? 1 : tk.type === 'link_close' ? -1 : 0), 0)
+  if (!url || !/^https?:$/.test(url.protocol) || depth) return text
+  return `<a href="${md.utils.escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">${text}</a>`
+}
+
 const html = computed(() => md.render(props.content || ''))
 </script>
 
