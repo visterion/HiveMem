@@ -12,12 +12,13 @@ export const useUiStore = defineStore('ui', {
     theme: 'dark' as 'dark' | 'light',
     searchQuery: '',
     showLoginDialog: false,
-    toast: null as null | { kind: 'info' | 'success' | 'error'; text: string; action?: ToastAction },
+    toastSeq: 0,
+    toast: null as null | { id: number; kind: 'info' | 'success' | 'error'; text: string; action?: ToastAction },
     mobileDrawerOpen: false,
   }),
   actions: {
     pushToast(kind: 'info' | 'success' | 'error', text: string, action?: ToastAction) {
-      this.toast = { kind, text, action }
+      this.toast = { id: ++this.toastSeq, kind, text, action }
     },
     setDrawer(open: boolean) { this.mobileDrawerOpen = open },
     toggleDrawer() { this.mobileDrawerOpen = !this.mobileDrawerOpen },
