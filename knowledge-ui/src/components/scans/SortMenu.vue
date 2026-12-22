@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import HmIcon from '../shell/HmIcon.vue'
 const props = defineProps<{ sort: string; options?: [string, string][]; align?: 'left' | 'right'
   /** One-word button label for a tight toolbar; needs the sort keys newest, oldest, title. */
@@ -23,17 +24,15 @@ function pick(k:string){ emit('change', k); close() }
 function onDocPointer(e: PointerEvent) {
   if (root.value && !root.value.contains(e.target as Node)) close()
 }
-function onKey(e: KeyboardEvent) { if (e.key === 'Escape') close() }
+useEscapeLayer(close, open)
 function toggle() { open.value ? close() : openMenu() }
 function openMenu() {
   open.value = true
   document.addEventListener('pointerdown', onDocPointer, true)
-  document.addEventListener('keydown', onKey)
 }
 function close() {
   open.value = false
   document.removeEventListener('pointerdown', onDocPointer, true)
-  document.removeEventListener('keydown', onKey)
 }
 onBeforeUnmount(close)
 </script>

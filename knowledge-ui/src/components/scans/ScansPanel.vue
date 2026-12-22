@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useScansStore } from '../../stores/scans'
 import type { FacetKey } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
+import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import { tagLabel } from './docDisplay'
 import FacetGroup from './FacetGroup.vue'
 import HmIcon from '../shell/HmIcon.vue'
@@ -11,6 +12,8 @@ import HmIcon from '../shell/HmIcon.vue'
 const { t } = useI18n()
 const store = useScansStore()
 const ui = useUiStore()
+// Only the phone and tablet drawer is ever open; on desktop the panel is a column.
+useEscapeLayer(() => ui.setDrawer(false), () => ui.mobileDrawerOpen)
 
 /** Options worth offering: a single value covers everything, so it filters nothing. */
 function useful(key: FacetKey) {

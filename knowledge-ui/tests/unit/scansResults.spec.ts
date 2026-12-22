@@ -123,6 +123,19 @@ describe('ScansResults', () => {
     expect(w.find('[data-test="bulk-confirm"]').exists()).toBe(false)
   })
 
+  it('Escape leaves the armed question and keeps the selection', async () => {
+    const { w, s } = await mountLoaded()
+    s.setStatusView('pending')
+    const p = s.load(); await vi.advanceTimersByTimeAsync(500); await p
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    await w.find('[data-test="bulk-approve"]').trigger('click')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    await flushPromises()
+    expect(w.find('[data-test="bulk-confirm"]').exists()).toBe(false)
+    expect(s.selection.size).toBe(1)
+    w.unmount()
+  })
+
   it('says that nothing is pending instead of "no results"', async () => {
     const { w, s } = await mountLoaded()
     s.setStatusView('pending'); s.results = []; await flushPromises()

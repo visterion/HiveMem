@@ -323,14 +323,6 @@ export const useScansStore = defineStore('scans', {
       await this.loadSavedViews()
     },
 
-    // ── Tag editing ──────────────────────────────────────────────────────────
-    async editTags(cellId: string, add: string[], remove: string[]) {
-      const api = useApi()
-      if (add.length) await api.call('manage_tags', { cell_ids: [cellId], add })
-      if (remove.length) await api.call('manage_tags', { cell_ids: [cellId], remove })
-      await this.refresh()
-    },
-
     // ── Bulk actions ─────────────────────────────────────────────────────────
     async bulkTag(addTags?: string[], removeTags?: string[]) {
       const api = useApi()

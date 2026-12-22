@@ -278,7 +278,6 @@ export default {
     deleteView: 'Ansicht löschen',
     bulkTagPrompt: 'Tag hinzufügen (kommagetrennt):',
     bulkRealmPrompt: 'Neuen Realm eingeben:',
-    addTag: 'Tag hinzufügen',
     all: 'Alle', select: 'Auswählen: {name}', filter: 'Filter', tags: 'Tags', titleCol: 'Titel',
     filterWithCount: 'Filter ({n} aktiv)', removeFilter: 'Filter „{name}“ entfernen', resetFilters: 'Filter zurücksetzen',
     reset: 'Zurücksetzen', showCount: '{n} anzeigen', closeFilter: 'Filter schließen', view: 'Ansicht',

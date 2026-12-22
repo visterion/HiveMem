@@ -286,18 +286,6 @@ describe('scans store', () => {
     expect(s.savedViews.some(v => v.name === 'ToDelete')).toBe(false)
   })
 
-  it('editTags calls manage_tags then reloads', async () => {
-    const s = useScansStore()
-    // Pre-load results
-    const p0 = s.load(); await vi.advanceTimersByTimeAsync(300); await p0
-
-    const p1 = s.editTags('doc-contract-001', ['reviewed'], [])
-    await vi.advanceTimersByTimeAsync(600); await p1
-    // After reload, the tag should appear on the row
-    const updated = s.results.find(r => r.id === 'doc-contract-001')
-    expect(updated?.tags).toContain('reviewed')
-  })
-
   it('bulkTag calls manage_tags then reloads', async () => {
     const s = useScansStore()
     const p0 = s.load(); await vi.advanceTimersByTimeAsync(300); await p0
@@ -367,7 +355,6 @@ describe('scans store', () => {
 
   describe('a write stands when only the reload after it fails', () => {
     const cases: [string, string, (s: ReturnType<typeof useScansStore>) => Promise<unknown>][] = [
-      ['editTags', 'manage_tags', s => s.editTags('p', ['x'], [])],
       ['bulkTag', 'manage_tags', s => s.bulkTag(['x'])],
       ['bulkReclassify', 'reclassify', s => s.bulkReclassify('archive')],
       ['decideSelected', 'approve_pending', s => s.decideSelected('committed')],

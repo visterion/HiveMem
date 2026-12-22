@@ -3,6 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useScansStore } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
+import { useEscapeLayer } from '../../composables/useEscapeLayer'
+import { useKeyboardArea } from '../../composables/useKeyboardArea'
 import HmIcon from '../shell/HmIcon.vue'
 
 // Actions on the selected scans. Each one opens in place of the buttons: approve and reject
@@ -17,6 +19,17 @@ const mode = ref<Mode>('idle')
 const value = ref('')
 const busy = ref(false)
 const root = ref<HTMLElement | null>(null)
+
+useEscapeLayer(() => { mode.value = 'idle' }, () => mode.value !== 'idle')
+
+// The bar hangs at the bottom of the stage, where the on-screen keyboard would cover its field.
+const keyboard = useKeyboardArea()
+const lift = computed(() => {
+  const stage = root.value?.parentElement
+  if (!keyboard.value || !stage) return undefined
+  const hidden = stage.getBoundingClientRect().bottom - (keyboard.value.top + keyboard.value.height)
+  return hidden > 0 ? { transform: `translateY(-${Math.round(hidden)}px)` } : undefined
+})
 
 const decidable = computed(() => store.decidableIds.length)
 const heading = computed(() => {
@@ -73,7 +86,7 @@ function submitValue() {
 </script>
 
 <template>
-  <div ref="root" class="bulkbar" @keydown.esc.stop="mode = 'idle'">
+  <div ref="root" class="bulkbar" :style="lift">
     <span class="bulk-count" aria-live="polite">{{ heading }}</span>
 
     <div v-if="mode === 'idle'" class="bulk-actions">
