@@ -76,6 +76,17 @@ describe('UploadRoute', () => {
     }
   })
 
+  it('checks picked files like dropped ones, because a picker can be switched to all files', async () => {
+    const w = mount(UploadRoute, g)
+    const enqueue = vi.spyOn(useUploadsStore(), 'enqueue').mockImplementation(() => {})
+    const pdf = new File(['a'], 'a.pdf', { type: 'application/pdf' })
+    const input = w.get('[data-test="upload-file"]')
+    Object.defineProperty(input.element, 'files', { value: [pdf, new File(['a'], 'b.exe', { type: 'application/x-msdownload' })], configurable: true })
+    await input.trigger('change')
+    expect(enqueue).toHaveBeenCalledWith([pdf])
+    expect(w.get('[data-test="upload-skipped"]').text()).toContain('b.exe')
+  })
+
   it('uploads dropped PDFs and images and names what it skipped', async () => {
     const w = mount(UploadRoute, { ...g, attachTo: document.body })
     const enqueue = vi.spyOn(useUploadsStore(), 'enqueue').mockImplementation(() => {})

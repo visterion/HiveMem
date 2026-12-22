@@ -91,6 +91,13 @@ describe('Lightbox', () => {
     expect(mountLb({ ...withGps, attachment_id: null }).find('[data-testid="lb-failed"]').exists()).toBe(true)
   })
 
+  it('leaves Escape to its host, which owns the history entry', () => {
+    const w = mountLb(withGps)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(w.emitted('close')).toBeUndefined()
+    w.unmount()
+  })
+
   it('has no way past the ends, by button or by arrow key', async () => {
     const w = mountLb(withGps)
     await w.setProps({ hasPrev: false, hasNext: false })

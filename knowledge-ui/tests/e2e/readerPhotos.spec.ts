@@ -56,3 +56,43 @@ test('document text is dark on light in the light theme and never scrolls sidewa
   const [scroll, client] = await page.locator('.reader-body').evaluate((e) => [e.scrollWidth, e.clientWidth])
   expect(scroll).toBeLessThanOrEqual(client)
 })
+
+test('a second toast gets its full time although the first one was about to end', async ({ page }) => {
+  await open(page, '/scans', 'light', 'fail')
+  await page.locator('.doccard .dc-body').first().click()
+  await page.locator('[data-test="di-tags-edit"]').click()
+  await page.locator('[data-test="di-tag-input"]').fill('synthetic-a, synthetic-b')
+  await page.locator('[data-test="di-tag-input"]').press('Enter')
+  await page.locator('[data-test="di-tag-del"][title*="synthetic-a"]').click()
+  const undo = page.locator('[data-test="toast-action"]')
+  await expect(undo).toBeVisible()
+  await page.waitForTimeout(6000) // of 8000 ms
+  await page.locator('[data-test="di-tag-del"][title*="synthetic-b"]').click()
+  await expect(page.locator('.v-snackbar')).toContainText('synthetic-b')
+  await page.waitForTimeout(4000)
+  await undo.click()
+  await expect(page.locator('[data-test="di-tags"]')).toContainText('synthetic-b')
+})
+
+test('browser back closes the lightbox, and leads from the graph back to the photos', async ({ page }) => {
+  await open(page, '/scans', 'dark', 'ok')
+  await page.goto('/photos')
+  const lightbox = page.locator('.lightbox')
+  for (const close of [() => page.goBack(), () => page.keyboard.press('Escape'), () => page.getByTestId('lb-close').click()]) {
+    await page.locator('button.photo').first().click()
+    await expect(lightbox).toBeVisible()
+    await page.keyboard.press('ArrowRight')
+    await close()
+    await expect(lightbox).toHaveCount(0)
+    await expect(page).toHaveURL(/\/photos$/)
+  }
+  await page.locator('button.photo').first().click()
+  await page.getByTestId('lb-graph').click()
+  await expect(page).toHaveURL(/\/graph/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/photos$/)
+  await expect(page.locator('button.photo').first()).toBeVisible()
+  await expect(lightbox).toHaveCount(0)
+  await page.goBack() // no left-over entries
+  await expect(page).toHaveURL(/\/scans$/)
+})

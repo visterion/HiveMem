@@ -37,6 +37,12 @@ describe('EmlTab', () => {
     expect(w.find('script').exists()).toBe(false)
   })
 
+  it.each(['text/html', 'text/plain'])('forbids the referrer before anything else in a %s mail', async (type) => {
+    const w = await open(mail(type, 'x'))
+    // WebKit ignores the iframe's referrerpolicy for requests from inside a srcdoc document.
+    expect(w.get('iframe').attributes('srcdoc')).toMatch(/^<!doctype html><html><head><meta name="referrer" content="no-referrer">/)
+  })
+
   it('escapes a plain text mail', async () => {
     const w = await open(mail('text/plain', '<img src=x onerror=alert(1)>'))
     expect(w.get('iframe').attributes('srcdoc')).toContain('&lt;img src=x onerror=alert(1)&gt;')
