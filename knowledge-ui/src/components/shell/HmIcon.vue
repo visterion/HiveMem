@@ -25,10 +25,22 @@ const PATHS: Record<string, string> = {
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   cloud: '<path d="M7 18a4 4 0 0 1 0-8 5 5 0 0 1 9.6-1.5A3.5 3.5 0 0 1 17 18Z"/>',
   upload: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+  // a honeycomb cluster, not the single cube of `realms`
+  hive: '<path d="M7.3 3.6L10.76 5.6L10.76 9.6L7.3 11.6L3.84 9.6L3.84 5.6zM16.7 3.6L20.16 5.6L20.16 9.6L16.7 11.6L13.24 9.6L13.24 5.6zM12 11.9L15.46 13.9L15.46 17.9L12 19.9L8.54 17.9L8.54 13.9z"/>',
+  filter: '<path d="M4 5h16l-6.2 7.4v5.4L10.2 20v-7.6z"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.4"/>',
+  bookmark: '<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4.2L6 20V5a1 1 0 0 1 1-1z"/>',
+  more: '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="2.8"/>',
+  back: '<path d="M20 12H5M11 5.5 4.5 12l6.5 6.5"/>',
+  download: '<path d="M12 4v11M8 11.5l4 4 4-4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  trash: '<path d="M4 7h16M9 7V4.8A.8.8 0 0 1 9.8 4h4.4a.8.8 0 0 1 .8.8V7"/><path d="m6 7 .9 11.6A1.5 1.5 0 0 0 8.4 20h7.2a1.5 1.5 0 0 0 1.5-1.4L18 7M10 11v5M14 11v5"/>',
+  document: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
 }
 const inner = computed(() => PATHS[props.name] ?? '')
 </script>
 <template>
   <svg :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-       stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" v-html="inner" />
+       stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="inner" />
 </template>
