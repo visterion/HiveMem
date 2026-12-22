@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCanvasStore } from '../../src/stores/canvas'
+import { i18n } from '../../src/i18n'
 import type { Cell, Realm } from '../../src/api/types'
 
 // SphereCanvas draws through pixi.js (WebGL), which doesn't run in happy-dom.
@@ -39,7 +40,9 @@ vi.mock('pixi.js', () => {
     destroy() { /* no-op */ }
   }
   class FakeSprite {
-    anchor = { set: () => {} }
+    // pixi keeps the anchor in `_anchor`: a component field of that name would destroy it.
+    _anchor = Object.freeze({ set: () => {} })
+    get anchor() { return this._anchor }
     scale = { x: 1, y: 1, set(v: number) { this.x = v; this.y = v } }
     width = 0; height = 0; x = 0; y = 0; alpha = 1; tint = 0xffffff
     eventMode = ''; cursor = ''; filters: any[] = []
@@ -73,17 +76,11 @@ vi.mock('pixi.js', () => {
 vi.mock('../../src/components/canvas/textures', () => ({
   realmTexture: () => ({}),
   cellTexture: () => ({}),
-  colorForRealm: () => '#ffffff',
-  parseHsl: () => 0xffffff,
 }))
 vi.mock('../../src/components/canvas/filters', () => ({
   focusFilter: () => ({}),
   hoverFilter: () => ({}),
   focusRing: () => ({}),
-  godrays: () => ({}),
-}))
-vi.mock('../../src/components/canvas/particles', () => ({
-  spawnDust: () => () => {},
 }))
 
 // Imported after the mocks above so it picks them up.
@@ -106,8 +103,7 @@ function allSprites(kind: string) {
 }
 
 // The `world` container is the one stage child that itself holds the layer
-// containers (bg is a Graphics without a children array; dustLayer stays
-// empty because spawnDust is mocked to a no-op).
+// containers.
 function worldOf(app: any) {
   return app.stage.children.find((c: any) => Array.isArray(c.children) && c.children.length > 0)
 }
@@ -125,7 +121,7 @@ describe('SphereCanvas — reposition existing sprites on layout change (E5)', (
     canvas.cells = [makeCell('c1', 'engineering'), makeCell('c2', 'engineering'), makeCell('c3', 'ops')]
     canvas.tunnels = []
 
-    const w = mount(SphereCanvas)
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
     canvas.loaded = true // triggers the initial render()
     await flushPromises()
@@ -137,11 +133,9 @@ describe('SphereCanvas — reposition existing sprites on layout change (E5)', (
     const initialRealmX = realmSprite.x, initialRealmY = realmSprite.y
     const initialCellX = cellSprite.x, initialCellY = cellSprite.y
 
-    // Simulate a resize: the viewport changes, invalidating the cached realm
-    // layout, so computeWingPositions() (deterministic given viewport size)
-    // produces different coordinates.
+    // Simulate turning the device: another screen shape gives another realm layout.
     const app = allApplications[0]
-    app.screen = { width: 1600, height: 1200 }
+    app.screen = { width: 500, height: 1200 }
     // Any cells/tunnels array replacement re-triggers render() (watched by
     // reference, not `.length`).
     canvas.cells = [...canvas.cells]
@@ -160,6 +154,47 @@ describe('SphereCanvas — reposition existing sprites on layout change (E5)', (
   })
 })
 
+describe('SphereCanvas — labels', () => {
+  beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0; i18n.global.locale.value = 'de' })
+
+  it('keeps them the same size on screen at every zoom, with the count below the name', async () => {
+    const canvas = useCanvasStore()
+    canvas.realms = [makeRealm('engineering', 3), makeRealm('a-realm-with-a-really-long-name-that-goes-on', 1)]
+    canvas.cells = [makeCell('c1', 'engineering')]
+    canvas.loaded = true
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    await flushPromises()
+    const world = worldOf(allApplications[0])
+    const onScreen = () => ['realm-label', 'realm-count'].flatMap(k => allSprites(k)).map((l: any) => l.scale.x * world.scale.x)
+    expect(onScreen()).toHaveLength(4)
+    for (const deltaY of [0, -400, 5000]) {
+      allApplications[0].canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true }))
+      for (const s of onScreen()) expect(s).toBeCloseTo(1, 5)
+    }
+    const [name] = allSprites('realm-label'), [count] = allSprites('realm-count')
+    expect(name.anchor.set).toBeTypeOf('function')
+    expect(count.text).toBe('3 Zellen')
+    expect(count.y).toBeGreaterThan(name.y)
+    // zoomed out, a long name stays inside its column
+    expect(allSprites('realm-label')[1].text).toMatch(/^a-realm.*…$/)
+    w.unmount()
+  })
+
+  it('shows every label completely on a phone with many realms', async () => {
+    const canvas = useCanvasStore()
+    canvas.realms = Array.from({ length: 16 }, (_, i) => makeRealm(`realm-${i}`, 100 - i))
+    canvas.loaded = true
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    allApplications[0].screen = { width: 393, height: 660 }
+    await flushPromises()
+    const world = worldOf(allApplications[0])
+    const bottoms = allSprites('realm-count').map((l: any) => l.y * world.scale.y + world.position.y + 13 * 1.3)
+    expect(bottoms).toHaveLength(16)
+    expect(Math.max(...bottoms)).toBeLessThanOrEqual(660)
+    w.unmount()
+  })
+})
+
 describe('SphereCanvas — initial zoom-to-fit guards', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -173,7 +208,7 @@ describe('SphereCanvas — initial zoom-to-fit guards', () => {
     canvas.cells = []
     canvas.tunnels = []
 
-    const w = mount(SphereCanvas)
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
 
     const app = allApplications[0]
@@ -204,7 +239,7 @@ describe('SphereCanvas — initial zoom-to-fit guards', () => {
     canvas.tunnels = []
     canvas.loaded = true
 
-    const w1 = mount(SphereCanvas)
+    const w1 = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
     const world1 = worldOf(allApplications[0])
     expect(world1).toBeTruthy()
@@ -219,7 +254,7 @@ describe('SphereCanvas — initial zoom-to-fit guards', () => {
     // didInitialFit=false, userInteracted=false) so the fit legitimately runs
     // again for the brand-new world container — regression guard for the
     // per-mount reset contract.
-    const w2 = mount(SphereCanvas)
+    const w2 = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
     const world2 = worldOf(allApplications[1])
     expect(world2).toBeTruthy()

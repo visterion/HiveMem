@@ -1,44 +1,33 @@
-import * as d3 from 'd3-force'
-import type { Realm, Cell, Tunnel } from '../api/types'
-
 export interface Point { x: number; y: number }
 
-export function computeWingPositions(
-  realms: Realm[], cells: Cell[], tunnels: Tunnel[],
-  viewport: { width: number; height: number }
-): Map<string, Point> {
-  type N = d3.SimulationNodeDatum & { id: string; size: number }
-  const nodes: N[] = realms.map(r => ({ id: r.name, size: Math.log(1 + r.cell_count) * 10 + 40 }))
+/** Distance between neighbouring realms in world units; a realm and its label fit inside. */
+export const PITCH_X = 280
+export const PITCH_Y = 290
 
-  // Unclassified inbox cells have realm=null. Unlike the search API's 'none'
-  // bucket, this map's values are used as d3 force-link node ids, and `nodes`
-  // (above) only contains one entry per *actual* realm — there is no 'none'
-  // node to anchor to. Keep null as-is so the `!a || !b` guard below excludes
-  // realm-less cells from link pairing instead of feeding d3 a dangling id.
-  const cellRealm = new Map<string, string | null>()
-  for (const c of cells) cellRealm.set(c.id, c.realm)
-  const realmPairCount = new Map<string, number>()
-  for (const t of tunnels) {
-    const a = cellRealm.get(t.from_cell); const b = cellRealm.get(t.to_cell)
-    if (!a || !b || a === b) continue
-    const k = [a, b].sort().join('|')
-    realmPairCount.set(k, (realmPairCount.get(k) ?? 0) + 1)
+/**
+ * Honeycomb rows around the origin, with as many columns as show the realms largest in the
+ * given viewport: a wide screen gets few long rows, a phone held upright many short ones.
+ */
+export function honeycombPositions(names: string[], view: { width: number; height: number }): Map<string, Point> {
+  const n = names.length
+  let cols = 1
+  let best = 0
+  for (let c = 1; c <= n; c++) {
+    const rows = Math.ceil(n / c)
+    const scale = Math.min(view.width / ((c + (rows > 1 ? 0.5 : 0)) * PITCH_X), view.height / (rows * PITCH_Y))
+    if (scale > best) { best = scale; cols = c }
   }
-  const links = [...realmPairCount.entries()].map(([k, count]) => {
-    const [source, target] = k.split('|')
-    return { source, target, strength: Math.min(1, count / 10) }
-  })
-
-  const sim = d3.forceSimulation(nodes)
-    .force('charge', d3.forceManyBody().strength(-200))
-    .force('center', d3.forceCenter(viewport.width / 2, viewport.height / 2))
-    .force('collide', d3.forceCollide<N>(n => n.size + 8))
-    .force('link', d3.forceLink<N, any>(links).id((n: any) => n.id).strength((l: any) => l.strength).distance(220))
-    .stop()
-  for (let i = 0; i < 250; i++) sim.tick()
-
+  const rows = Math.ceil(n / cols)
   const out = new Map<string, Point>()
-  for (const n of nodes) out.set(n.id, { x: n.x ?? 0, y: n.y ?? 0 })
+  names.forEach((name, i) => {
+    const row = Math.floor(i / cols)
+    const inRow = Math.min(cols, n - row * cols)
+    const shift = rows > 1 ? (row % 2 ? 0.25 : -0.25) : 0
+    out.set(name, {
+      x: (i % cols - (inRow - 1) / 2 + shift) * PITCH_X,
+      y: (row - (rows - 1) / 2) * PITCH_Y,
+    })
+  })
   return out
 }
 

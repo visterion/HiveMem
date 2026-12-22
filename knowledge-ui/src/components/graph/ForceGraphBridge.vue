@@ -11,6 +11,7 @@ import { realmClusterCenters } from '../../graph/clusterForce'
 import type { GraphLink, GraphNode } from '../../graph/types'
 import { ForceGraphRoot, type GraphColors } from './ForceGraphRoot'
 import { NO_REALM } from '../../composables/realmMeta'
+import { cssToken } from '../../composables/cssToken'
 import { usePrefsStore } from '../../stores/prefs'
 import { useI18n } from 'vue-i18n'
 import HmIcon from '../shell/HmIcon.vue'
@@ -58,9 +59,7 @@ async function focusLoadedCell(id: string) {
 }
 
 function themeColors(): GraphColors {
-  const css = getComputedStyle(document.documentElement)
-  const token = (name: string) => css.getPropertyValue(name).trim()
-  return { text: token('--text-0'), muted: token('--text-1'), background: token('--bg-0') }
+  return { text: cssToken('--text-0'), muted: cssToken('--text-1'), background: cssToken('--bg-0') }
 }
 
 function centreOn(id: string) {

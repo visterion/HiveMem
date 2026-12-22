@@ -5,6 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 
 // pixi's Application throws when it is destroyed before init() has resolved: its
 // plugins (resize, ticker) only exist afterwards.
+import { i18n } from '../../src/i18n'
+
 const { apps } = vi.hoisted(() => ({ apps: [] as any[] }))
 vi.mock('pixi.js', () => {
   class Application {
@@ -27,7 +29,7 @@ describe('SphereCanvas removed while pixi is still starting', () => {
   it('leaves the rest of the app working and frees the canvas once init is through', async () => {
     const show = ref(true)
     const Host = defineComponent({ render: () => show.value ? h(SphereCanvas) : h('p', 'load error') })
-    const w = mount(Host)
+    const w = mount(Host, { global: { plugins: [i18n] } })
     show.value = false // the stream answered 503 at once: HomeRoute swaps in the error
     await nextTick()
     expect(w.text()).toBe('load error')
@@ -39,7 +41,7 @@ describe('SphereCanvas removed while pixi is still starting', () => {
   })
 
   it('leaving the page during init throws nothing', async () => {
-    const w = mount(SphereCanvas)
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
     expect(() => w.unmount()).not.toThrow()
     apps[0].finish()
     await flushPromises()

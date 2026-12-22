@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Application, Container, Sprite, Graphics, Text, TextStyle } from 'pixi.js'
-import { realmTexture, cellTexture, colorForRealm, parseHsl } from './textures'
-import { focusFilter, hoverFilter, focusRing, godrays } from './filters'
-import { spawnDust } from './particles'
+import { realmTexture, cellTexture } from './textures'
+import { focusFilter, hoverFilter, focusRing } from './filters'
 import { useCanvasStore } from '../../stores/canvas'
 import { useCellStore } from '../../stores/cell'
 import { useReaderStore } from '../../stores/reader'
-import { computeWingPositions, poissonDiskCells } from '../../composables/layout'
+import { usePrefsStore } from '../../stores/prefs'
+import { honeycombPositions, PITCH_X, poissonDiskCells } from '../../composables/layout'
+import { cssToken } from '../../composables/cssToken'
+import { colorForRealm, colorForRelation } from '../../graph/colors'
 import { cellVisibleAt } from '../../composables/lod'
 import { computeFitView } from './fitView'
 import { NO_REALM } from '../../composables/realmMeta'
@@ -15,6 +18,8 @@ import type { Cell } from '../../api/types'
 
 const root = ref<HTMLDivElement>()
 const canvasStore = useCanvasStore()
+const prefs = usePrefsStore()
+const { t, n, locale } = useI18n()
 // Guard for detached rAF loops (spawn/snap animations): once the component
 // unmounts they must stop touching destroyed Pixi objects.
 let alive = true
@@ -46,6 +51,9 @@ let cachedViewportSig: string | null = null
 // contract (e.g. should these ever move to a plain <script> module scope).
 let zoom = 1, panX = 0, panY = 0
 let didInitialFit = false
+// Zooming out stops a little beyond the view that shows everything.
+let minZoom = 0.15
+const SIGNAL_LABEL_ZOOM = 1.6
 // True once the user changes the camera themselves (wheel/pan/pinch). The
 // initial fit must never clobber a user transform — even when store data
 // arrives only after the user has already started interacting.
@@ -69,14 +77,29 @@ function applyTransform() {
              && s.y + r > viewTop  && s.y - r < viewBottom
         }
         s.visible = vis
-      } else if (s._kind === 'signal' || s._kind === 'signal-label') {
+      } else if (s._kind === 'signal') {
         s.visible = zoom >= 0.7
-      } else if (s._kind === 'realm-label') {
-        s.visible = zoom <= 2.2
+      } else if (s._at) {
+        placeLabel(s)
       }
     }
   }
   walk(realmLayer); walk(signalLayer); walk(cellLayer); walk(labelLayer)
+}
+
+// Labels keep their size on screen at every zoom: they undo the scale of the world. `_at`
+// is the point in the world they belong to, `_dy` the distance below it in screen pixels.
+function placeLabel(label: any) {
+  label.scale.set(1 / zoom)
+  label.x = label._at.x
+  label.y = label._at.y + label._dy / zoom
+  if (label._kind === 'signal-label') label.visible = zoom >= SIGNAL_LABEL_ZOOM
+  if (label._kind === 'realm-label') {
+    // No name may reach into the neighbour's column.
+    const room = Math.max(3, Math.floor(PITCH_X * zoom / LABEL_CHAR_PX))
+    const text = label._name.length > room ? label._name.slice(0, room - 1) + '…' : label._name
+    if (label.text !== text) label.text = text
+  }
 }
 
 onMounted(async () => {
@@ -86,7 +109,7 @@ onMounted(async () => {
   didInitialFit = false
   userInteracted = false
   const starting = new Application()
-  await starting.init({ background: 0x050510, resizeTo: root.value, antialias: true, resolution: devicePixelRatio, autoDensity: true })
+  await starting.init({ backgroundAlpha: 0, resizeTo: root.value, antialias: true, resolution: devicePixelRatio, autoDensity: true })
   // Pixi can only be destroyed once init is through (its plugins do not exist before that),
   // so when the component went away meanwhile, the clean-up happens here.
   if (!alive) { destroyApp(starting); return }
@@ -99,21 +122,16 @@ onMounted(async () => {
   cellLayer = new Container(); world.addChild(cellLayer)
   labelLayer = new Container(); world.addChild(labelLayer)
 
-  // Add dust emitter
-  const dustLayer = new Container(); app.stage.addChild(dustLayer)
-  const isMobile = window.matchMedia('(max-width: 768px)').matches
-  const dustUpdate = spawnDust(dustLayer, isMobile ? 120 : 280, { w: app.screen.width, h: app.screen.height })
-  app.ticker.add(t => dustUpdate(t.deltaMS))
-
-  // Add godray background
-  const bg = new Graphics().rect(0, 0, 4000, 4000).fill(0x05050f)
-  ;(bg as any).filters = [godrays()]
-  app.stage.addChildAt(bg, 0)
+  // Turning a phone changes the shape of the screen: lay out and frame again.
+  app.renderer?.on?.('resize', () => {
+    if (!userInteracted) didInitialFit = false
+    render()
+  })
 
   app.canvas.addEventListener('wheel', e => {
     e.preventDefault()
     const factor = Math.exp(-e.deltaY * 0.0015)
-    const next = Math.min(6, Math.max(0.15, zoom * factor))
+    const next = Math.min(6, Math.max(minZoom, zoom * factor))
     const mouseX = e.offsetX, mouseY = e.offsetY
     panX = mouseX - (mouseX - panX) * (next / zoom)
     panY = mouseY - (mouseY - panY) * (next / zoom)
@@ -163,7 +181,7 @@ onMounted(async () => {
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()]
       const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1
-      const next = Math.min(6, Math.max(0.15, pinchStartZoom * (dist / pinchStartDist)))
+      const next = Math.min(6, Math.max(minZoom, pinchStartZoom * (dist / pinchStartDist)))
       const worldX = (pinchStartMidX - pinchStartPanX) / pinchStartZoom
       const worldY = (pinchStartMidY - pinchStartPanY) / pinchStartZoom
       const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2
@@ -224,6 +242,9 @@ onMounted(async () => {
   snapToRef = snapTo
   onCellClickRef = onCellClick
   render()
+  // Text drawn before its web font has arrived keeps the fallback font.
+  const fonts = [`600 ${LABEL_PX}px "IBM Plex Sans"`, `500 ${COUNT_PX}px "IBM Plex Sans"`]
+  Promise.all(fonts.map(f => document.fonts?.load(f))).then(redrawLabels, () => {})
 })
 
 onBeforeUnmount(() => {
@@ -254,14 +275,26 @@ function animateSpawn(sprite: any) {
   requestAnimationFrame(tick)
 }
 
-const REALM_STYLE = new TextStyle({ fill: 0xffffff, fontSize: 14, fontWeight: '600', align: 'center' })
-const SIGNAL_STYLE = new TextStyle({ fill: 0xdfe8ff, fontSize: 10, align: 'center' })
-const RELATION_COLOR: Record<string, number> = {
-  related_to: 0x9aa5ff,
-  builds_on: 0x4dc4ff,
-  contradicts: 0xff4d4d,
-  refines: 0x4dff9c,
+const LABEL_PX = 14
+const COUNT_PX = 13
+const LABEL_BLOCK_PX = 36
+const LABEL_CHAR_PX = 8.2 // generous mean width of a character at LABEL_PX, 600
+function labelStyle(kind: string): TextStyle {
+  const name = kind === 'realm-label'
+  return new TextStyle({
+    fontFamily: 'IBM Plex Sans, system-ui, sans-serif', fontSize: name ? LABEL_PX : COUNT_PX, fontWeight: name ? '600' : '500',
+    fill: cssToken(name ? '--text-0' : '--text-1') || '#808080', align: 'center',
+    stroke: { color: cssToken('--bg-0') || '#ffffff', width: 3, join: 'round' },
+  })
 }
+function addLabel(kind: string, text: string, anchor: { x: number; y: number }, dy: number, props: Record<string, unknown>) {
+  const label: any = new Text({ text, style: labelStyle(kind) })
+  label.anchor.set(0.5, 0)
+  Object.assign(label, { _kind: kind, _at: anchor, _dy: dy, ...props })
+  placeLabel(label)
+  labelLayer!.addChild(label)
+}
+function countText(count: number): string { return t('realms.cells', { n: n(count) }) }
 
 function render() {
   if (!world || !app || !realmLayer || !signalLayer || !cellLayer || !labelLayer || !edgesGraphics) return
@@ -278,18 +311,23 @@ function render() {
     sm.get(sig)!.push(c)
   }
 
-  // 2. Realm positions — cached; recompute only on realm-set or viewport change.
-  const realmSig = canvasStore.realms.map(r => r.name).sort().join('|')
+  // 2. Realm positions, biggest realm first — cached; recompute only when the realms or
+  // the shape of the viewport change.
+  const realms = [...canvasStore.realms].sort((a, b) => b.cell_count - a.cell_count || a.name.localeCompare(b.name))
+  const realmSig = realms.map(r => r.name).join('|')
   const viewportSig = `${width}x${height}`
   let realmPos: Map<string, { x: number; y: number }>
   if (cachedRealmPos && cachedRealmSig === realmSig && cachedViewportSig === viewportSig) {
     realmPos = cachedRealmPos
   } else {
-    realmPos = computeWingPositions(canvasStore.realms, canvasStore.cells, canvasStore.tunnels, { width, height })
+    realmPos = honeycombPositions(realms.map(r => r.name), { width, height })
     cachedRealmPos = realmPos; cachedRealmSig = realmSig; cachedViewportSig = viewportSig
   }
-  const realmSize = new Map<string, number>()
-  for (const r of canvasStore.realms) realmSize.set(r.name, 120 + Math.log(1 + r.cell_count) * 30)
+  const maxCount = Math.max(1, ...realms.map(r => r.cell_count))
+  const realmSize = new Map(realms.map(r => [r.name, 110 + 150 * Math.sqrt(r.cell_count / maxCount)]))
+  // The label starts where the disc has faded out.
+  const labelAnchor = (name: string, p: { x: number; y: number }) =>
+    ({ x: p.x, y: p.y + (realmSize.get(name) ?? 110) * 0.48 })
 
   // 2b. One-time zoom-to-fit: frame the realm cluster bounds on the very first
   // layout, so mobile viewports don't open cut off. Never runs again once set,
@@ -300,12 +338,18 @@ function render() {
     for (const r of canvasStore.realms) {
       const p = realmPos.get(r.name); if (!p) continue
       const radius = (realmSize.get(r.name) ?? 120) / 2
-      minX = Math.min(minX, p.x - radius); maxX = Math.max(maxX, p.x + radius)
+      // Sideways the name needs its column.
+      minX = Math.min(minX, p.x - PITCH_X / 2); maxX = Math.max(maxX, p.x + PITCH_X / 2)
       minY = Math.min(minY, p.y - radius); maxY = Math.max(maxY, p.y + radius)
     }
     if (minX < maxX && minY < maxY) {
-      const fit = computeFitView({ minX, minY, maxX, maxY }, { w: width, h: height })
-      zoom = fit.zoom; panX = fit.panX; panY = fit.panY
+      // The lowest row's label has a fixed height on screen, whatever the zoom.
+      const usable = height - LABEL_BLOCK_PX
+      const fit = computeFitView({ minX, minY, maxX, maxY }, { w: width, h: usable }, Math.min(40, width * 0.05))
+      zoom = Math.min(fit.zoom, 1.5)
+      // Few realms on a big screen: no point in blowing them up.
+      panX = width / 2 - (minX + maxX) / 2 * zoom; panY = usable / 2 - (minY + maxY) / 2 * zoom
+      minZoom = zoom * 0.7
       applyTransform()
       didInitialFit = true
     }
@@ -316,26 +360,29 @@ function render() {
   // earlier cells stay put as the signal's group fills up.
   const signalPos = new Map<string, { x: number; y: number; realm: string; name: string }>()
   const cellPos = new Map<string, { x: number; y: number }>()
-  for (const r of canvasStore.realms) {
-    const p = realmPos.get(r.name); if (!p) continue
-    const sm = cellsByRealmSignal.get(r.name)
+  for (const r0 of canvasStore.realms) {
+    const p = realmPos.get(r0.name); if (!p) continue
+    const sm = cellsByRealmSignal.get(r0.name)
     // Use full signal set from realm metadata so positions exist even before the
     // first cell of a signal arrives (stable layout as streams fill in). Fall
     // back to signals derived from loaded cells when metadata is flat.
-    const signalsFromMetadata = (r.signals ?? []).map(s => s.name)
+    const signalsFromMetadata = (r0.signals ?? []).map(s => s.name)
     const signalsFromCells = sm ? Array.from(sm.keys()) : []
     const allSignals = Array.from(new Set([...signalsFromMetadata, ...signalsFromCells]))
         .sort((a, b) => a.localeCompare(b))
-    const ringR = allSignals.length > 1 ? Math.max(36, (realmSize.get(r.name) ?? 120) * 0.22) : 0
+    const ringR = allSignals.length > 1 ? Math.max(36, (realmSize.get(r0.name) ?? 120) * 0.22) : 0
     allSignals.forEach((sigName, i) => {
       const angle = (i / allSignals.length) * Math.PI * 2 - Math.PI / 2
       const sx = p.x + Math.cos(angle) * ringR
       const sy = p.y + Math.sin(angle) * ringR
-      const key = r.name + '|' + sigName
-      signalPos.set(key, { x: sx, y: sy, realm: r.name, name: sigName })
+      const key = r0.name + '|' + sigName
+      signalPos.set(key, { x: sx, y: sy, realm: r0.name, name: sigName })
       const group = sm?.get(sigName) ?? []
       if (!group.length) return
-      const pts = poissonDiskCells(group.length, { x: sx, y: sy, r: 26, minDist: 13, seed: key })
+      // Spread over the disc by number: a fixed small radius piles hundreds of cells into one blob.
+      const size = realmSize.get(r0.name) ?? 110
+      const r = Math.min(size * (ringR ? 0.24 : 0.4), Math.max(18, 7 * Math.sqrt(group.length)))
+      const pts = poissonDiskCells(group.length, { x: sx, y: sy, r, minDist: r * 1.2 / Math.sqrt(group.length), seed: key })
       group.forEach((c, idx) => cellPos.set(c.id, pts[idx]))
     })
   }
@@ -357,11 +404,16 @@ function render() {
     const s = child as any
     if (s._kind === 'realm-label') {
       const p = realmPos.get(s._name)
-      if (p) { s.x = p.x; s.y = p.y - (realmSize.get(s._name) ?? 120) / 2 - 10 }
+      if (p) s._at = labelAnchor(s._name, p)
+    } else if (s._kind === 'realm-count') {
+      const p = realmPos.get(s._name)
+      if (p) s._at = labelAnchor(s._name, p)
+      s.text = countText(realms.find(r => r.name === s._name)?.cell_count ?? 0)
     } else if (s._kind === 'signal-label') {
       const sp = signalPos.get(s._key)
-      if (sp) { s.x = sp.x; s.y = sp.y - 30 }
+      if (sp) s._at = sp
     }
+    placeLabel(s)
   }
   for (const child of signalLayer.children) {
     const s = child as any
@@ -389,13 +441,9 @@ function render() {
       renderedRealmNames.add(r.name)
     }
     if (!renderedRealmLabels.has(r.name)) {
-      const label: any = new Text({ text: r.name, style: REALM_STYLE })
-      label.anchor.set(0.5)
-      label.x = p.x
-      label.y = p.y - (realmSize.get(r.name) ?? 120) / 2 - 10
-      label._kind = 'realm-label'
-      label._name = r.name
-      labelLayer!.addChild(label)
+      const anchor = labelAnchor(r.name, p)
+      addLabel('realm-label', r.name, anchor, 0, { _name: r.name })
+      addLabel('realm-count', countText(r.cell_count), anchor, LABEL_PX * 1.3, { _name: r.name })
       renderedRealmLabels.add(r.name)
     }
   })
@@ -413,13 +461,7 @@ function render() {
       renderedSignalKeys.add(key)
     }
     if (!renderedSignalLabels.has(key)) {
-      const label: any = new Text({ text: sp.name, style: SIGNAL_STYLE })
-      label.anchor.set(0.5)
-      label.x = sp.x; label.y = sp.y - 30
-      label._kind = 'signal-label'
-      label._key = key
-      label.visible = false
-      labelLayer!.addChild(label)
+      addLabel('signal-label', sp.name, sp, 18, { _key: key })
       renderedSignalLabels.add(key)
     }
   })
@@ -432,7 +474,7 @@ function render() {
     const realm = s._key.slice(0, sep)
     const sig = s._key.slice(sep + 1)
     const count = cellsByRealmSignal.get(realm)?.get(sig)?.length ?? 0
-    s.width = s.height = 50 + count * 6
+    s.width = s.height = 50 + 10 * Math.sqrt(count)
   }
 
   // 6. Rebuild edges (single Graphics object — cheap enough to redraw fully).
@@ -441,9 +483,8 @@ function render() {
     const a = cellPos.get(tu.from_cell)
     const b = cellPos.get(tu.to_cell)
     if (!a || !b) continue
-    const col = RELATION_COLOR[tu.relation] ?? 0x888888
-    edgesGraphics.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 4, color: col, alpha: 0.22 })
-    edgesGraphics.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1.4, color: col, alpha: 0.9 })
+    const col = colorForRelation(tu.relation)
+    edgesGraphics.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1.4, color: col, alpha: 0.22 })
   }
 
   // 7a. Remove sprites for cells that no longer exist in the store (reset,
@@ -463,8 +504,8 @@ function render() {
     const pt = cellPos.get(c.id); if (!pt) continue
     const ds: any = new Sprite(cellTexture())
     ds.anchor.set(0.5)
-    ds.width = ds.height = 14 + c.importance * 4
-    ds.tint = parseHsl(colorForRealm(c.realm))
+    ds.width = ds.height = 9 + c.importance * 2
+    ds.tint = colorForRealm(c.realm)
     ds.x = pt.x; ds.y = pt.y
     ds._kind = 'cell'; ds._cellId = c.id
     ds.eventMode = 'static'
@@ -494,6 +535,14 @@ watch(() => canvasStore.loaded, v => { if (v) render() })
 // same-length replacements must reconcile too.
 watch(() => canvasStore.cells, () => render())
 watch(() => canvasStore.tunnels, () => render())
+
+// Texts are drawn once: a new theme or language needs new styles and counts.
+function redrawLabels() {
+  if (!alive || !labelLayer) return
+  for (const label of labelLayer.children as any[]) label.style = labelStyle(label._kind)
+  render()
+}
+watch([() => prefs.theme, locale], redrawLabels)
 
 watch(() => canvasStore.focusedId, id => {
   if (!cellLayer) return
