@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, useId, type CSSProperties } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, provide, useId, type CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HmIcon from '../shell/HmIcon.vue'
 import { useEscapeLayer } from '../../composables/useEscapeLayer'
+import { keyboardHandledKey, useKeyboardArea } from '../../composables/useKeyboardArea'
 
 // Frame shared by the dialogs: centred box, full-screen sheet on a phone. It only asks to be
 // closed (backdrop, Escape, close button); the host decides.
@@ -33,25 +34,19 @@ function trapTab(e: KeyboardEvent) {
   ;(e.shiftKey ? items[items.length - 1] : items[0]).focus()
 }
 
-// The on-screen keyboard of iOS covers a fixed layer instead of shrinking it.
-const visibleArea = ref<CSSProperties>({})
-function fitKeyboard() {
-  const vv = window.visualViewport
-  visibleArea.value = vv && vv.scale === 1 && vv.height < window.innerHeight - 80
-    ? { top: `${vv.offsetTop}px`, height: `${vv.height}px`, bottom: 'auto' }
-    : {}
-}
+// Shrink to the area above the on-screen keyboard; content need not care about it then.
+const keyboard = useKeyboardArea()
+const visibleArea = computed<CSSProperties>(() => keyboard.value
+  ? { top: `${keyboard.value.top}px`, height: `${keyboard.value.height}px`, bottom: 'auto' }
+  : {})
+provide(keyboardHandledKey, true)
 
 onMounted(() => {
-  window.visualViewport?.addEventListener('resize', fitKeyboard)
-  window.visualViewport?.addEventListener('scroll', fitKeyboard)
   if (panel.value?.contains(document.activeElement)) return
   const target = panel.value?.querySelector<HTMLElement>('[data-autofocus]') ?? panel.value
   target?.focus()
 })
 onBeforeUnmount(() => {
-  window.visualViewport?.removeEventListener('resize', fitKeyboard)
-  window.visualViewport?.removeEventListener('scroll', fitKeyboard)
   if (returnFocusTo?.isConnected) returnFocusTo.focus()
 })
 </script>
@@ -91,16 +86,16 @@ onBeforeUnmount(() => {
 .ds-close:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
 .ds-close:disabled { opacity: .4; cursor: default; }
 .ds-close:focus-visible { outline: 2px solid var(--honey); outline-offset: 1px; }
-.ds-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+.ds-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; --ds-pad: 24px; padding: 4px 24px var(--ds-pad); display: flex; flex-direction: column; gap: 16px; }
 .ds-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px 20px; }
 .alert .ds-head { padding: 24px 24px 8px; }
-.alert .ds-body { padding-bottom: 12px; }
+.alert .ds-body { --ds-pad: 12px; }
 @media (max-width: 599px), (max-height: 500px) {
   .ds-overlay:not(.alert) { padding: 0; }
   .ds-overlay:not(.alert) .ds-panel { width: 100%; height: 100%; border: 0; border-radius: 0;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .ds-overlay:not(.alert) .ds-head { padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
-  .ds-overlay:not(.alert) .ds-body { padding: 16px; }
+  .ds-overlay:not(.alert) .ds-body { --ds-pad: 16px; padding: 16px; }
   .ds-overlay:not(.alert) .ds-foot { padding: 12px 16px; border-top: 1px solid var(--line); }
 }
 @media (pointer:coarse) { .ds-close { width: var(--tap); height: var(--tap); } }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, shallowRef, onMounted, onBeforeUnmount, computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
@@ -8,6 +8,7 @@ import { basicSetup } from 'codemirror'
 import { computeLineDiff } from '../../composables/diffPreview'
 import { useDraftGuard } from '../../composables/useDraftGuard'
 import { useEscapeLayer } from '../../composables/useEscapeLayer'
+import { keyboardHandledKey, useKeyboardArea } from '../../composables/useKeyboardArea'
 import DiscardDraftDialog from './DiscardDraftDialog.vue'
 
 // isNew: no earlier version to compare with. dirtyFields: the host has unsaved fields of its
@@ -20,6 +21,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const host = ref<HTMLElement | null>(null)
+const bar = ref<HTMLElement | null>(null)
 const view = shallowRef<EditorView | null>(null)
 // CodeMirror joins lines with \n, so compare with the same line endings.
 const original = computed(() => (props.content ?? '').replace(/\r\n?/g, '\n'))
@@ -50,6 +52,11 @@ async function requestCancel() {
 useEscapeLayer(requestCancel)
 // confirmDiscard: for exits the host performs itself (close button, opening another cell).
 defineExpose({ confirmDiscard, requestCancel })
+
+// Inline in a page the action bar has to rise above the on-screen keyboard by itself.
+const keyboard = useKeyboardArea()
+const keyboardHandled = inject(keyboardHandledKey, false)
+const covered = computed(() => keyboardHandled ? 0 : keyboard.value?.covered ?? 0)
 
 function doSave() {
   // Pull the freshest doc straight from the editor in case the update listener
@@ -95,7 +102,7 @@ onMounted(() => {
         basicSetup, markdown({ completeHTMLTags: false }), theme, saveKeymap, updateListener, EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': t('editor.contentLabel') }),
         // Keep the caret clear of the sticky action bar.
-        EditorView.scrollMargins.of(() => ({ bottom: 96 })),
+        EditorView.scrollMargins.of(() => ({ bottom: (bar.value?.offsetHeight ?? 0) + 8 + covered.value })),
         ...(props.isNew ? [placeholder(t('editor.contentPlaceholder'))] : []),
       ],
     }),
@@ -111,12 +118,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ce" data-test="cell-editor">
+  <div class="ce" data-test="cell-editor" :style="{ '--ce-covered': `${covered}px` }">
     <div ref="host" class="ce-cm" data-test="cell-editor-cm" />
     <div v-if="showDiff && diff?.changed" class="ce-diff" data-test="cell-editor-diff">
       <pre v-for="(p, i) in diff.parts" :key="i" :class="['ce-line', p.type]">{{ p.value.replace(/\n$/, '') }}</pre>
     </div>
-    <div class="ce-bar">
+    <div ref="bar" class="ce-bar">
       <slot />
       <div v-if="diff?.changed" class="ce-changes">
         <span class="ce-stat" data-test="cell-editor-stat">
@@ -139,7 +146,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.ce { display: flex; flex-direction: column; gap: 12px; }
+.ce { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--ce-covered); }
 .ce-cm { flex: 1 0 auto; display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 10px;
   overflow: hidden; background: var(--bg-0); }
 .ce-cm:focus-within { border-color: var(--honey); box-shadow: 0 0 0 1px var(--honey); }
@@ -155,8 +162,10 @@ onBeforeUnmount(() => {
 .ce-line.add { background: rgba(80, 200, 120, .10); color: var(--good-text); }
 .ce-line.del { background: rgba(230, 90, 90, .10); color: var(--danger-text); }
 .ce-line.context { color: var(--text-2); }
-.ce-bar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-  padding: 8px 0; background: var(--bg-1); }
+/* Reaches over the dialog's bottom padding (--ds-pad) and the editor's focus ring, so no text
+   shows below or beside it. */
+.ce-bar { position: sticky; bottom: calc(var(--ce-covered) - var(--ds-pad, 0px)); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin: 0 -2px calc(-1 * var(--ds-pad, 0px)); padding: 8px 2px max(8px, var(--ds-pad, 0px)); background: var(--bg-1); }
 .ce-changes { display: flex; align-items: center; gap: 8px; }
 .ce-stat { display: inline-flex; gap: 8px; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 .ce-stat .add { color: var(--good-text); }
