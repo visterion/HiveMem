@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCellStore } from '../../stores/cell'
 import { useReaderStore } from '../../stores/reader'
@@ -64,38 +64,53 @@ function openDocument() {
 }
 
 // ── Editing ──────────────────────────────────────────────────────────────────
-const editing = ref(false)
+// Kept in the store, so that no load can take the cell away from under the editor.
+const editing = computed({
+  get: () => !!cell.value && cellStore.editingId === cell.value.id,
+  set: (on) => { cellStore.editingId = on && cell.value ? cell.value.id : null },
+})
+onBeforeUnmount(() => { cellStore.editingId = null })
+// The server revises only a version without an end date.
+const ended = computed(() => cell.value?.valid_until ?? null)
+const replaced = computed(() => !!ended.value && Date.parse(ended.value) <= Date.now())
+const canEdit = computed(() => cell.value?.content !== undefined && !ended.value && !cellStore.loading && !cellStore.refreshing)
+
 const saving = ref(false)
-const saveError = ref(false)
+const saveError = ref<string | null>(null)
+let save: Promise<boolean> | null = null
 const editor = ref<InstanceType<typeof CellEditor> | null>(null)
-async function onSave(content: string) {
-  if (!cell.value) return
-  const oldId = cell.value.id
+function onSave(content: string) {
+  if (cell.value) save = revise(cell.value.id, content)
+}
+async function revise(oldId: string, content: string): Promise<boolean> {
   saving.value = true
-  saveError.value = false
+  saveError.value = null
   try {
-    await cellStore.revise(oldId, { content })
-    editing.value = false
-    if (cell.value) search.replaceResult(oldId, cell.value)
-  } catch {
-    saveError.value = true
+    const { new_id } = await cellStore.revise(oldId, { content })
+    if (cellStore.editingId === oldId) cellStore.editingId = null
+    const revised = cellStore.cache.get(new_id)?.cell
+    if (revised) search.replaceResult(oldId, revised)
+    return true
+  } catch (e) {
+    saveError.value = /already revised/i.test(e instanceof Error ? e.message : '')
+      ? t('knowledge.revisedElsewhere') : t('editor.saveError')
+    return false
   } finally {
     saving.value = false
   }
 }
-/** To call before this cell is left: asks if there is an unsaved draft. */
+/** To call before this cell is left: waits for a save, asks if there is an unsaved draft. */
 async function confirmLeave(): Promise<boolean> {
-  if (saving.value) return false
+  if (saving.value) return save!
   if (!editing.value || !editor.value) return true
   const leave = await editor.value.confirmDiscard()
   if (leave) editing.value = false
   return leave
 }
-defineExpose({ confirmLeave, isEditing: () => editing.value && !saving.value })
+defineExpose({ confirmLeave, isEditing: () => editing.value })
 
 watch(() => cell.value?.id, (id) => {
-  editing.value = false
-  saveError.value = false
+  saveError.value = null
   textOpen.value = false
   menuOpen.value = false
   if (!id) return
@@ -131,7 +146,6 @@ async function removeTag(tag: string) {
 const menuOpen = ref(false)
 const menu = ref<HTMLElement | null>(null)
 useEscapeLayer(() => {
-  if (document.querySelector('.sort-pop')) return // closes itself
   const field = document.activeElement
   if (field instanceof HTMLElement && field.matches('input, select, textarea')) return field.blur()
   emit('close')
@@ -175,7 +189,7 @@ onMounted(focus)
       </div>
       <span class="cv-gap" />
       <template v-if="cell && !editing">
-        <button type="button" class="cv-btn" data-test="reader-edit" :disabled="cell.content === undefined" @click="editing = true">
+        <button type="button" class="cv-btn" data-test="reader-edit" :disabled="!canEdit" @click="editing = true">
           {{ t('editor.edit') }}
         </button>
         <div ref="menu" class="cv-menu" @focusout="onMenuBlur">
@@ -195,6 +209,9 @@ onMounted(focus)
     <div ref="root" class="reader" tabindex="-1">
       <div v-if="!cell" class="cv-inner cv-skeleton" data-test="reader-skeleton" aria-hidden="true"><div /><div /><div /></div>
       <div v-else :key="cell.id" :class="['cv-inner', { stale: cellStore.loading }]">
+        <p v-if="ended" class="cv-ended" data-test="cell-replaced">
+          {{ replaced ? t('knowledge.replaced') : t('knowledge.limited', { day: formatDay(ended, locale) ?? ended }) }}
+        </p>
         <p class="cv-meta">
           <span class="cv-realm"><span class="dot" :style="{ background: realmColorFor(cell.realm) }" />{{ cell.realm ?? t('knowledge.noRealm') }}</span>
           <span v-if="cell.signal">{{ signalLabel(cell.signal) }}</span>
@@ -203,7 +220,7 @@ onMounted(focus)
         <h1 :class="['title', { long: title.length > 90 }]">{{ title }}</h1>
 
         <div v-if="editing" class="cv-edit" data-test="reader-editing">
-          <p v-if="saveError" class="cv-error" data-test="reader-save-error" role="alert">{{ t('editor.saveError') }}</p>
+          <p v-if="saveError" class="cv-error" data-test="reader-save-error" role="alert">{{ saveError }}</p>
           <CellEditor ref="editor" :content="cell.content" :saving="saving" @save="onSave" @cancel="editing = false" />
         </div>
 
@@ -291,6 +308,7 @@ onMounted(focus)
 .reader { flex:1; min-height:0; overflow:hidden auto; outline:none; }
 .cv-inner { max-width:760px; margin:0 auto; padding:28px 32px 56px; transition:opacity .15s; }
 .cv-inner.stale { opacity:.6; }
+.cv-ended { margin:0 0 20px; padding:12px 16px; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-3); font-size:var(--fs-small); color:var(--text-0); }
 .cv-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; margin:0 0 8px; font-size:var(--fs-small); color:var(--text-1); }
 .cv-realm { display:inline-flex; align-items:center; gap:8px; }
 .dot { flex:none; width:8px; height:8px; border-radius:2px; transform:rotate(45deg); }

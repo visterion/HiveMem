@@ -33,29 +33,43 @@ const listBeside = useWideStage()
 // ── Selection and address (?cell=<id>) ───────────────────────────────────────
 // Opening a cell adds one history entry, so Back closes it; stepping through hits replaces it.
 let followLink = false
+// Set while a way out waits for an answer or a save: the address then belongs to that way out.
+let leaving = false
 watch(() => cellStore.currentId, (id, oldId) => {
-  if (route?.name === 'search') {
+  if (route?.name === 'search' && !(id && leaving)) {
     const { cell: shown, ...rest } = route.query
     if (id && id !== shown) {
       const to = { query: { ...rest, cell: id } }
       if (!shown || followLink) void router.push(to)
       else void router.replace(to)
-    } else if (!id && shown) {
-      const list = router.resolve({ name: 'search', query: rest }).fullPath
-      if (window.history.state?.back === list) router.back()
-      else void router.replace({ query: rest })
-    }
+    } else if (!id) dropCellFromAddress()
     followLink = false
   }
   if (!id) void nextTick(() => results.value?.focusRow(oldId ?? null))
 })
+function dropCellFromAddress() {
+  if (route?.name !== 'search' || !route.query.cell) return
+  const { cell: _closed, ...rest } = route.query
+  const list = router.resolve({ name: 'search', query: rest }).fullPath
+  if (window.history.state?.back === list) router.back()
+  else void router.replace({ query: rest })
+}
+function closeCell() {
+  const selected = cellStore.currentId
+  cellStore.clear()
+  if (!selected) dropCellFromAddress() // still loading, so the watcher above sees no change
+}
 watch(() => route?.query.cell, (id) => {
   if (route.name !== 'search') return
   if (typeof id === 'string') { if (id !== cellStore.currentId) load(id) }
-  else if (cellStore.currentId) cellStore.clear()
+  else if (cellOpen.value) cellStore.clear()
 })
 function load(id: string) {
-  cellStore.load(id).catch(() => {
+  const pending = cellStore.load(id)
+  const seq = cellStore.loadSeq
+  pending.catch(() => {
+    if (cellStore.loadSeq !== seq) return // closed or overtaken meanwhile
+    followLink = false
     ui.pushToast('error', t('common.loadFailed'))
     // A dead link: show what is really open.
     const { cell: _dead, ...rest } = route.query
@@ -64,7 +78,7 @@ function load(id: string) {
 }
 // Back changes only the query, which the editor's own guard lets through.
 const removeGuard = router?.beforeEach((to, from) =>
-  to.path !== from.path || to.query.cell === from.query.cell || !view.value?.isEditing() || view.value.confirmLeave())
+  to.path !== from.path || to.query.cell === from.query.cell || !view.value?.isEditing() || canLeave())
 onBeforeUnmount(() => removeGuard?.())
 
 onMounted(() => {
@@ -78,7 +92,11 @@ onMounted(() => {
   if (typeof cell === 'string' && cellStore.currentId !== cell) load(cell)
 })
 
-const canLeave = async () => (await view.value?.confirmLeave()) ?? true
+async function canLeave(): Promise<boolean> {
+  if (!view.value?.isEditing()) return true
+  leaving = true
+  try { return await view.value.confirmLeave() } finally { leaving = false }
+}
 async function open(c: SearchResult) {
   if (c.id !== cellStore.currentId && await canLeave()) void cellStore.open(c)
 }
@@ -88,12 +106,22 @@ async function openLink(id: string) {
   load(id)
 }
 async function close() {
-  if (await canLeave()) cellStore.clear()
+  if (await canLeave()) closeCell()
+}
+async function create() {
+  if (await canLeave()) creating.value = true
 }
 function onCreated() {
   creating.value = false // addCell has already selected the new cell
   void search.run()
 }
+
+// ?realm= only starts the search; it must not come back with a reload after another choice.
+watch(() => [...search.facets.realm], (realms) => {
+  if (route?.name !== 'search' || !route.query.realm || (realms.length === 1 && realms[0] === route.query.realm)) return
+  const { realm: _start, ...rest } = route.query
+  void router.replace({ query: rest })
+})
 
 // ── Steps through the hits, keyboard ─────────────────────────────────────────
 const position = computed(() => {
@@ -113,7 +141,7 @@ useEventListener(window, 'keydown', async (e: KeyboardEvent) => {
     e.preventDefault()
     if (cellOpen.value && !listBeside.value) {
       if (!await canLeave()) return
-      cellStore.clear()
+      closeCell()
       await nextTick()
     }
     results.value?.focusField()
@@ -128,7 +156,7 @@ useEventListener(window, 'keydown', async (e: KeyboardEvent) => {
 
 <template>
   <div :class="['ks', { 'has-cell': cellOpen }]">
-    <SearchResults ref="results" class="ks-list" :inert="cellOpen && !listBeside" @open="open" @create="creating = true" />
+    <SearchResults ref="results" class="ks-list" :inert="cellOpen && !listBeside" @open="open" @create="create" />
     <CellView v-if="cellOpen" ref="view" class="ks-cell" :position="position" @close="close" @step="step" @open-link="openLink" />
   </div>
   <NewCellDialog v-if="creating" @created="onCreated" @close="creating = false" />
