@@ -107,4 +107,13 @@ describe('NewCellDialog', () => {
     expect(w.find('[data-test="new-cell-error"]').exists()).toBe(true)
     expect(w.find('.cm-content').text()).toContain('a note')
   })
+
+  it.each([['new-cell-signal', 'facts'], ['new-cell-importance', '5']])('asks when only %s was changed', async (id, value) => {
+    await open()
+    await w.find(`[data-test="${id}"]`).setValue(value)
+    await w.find('[data-test="new-cell-close"]').trigger('click')
+    await flushPromises()
+    expect(question()).not.toBeNull()
+    expect(w.emitted('close')).toBeUndefined()
+  })
 })

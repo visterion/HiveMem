@@ -2,23 +2,23 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCellStore } from '../../stores/cell'
-import { useLayout } from '../../composables/useLayout'
+import { useWideStage } from '../../composables/useWideStage'
 import CellDetails from './CellDetails.vue'
 
-// Column beside the opened cell. On a phone the reader shows the same details below the text,
-// so nothing may cover it here.
+// Column beside the opened cell. On smaller screens the reader shows the same details below the
+// text, so nothing may cover or squeeze it here.
 const cellStore = useCellStore()
-const { isMobile } = useLayout()
+const wide = useWideStage()
 const { t } = useI18n()
 const cell = computed(() => cellStore.current?.cell ?? null)
 </script>
 
 <template>
-  <aside v-if="!isMobile && cellStore.loading" class="inspector" data-test="inspector-skeleton" aria-hidden="true">
+  <aside v-if="wide && cellStore.loading" class="inspector" data-test="inspector-skeleton" aria-hidden="true">
     <div class="insp-title">{{ t('inspector.details') }}</div>
     <div v-for="n in 3" :key="n" class="skeleton-line" />
   </aside>
-  <aside v-else-if="!isMobile && cell" :key="cell.id" class="inspector" :aria-label="t('inspector.details')">
+  <aside v-else-if="wide && cell" :key="cell.id" class="inspector" :aria-label="t('inspector.details')">
     <h2 class="insp-title">{{ t('inspector.details') }}</h2>
     <CellDetails />
   </aside>

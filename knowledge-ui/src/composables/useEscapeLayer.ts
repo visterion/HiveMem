@@ -1,4 +1,4 @@
-import { onScopeDispose } from 'vue'
+import { onScopeDispose, toValue, watch, type MaybeRefOrGetter } from 'vue'
 
 type Layer = { onEscape: () => void }
 const layers: Layer[] = []
@@ -14,13 +14,24 @@ function onKeydown(e: KeyboardEvent) {
   layers.at(-1)?.onEscape()
 }
 
-/** While the calling component lives, Escape goes to it, unless a newer layer is open. */
-export function useEscapeLayer(onEscape: () => void): void {
-  const layer: Layer = { onEscape }
+function push(layer: Layer) {
   if (!layers.length) document.addEventListener('keydown', onKeydown)
   layers.push(layer)
-  onScopeDispose(() => {
-    layers.splice(layers.indexOf(layer), 1)
-    if (!layers.length) document.removeEventListener('keydown', onKeydown)
-  })
+}
+function remove(layer: Layer) {
+  const i = layers.indexOf(layer)
+  if (i < 0) return
+  layers.splice(i, 1)
+  if (!layers.length) document.removeEventListener('keydown', onKeydown)
+}
+
+/**
+ * While the calling component lives and `active` holds, Escape goes to it, unless a layer
+ * became active later. Pass `active` for something that stays mounted while closed.
+ */
+export function useEscapeLayer(onEscape: () => void, active: MaybeRefOrGetter<boolean> = true): void {
+  const layer: Layer = { onEscape }
+  // sync: the order of the stack is the order of opening
+  watch(() => toValue(active), (on) => (on ? push(layer) : remove(layer)), { immediate: true, flush: 'sync' })
+  onScopeDispose(() => remove(layer))
 }

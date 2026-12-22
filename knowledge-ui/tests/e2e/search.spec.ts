@@ -34,6 +34,11 @@ test.describe('search on a phone', () => {
 
     await page.locator('[data-test="open-document"]').tap()
     await expect(page.locator('.reader-shell')).toBeVisible()
+    await page.keyboard.press('Escape') // closes only the document
+    await expect(page.locator('.reader-shell')).toBeHidden()
+    await expect(page.locator('.reader .title')).toBeVisible()
+    await page.locator('[data-test="open-document"]').tap()
+    await expect(page.locator('.reader-shell')).toBeVisible()
     await page.goBack()
     await expect(page.locator('.reader-shell')).toBeHidden()
     await expect(page.locator('.reader .title')).toBeVisible()
@@ -97,20 +102,21 @@ test.describe('search on a phone', () => {
   })
 })
 
-for (const [width, listBeside] of [[960, false], [1180, false], [1280, true], [1440, true]] as const) {
-  test(`opened cell at ${width}px stays inside the stage`, async ({ page }) => {
+for (const [width, columns] of [[960, false], [1024, false], [1180, false], [1280, true], [1440, true]] as const) {
+  test(`opened cell at ${width}px has room inside the stage`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 })
     await gotoMock(page)
     await rows(page).nth(1).click()
     const cell = (await page.locator('.cell-overlay').boundingBox())!
     const rail = (await page.locator('.rail').boundingBox())!
-    const inspector = (await page.locator('.inspector').boundingBox())!
-    expect(cell.x).toBeGreaterThanOrEqual(rail.x + rail.width - 1)
-    expect(cell.x + cell.width).toBeLessThanOrEqual(inspector.x + 1)
-    expect(inspector.x + inspector.width).toBeLessThanOrEqual(width + 1)
-    expect(cell.width).toBeGreaterThan(480)
     const list = (await page.locator('.stage-results').boundingBox())!
-    expect(list.x + list.width <= cell.x + 1).toBe(listBeside)
+    expect(cell.x).toBeGreaterThanOrEqual(rail.x + rail.width - 1)
+    expect(cell.x + cell.width).toBeLessThanOrEqual(width + 1)
+    expect(cell.width).toBeGreaterThan(480)
+    // List and details stand beside the cell, or the cell has the stage and holds the details.
+    expect(list.x + list.width <= cell.x + 1).toBe(columns)
+    await expect(page.locator('.inspector')).toHaveCount(columns ? 1 : 0)
+    await expect(page.locator('[data-test="cell-details"]')).toHaveCount(columns ? 0 : 1)
   })
 }
 

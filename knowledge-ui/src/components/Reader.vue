@@ -10,6 +10,7 @@ import DocumentViewer from './readers/DocumentViewer.vue'
 import { buildAttachmentTabs, type AttachmentTab } from './readers/attachmentTabs'
 import { docName } from '../api/cellLabel'
 import { useHistoryClose } from '../composables/useHistoryClose'
+import { useEscapeLayer } from '../composables/useEscapeLayer'
 
 const reader = useReaderStore()
 const cellStore = useCellStore()
@@ -32,6 +33,8 @@ function urlOf(tab: string) { return attachments.value.find(a => a.id === tab)?.
 function filenameOf(tab: string) { return attachments.value.find(a => a.id === tab)?.title ?? '' }
 
 const { arm, requestClose, disarm } = useHistoryClose(() => reader.close())
+// The reader can lie above an open edit, which listens for Escape too.
+useEscapeLayer(requestClose, () => reader.open)
 
 // Arm the history-close sentinel when the reader opens; clean it up if the reader
 // is closed out-of-band (e.g. a route guard) without going through requestClose.

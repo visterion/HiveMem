@@ -108,4 +108,62 @@ test.describe('new cell (SP4)', () => {
       }
     })
   })
+
+  // Playwright has no on-screen keyboard: report the smaller visible area as iOS does.
+  async function openKeyboard(page: Page, height: number) {
+    await page.evaluate((h) => {
+      const vv = window.visualViewport!
+      Object.defineProperty(vv, 'height', { value: h, configurable: true })
+      vv.dispatchEvent(new Event('resize'))
+    }, height)
+  }
+  /** Bottom edge of the action row, and whether editor text shows below it. */
+  function barState(page: Page) {
+    return page.evaluate(() => {
+      const bar = document.querySelector('.ce-bar')!.getBoundingClientRect()
+      const save = document.querySelector('[data-test="cell-editor-save"]')!.getBoundingClientRect()
+      const limit = window.visualViewport!.height
+      const below = []
+      for (let y = Math.ceil(save.bottom) + 1; y < limit - 1; y += 2) {
+        if (document.elementFromPoint(bar.left + 24, y)?.closest('.ce-cm')) below.push(y)
+      }
+      return { saveBottom: save.bottom, limit, below }
+    })
+  }
+
+  for (const mode of ['new', 'edit'] as const) {
+    test.describe(`action bar on a phone (${mode})`, () => {
+      test.use({ viewport: { width: 393, height: 660 }, hasTouch: true, isMobile: true })
+      test('stays above the keyboard and hides the text below it', async ({ page }) => {
+        await gotoMock(page, mode === 'new' ? '/' : '/?cell=doc-contract-001')
+        if (mode === 'new') await page.locator('[data-test="reader-new"]').first().click()
+        else await page.locator('[data-test="reader-edit"]').dispatchEvent('click') // the inspector covers it on phones
+        await page.locator('.cm-content').focus()
+        await page.keyboard.insertText('line\n'.repeat(60))
+        // Somewhere in the middle, so text continues below the bar.
+        await page.evaluate(() => {
+          const s = document.querySelector('.ds-body, .reader')!
+          s.scrollTop = 400
+        })
+        for (const height of [660, 320]) {
+          await openKeyboard(page, height)
+          await expect(async () => {
+            const s = await barState(page)
+            expect(s.saveBottom).toBeLessThanOrEqual(s.limit)
+            expect(s.saveBottom).toBeGreaterThan(s.limit - 40)
+            expect(s.below).toEqual([])
+          }).toPass({ timeout: 3000 })
+        }
+        // Typing brings the caret back into view, above the bar.
+        await page.keyboard.type('x')
+        await expect(async () => {
+          const [caret, bar] = await page.evaluate(() => [
+            document.querySelector('.cm-cursor')!.getBoundingClientRect().bottom,
+            document.querySelector('.ce-bar')!.getBoundingClientRect().top,
+          ])
+          expect(caret).toBeLessThanOrEqual(bar)
+        }).toPass({ timeout: 3000 })
+      })
+    })
+  }
 })

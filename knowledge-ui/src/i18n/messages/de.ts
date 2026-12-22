@@ -178,6 +178,7 @@ export default {
     importLinking: 'Verknüpfungen werden angelegt…',
     importFailed: '{n} Notizen oder Links konnten nicht importiert werden.',
     importFinish: 'Fertig',
+    importWait: 'Bitte warten. Diese Seite lässt sich erst danach wieder verlassen.',
   },
   queen: {
     activity: 'Queen-Aktivität',

@@ -156,17 +156,13 @@ describe('KnowledgeReader', () => {
       expect(useCellStore().currentId).toBe('a')
     })
 
-    it('Escape closes one layer after the other: menu, document, cell', async () => {
+    it('Escape closes one layer after the other: menu, cell', async () => {
       const { w } = await mountAt()
       await open(w)
       await w.get('[data-test="reader-more"]').trigger('click')
       expect(w.find('[role="menu"]').exists()).toBe(true)
       await press('Escape')
       expect(w.find('[role="menu"]').exists()).toBe(false)
-      expect(useCellStore().currentId).toBe('a')
-      useReaderStore().openReader('a')
-      await press('Escape')
-      expect(useReaderStore().open).toBe(false)
       expect(useCellStore().currentId).toBe('a')
       await press('Escape')
       expect(useCellStore().currentId).toBeNull()

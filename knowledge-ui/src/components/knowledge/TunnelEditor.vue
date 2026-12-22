@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useApi } from '../../api/useApi'
 import { useCellStore } from '../../stores/cell'
 import { useUiStore } from '../../stores/ui'
-import { useEscapeWhile } from '../../composables/useEscapeWhile'
+import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import { cellTitle, rowSnippet } from '../../composables/cellText'
 import type { Cell, Relation } from '../../api/types'
 import HmIcon from '../shell/HmIcon.vue'
@@ -71,7 +71,7 @@ function closeForm() {
   relation.value = 'related_to'
   note.value = ''
 }
-useEscapeWhile(formOpen, closeForm)
+useEscapeLayer(closeForm, formOpen)
 watch(fromId, () => { closeForm(); showAll.value = false })
 
 function onSearch() {

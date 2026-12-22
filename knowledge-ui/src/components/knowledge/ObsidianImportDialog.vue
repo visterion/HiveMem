@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import JSZip from 'jszip'
 import { useCellStore } from '../../stores/cell'
 import { buildPlan, type ImportPlan } from '../../composables/obsidianImport'
+import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import HmIcon from '../shell/HmIcon.vue'
 import DialogShell from './DialogShell.vue'
 import RealmField from './RealmField.vue'
@@ -25,8 +26,10 @@ const error = ref<null | 'read' | 'import'>(null)
 
 const percent = computed(() => total.value ? progress.value / total.value * 100 : 0)
 
-// The run cannot be stopped halfway, so the dialog stays until it is through.
+// The run cannot be stopped halfway, and only this dialog can report its result, so it
+// stays until the import is through.
 function requestClose() { if (!importing.value) emit('close') }
+useLeaveGuard(() => importing.value, () => false)
 
 async function onFile(e: Event) {
   const input = e.target as HTMLInputElement
@@ -110,7 +113,7 @@ async function runImport() {
         <span>{{ t('editor.importStubs', { n: plan.missingTargets.length }) }}</span>
       </div>
 
-      <RealmField v-model="defaultRealm" :label="t('editor.importDefaultRealm')" test="obsidian-realm" />
+      <RealmField v-model="defaultRealm" :label="t('editor.importDefaultRealm')" test="obsidian-realm" :disabled="importing" />
     </template>
 
     <div v-if="importing" class="oi-progress" data-test="obsidian-progress">
@@ -119,6 +122,8 @@ async function runImport() {
       </div>
       <span class="oi-pct">{{ progress < total ? `${progress} / ${total}` : t('editor.importLinking') }}</span>
     </div>
+
+    <p v-if="importing" class="oi-lead" data-test="obsidian-wait">{{ t('editor.importWait') }}</p>
 
     <div v-if="done" class="oi-result" role="status">
       <p class="oi-done" data-test="obsidian-done">

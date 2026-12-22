@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -23,7 +23,9 @@ function seed() {
 }
 
 describe('CellInspector', () => {
-  beforeEach(() => { setActivePinia(createPinia()); i18n.global.locale.value = 'de' })
+  const screen = (wide: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }))
+  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => { screen(true); setActivePinia(createPinia()); i18n.global.locale.value = 'de' })
 
   it('renders nothing when no cell is selected', () => {
     const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
@@ -51,12 +53,11 @@ describe('CellInspector', () => {
     expect(value('until')).toBe('—')
   })
 
-  it('stays away on a phone, where it covered the text', () => {
+  it('stays away on smaller screens, where it covered the text', () => {
     seed()
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+    screen(false)
     const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
     expect(w.find('.inspector').exists()).toBe(false)
-    vi.unstubAllGlobals()
   })
 
   it('"Im Graph zeigen" keeps the selection, and forgets that wish if the page is not left', async () => {

@@ -5,8 +5,8 @@ import { useCellStore } from '../../stores/cell'
 import { useReaderStore } from '../../stores/reader'
 import { useUiStore } from '../../stores/ui'
 import { useLayout } from '../../composables/useLayout'
+import { useWideStage } from '../../composables/useWideStage'
 import { useEscapeLayer } from '../../composables/useEscapeLayer'
-import { useEscapeWhile } from '../../composables/useEscapeWhile'
 import { useKnowledgeSearch } from '../../composables/useKnowledgeSearch'
 import { useSignalLabel } from '../../composables/useSignalLabel'
 import { cellTitle, formatDay, plainText } from '../../composables/cellText'
@@ -18,7 +18,7 @@ import CellEditor from './CellEditor.vue'
 import CellDetails from './CellDetails.vue'
 import TunnelEditor from './TunnelEditor.vue'
 
-// The opened cell: a page of its own on a phone, the stage beside the inspector otherwise.
+// The opened cell: a page of its own on a phone, the stage or a part of it otherwise.
 defineProps<{ position?: { index: number; count: number } | null }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'step', by: 1 | -1): void; (e: 'open-link', id: string): void }>()
 
@@ -27,6 +27,7 @@ const reader = useReaderStore()
 const ui = useUiStore()
 const search = useKnowledgeSearch()
 const { isMobile } = useLayout()
+const wide = useWideStage()
 const { t, locale } = useI18n()
 const signalLabel = useSignalLabel()
 
@@ -130,14 +131,12 @@ async function removeTag(tag: string) {
 const menuOpen = ref(false)
 const menu = ref<HTMLElement | null>(null)
 useEscapeLayer(() => {
-  // This listener keeps Escape from the document reader's own one, so it closes the reader too.
-  if (reader.open) return reader.close()
   if (document.querySelector('.sort-pop')) return // closes itself
   const field = document.activeElement
   if (field instanceof HTMLElement && field.matches('input, select, textarea')) return field.blur()
   emit('close')
 })
-useEscapeWhile(menuOpen, () => { menuOpen.value = false })
+useEscapeLayer(() => { menuOpen.value = false }, menuOpen)
 function onMenuBlur(e: FocusEvent) {
   if (!menu.value?.contains(e.relatedTarget as Node | null)) menuOpen.value = false
 }
@@ -259,7 +258,7 @@ onMounted(focus)
 
           <TunnelEditor @open="emit('open-link', $event)" />
 
-          <details v-if="isMobile" class="cv-details" data-test="cell-details">
+          <details v-if="!wide" class="cv-details" data-test="cell-details">
             <summary>{{ t('inspector.details') }}<HmIcon name="chevdown" :size="18" /></summary>
             <CellDetails />
           </details>

@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { useEventListener, useMediaQuery } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import { useCellStore } from '../../stores/cell'
 import { useReaderStore } from '../../stores/reader'
 import { useUiStore } from '../../stores/ui'
+import { useWideStage } from '../../composables/useWideStage'
 import { useKnowledgeSearch } from '../../composables/useKnowledgeSearch'
 import type { SearchResult } from '../../api/types'
 import SearchResults from './SearchResults.vue'
@@ -27,7 +28,7 @@ const view = ref<InstanceType<typeof CellView> | null>(null)
 const creating = ref(false)
 const cellOpen = computed(() => !!cellStore.current || cellStore.loading)
 // Matches the media query below: wide enough to keep the list beside the cell.
-const listBeside = useMediaQuery('(min-width: 1280px)')
+const listBeside = useWideStage()
 
 // ── Selection and address (?cell=<id>) ───────────────────────────────────────
 // Opening a cell adds one history entry, so Back closes it; stepping through hits replaces it.

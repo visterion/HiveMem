@@ -178,6 +178,7 @@ export default {
     importLinking: 'Creating links…',
     importFailed: 'Could not import {n} notes or links.',
     importFinish: 'Done',
+    importWait: 'Please wait. You can leave this page once it is done.',
   },
   queen: {
     activity: 'Queen activity',

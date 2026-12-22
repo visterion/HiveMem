@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKnowledgeSearch, type KnowledgeFacetKey } from '../../composables/useKnowledgeSearch'
-import { useEscapeWhile } from '../../composables/useEscapeWhile'
+import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import { useFiltersDocked } from '../../composables/useFiltersDocked'
 import { useLayout } from '../../composables/useLayout'
 import { useUiStore } from '../../stores/ui'
@@ -21,7 +21,7 @@ const docked = useFiltersDocked()
 
 const drawerOpen = computed(() => !docked.value && ui.mobileDrawerOpen)
 const close = () => ui.setDrawer(false)
-useEscapeWhile(drawerOpen, close)
+useEscapeLayer(close, drawerOpen)
 
 // A chosen value stays in the list even when it has no hits, or it could not be switched off.
 function options(field: KnowledgeFacetKey): FacetValue[] {

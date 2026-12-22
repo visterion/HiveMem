@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { useEscapeLayer } from '../../src/composables/useEscapeLayer'
 
@@ -47,5 +47,23 @@ describe('useEscapeLayer', () => {
     press()
     expect(page).toHaveBeenCalledTimes(1)
     window.removeEventListener('keydown', page)
+  })
+
+  it('counts as a layer only while active, newest activation on top', async () => {
+    const editor = vi.fn(), reader = vi.fn()
+    const open = ref(false)
+    // The reader is mounted first and all the time, but opens later than the editor.
+    mounted.push(mount(defineComponent({ setup() { useEscapeLayer(reader, open); return () => h('div') } })))
+    layer(editor)
+    press()
+    expect(editor).toHaveBeenCalledTimes(1)
+    open.value = true
+    press()
+    expect(reader).toHaveBeenCalledTimes(1)
+    expect(editor).toHaveBeenCalledTimes(1)
+    open.value = false
+    press()
+    expect(reader).toHaveBeenCalledTimes(1)
+    expect(editor).toHaveBeenCalledTimes(2)
   })
 })
