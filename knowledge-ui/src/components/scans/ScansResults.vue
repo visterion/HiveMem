@@ -212,7 +212,7 @@ onMounted(async () => {
       </div>
 
       <div class="res-bar">
-        <span v-if="store.totalKnown && !failed" class="res-count">
+        <span v-if="store.totalKnown && !failed && !(store.reloading && !store.results.length)" class="res-count">
           <template v-if="store.hasMore && store.filtered.length === store.results.length && store.totalDocs > store.results.length">
             {{ t('scans.itemsOfTotal', { loaded: num(store.results.length), total: num(store.totalDocs) }) }}
           </template>

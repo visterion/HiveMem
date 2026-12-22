@@ -172,6 +172,16 @@ describe('ScansResults', () => {
     expect(w.find('.bulkbar').exists()).toBe(false)
   })
 
+  it('counts nothing before the first documents are there', async () => {
+    const { w, s } = await mountLoaded()
+    expect(w.find('.res-count').exists()).toBe(true)
+    s.results = []
+    s.reloading = true
+    await flushPromises()
+    expect(w.find('[data-test="scans-loading"]').exists()).toBe(true)
+    expect(w.find('.res-count').exists()).toBe(false)
+  })
+
   it('old rows are inert while the list reloads', async () => {
     const { w, s } = await mountLoaded()
     const inert = () => w.find('.docgrid').attributes('inert') !== undefined

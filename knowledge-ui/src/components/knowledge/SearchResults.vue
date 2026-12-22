@@ -121,7 +121,7 @@ defineExpose({
       </div>
 
       <div v-if="!archiveEmpty" class="sr-tools">
-        <h2 class="sr-count" aria-live="polite">{{ loading && !rows.length ? t('search.searching') : heading }}</h2>
+        <h2 class="sr-count" aria-live="polite">{{ loading && !rows.length && !isHome ? t('search.searching') : heading }}</h2>
         <SortMenu v-if="!isHome && rows.length > 1" :sort="sortShown" :options="sortOptions" @change="setSort($event as KnowledgeSort)" />
         <button
           v-if="!docked" type="button" :class="['sr-filter', { on: activeFilters }]" data-test="stage-filter"
@@ -233,7 +233,7 @@ defineExpose({
 .row-realm { display:inline-flex; align-items:center; gap:7px; }
 
 .sr-skeleton { display:flex; flex-direction:column; gap:12px; margin-top:16px; }
-.sr-skeleton div { height:78px; border-radius:10px; background:var(--bg-3); animation:sr-pulse 1.4s ease-in-out infinite; }
+.sr-skeleton div { height:78px; border:1px solid var(--line); border-radius:10px; background:var(--bg-2); animation:sr-pulse 1.4s ease-in-out infinite; }
 @keyframes sr-pulse { 50% { opacity:.45; } }
 
 :is(.sr-clear, .sr-new, .sr-filter, .sr-chip):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
