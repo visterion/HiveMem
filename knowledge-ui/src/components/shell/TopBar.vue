@@ -57,7 +57,9 @@ defineEmits<{ (e: 'toggle-panel'): void }>()
 .toggle { display:inline-flex; background:var(--bg-3); border:1px solid var(--line); border-radius:9px; padding:3px; gap:2px; }
 .toggle button { padding:4px 9px; border-radius:6px; font-size:12.5px; color:var(--text-2); display:grid; place-items:center;
   background:none; border:none; cursor:pointer; }
-.toggle button.on { background:var(--bg-0); color:var(--honey); box-shadow:var(--shadow-1); }
+.toggle button.on { background:var(--bg-0); color:var(--honey-text); box-shadow:var(--shadow-1); }
+/* 44px buttons plus the padding would touch both edges of the 56px bar. */
+@media (pointer:coarse) { .toggle { padding:0; } }
 .tb-filter { background:var(--bg-3); border:1px solid var(--line); border-radius:9px; width:38px; height:34px;
   display:grid; place-items:center; color:var(--text-1); cursor:pointer; flex:none; }
 .tb-icon { background:var(--bg-3); border:1px solid var(--line); border-radius:9px; width:34px; height:34px;

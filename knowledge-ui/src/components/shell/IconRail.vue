@@ -73,7 +73,7 @@ function isActive(name: string) { return route.name === name }
 .rail-btn { width:46px; height:42px; border-radius:11px; display:grid; place-items:center; color:var(--text-2);
   position:relative; transition:color .15s, background .15s; background:none; border:none; cursor:pointer; }
 .rail-btn:hover { color:var(--text-0); background:var(--bg-3); }
-.rail-btn.active { color:var(--honey); background:var(--honey-dim); }
+.rail-btn.active { color:var(--honey-text); background:var(--honey-dim); }
 .rail-btn.active::before { content:''; position:absolute; left:-14px; top:50%; transform:translateY(-50%);
   width:3px; height:20px; border-radius:3px; background:var(--honey); box-shadow:0 0 10px var(--honey-glow); }
 .rail-tip { position:absolute; left:calc(100% + 12px); top:50%; transform:translateY(-50%) translateX(-4px);

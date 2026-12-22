@@ -29,7 +29,7 @@ const thumbUrl = (d: DocumentRow | SearchDocumentRow) => d.has_thumbnail && d.at
 .dt-header { height:26px; flex:none; opacity:.9; background:var(--honey-deep); }
 .dt-lines { padding:10px 11px; display:flex; flex-direction:column; gap:5px; position:relative; flex:1; }
 .dt-lines span { height:4px; background:#cfc7b4; border-radius:2px; }
-.dt-pages { position:absolute; top:9px; right:9px; display:inline-flex; align-items:center; gap:4px; font-size:10.5px; background:rgba(0,0,0,.6); color:#fff; padding:2px 7px; border-radius:6px; }
+.dt-pages { position:absolute; top:9px; right:9px; display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-label); background:rgba(0,0,0,.6); color:#fff; padding:2px 7px; border-radius:6px; }
 .dt-status { position:absolute; bottom:9px; left:9px; width:9px; height:9px; border-radius:50%; }
 .dt-status.committed { background:var(--good); box-shadow:0 0 7px var(--good); }
 .dt-status.pending { background:var(--honey); box-shadow:0 0 7px var(--honey); }

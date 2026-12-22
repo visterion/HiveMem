@@ -98,17 +98,18 @@ onBeforeUnmount(() => {
 .ce-cm :deep(.cm-scroller) { overflow: auto; }
 .ce-diff { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--bg-0); max-height: 30vh; overflow: auto; }
 .ce-line { margin: 0; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; padding: 0 6px; }
-.ce-line.add { background: rgba(80, 200, 120, .14); color: #8fe7ad; }
-.ce-line.del { background: rgba(230, 90, 90, .14); color: #ef9a9a; }
+.ce-line.add { background: rgba(80, 200, 120, .14); color: var(--good-text); }
+.ce-line.del { background: rgba(230, 90, 90, .14); color: var(--danger-text); }
 .ce-line.context { color: var(--text-2); }
 .ce-bar { display: flex; align-items: center; gap: 8px; }
 .ce-stat { display: inline-flex; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.ce-stat .add { color: #8fe7ad; }
-.ce-stat .del { color: #ef9a9a; }
+.ce-stat .add { color: var(--good-text); }
+.ce-stat .del { color: var(--danger-text); }
 .ce-spacer { flex: 1; }
 .ce-btn { padding: 6px 12px; min-height: 36px; font-size: 13px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg-4); color: var(--text-1); cursor: pointer; }
 .ce-btn:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
 .ce-btn:disabled { opacity: .5; cursor: default; }
-.ce-btn.primary { background: var(--honey-dim); color: var(--honey); border-color: var(--line-honey); }
+.ce-btn.primary { background: var(--honey-dim); color: var(--honey-text); border-color: var(--line-honey); }
+@media (pointer:coarse) { .ce-btn { min-height: var(--tap); } }
 </style>

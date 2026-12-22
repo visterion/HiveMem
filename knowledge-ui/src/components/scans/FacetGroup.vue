@@ -23,7 +23,7 @@ const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.v
 </template>
 <style scoped>
 .facet { margin-bottom:16px; }
-.facet-title { font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); font-weight:600; padding:6px 8px; background:none; border:none; cursor:pointer; }
+.facet-title { font-size:var(--fs-label); letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); font-weight:600; padding:6px 8px; background:none; border:none; cursor:pointer; }
 .facet-title.row { display:flex; align-items:center; justify-content:space-between; width:100%; }
 .facet-row { display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:8px; cursor:pointer; font-size:13.5px; color:var(--text-1); width:100%; background:none; border:none; text-align:left; }
 .facet-row:hover { background:var(--bg-3); color:var(--text-0); }
@@ -31,7 +31,7 @@ const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.v
 .facet-box { width:16px; height:16px; border-radius:5px; border:1.5px solid var(--line-2); display:grid; place-items:center; flex:none; color:var(--bg-0); }
 .facet-row.on .facet-box { background:var(--honey); border-color:var(--honey); }
 .facet-lbl { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
-.facet-ct { margin-left:auto; font-family:var(--font-mono); font-size:11px; color:var(--text-2); flex:none; padding-left:8px; }
-.facet-row.on .facet-ct { color:var(--honey); }
-.facet-more { font-size:12px; color:var(--honey); padding:6px 10px; text-align:left; width:100%; background:none; border:none; cursor:pointer; }
+.facet-ct { margin-left:auto; font-family:var(--font-mono); font-size:var(--fs-label); color:var(--text-2); flex:none; padding-left:8px; }
+.facet-row.on .facet-ct { color:var(--honey-text); }
+.facet-more { font-size:12px; color:var(--honey-text); padding:6px 10px; text-align:left; width:100%; background:none; border:none; cursor:pointer; }
 </style>

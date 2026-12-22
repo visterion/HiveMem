@@ -6,11 +6,21 @@
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
+  /* type scale: label is the smallest visible text */
+  --fs-label:12px; --fs-small:13.5px; --fs-body:15px; --fs-h3:18px; --fs-h2:22px; --fs-h1:28px;
+  --v-font-body:var(--font-sans); --v-font-heading:var(--font-display);
+
+  /* smallest touch target, applied under (pointer:coarse) below */
+  --tap:44px;
+
   --bg-0:#090B10; --bg-1:#0D1017; --bg-2:#12161F; --bg-3:#181D29; --bg-4:#20283688; --raise:#1C2331;
   --line:rgba(255,255,255,0.07); --line-2:rgba(255,255,255,0.12); --line-honey:rgba(244,183,64,0.28);
-  --text-0:#ECEAE3; --text-1:#A7AEBD; --text-2:#6B7385; --text-3:#4A5161;
+  --text-0:#ECEAE3; --text-1:#A7AEBD; --text-2:#8A92A4; --text-3:#818999;
   --honey:#F4B740; --honey-bright:#FFCB5E; --honey-deep:#C98A1E; --honey-dim:rgba(244,183,64,0.13); --honey-glow:rgba(244,183,64,0.32);
   --cyber:#46D6E0; --good:#54C98C; --warn:#F4B740; --danger:#F0676B;
+  /* the same hues as TEXT, >= 4.5:1 on bg-0 to bg-3; the tokens above are for fills, borders and dots.
+     stores/prefs.ts overrides --honey-text for the chosen accent. */
+  --honey-text:#F4B740; --danger-text:#F58286; --good-text:#54C98C; --warn-text:#F4B740; --cyber-text:#46D6E0;
   --shadow-1:0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 28px -12px rgba(0,0,0,0.7);
   --shadow-2:0 24px 60px -24px rgba(0,0,0,0.85);
   --radius:14px; --radius-sm:9px;
@@ -21,8 +31,9 @@
 :root[data-theme="light"] {
   --bg-0:#EFEAE0; --bg-1:#F6F1E7; --bg-2:#FFFFFF; --bg-3:#F3EEE3; --bg-4:#EFE8D9; --raise:#FFFFFF;
   --line:rgba(40,32,16,0.10); --line-2:rgba(40,32,16,0.16); --line-honey:rgba(201,138,30,0.40);
-  --text-0:#211D16; --text-1:#5A5446; --text-2:#8A8474; --text-3:#ACA694;
+  --text-0:#211D16; --text-1:#5A5446; --text-2:#686253; --text-3:#6D6758;
   --honey:#C98A1E; --honey-bright:#E0A434; --honey-deep:#9A6712; --honey-dim:rgba(201,138,30,0.12); --honey-glow:rgba(201,138,30,0.22);
+  --honey-text:#80540C; --danger-text:#B3261E; --good-text:#1B6B43; --warn-text:#80540C; --cyber-text:#0E6670;
   --shadow-1:0 1px 2px rgba(60,48,20,0.06), 0 10px 30px -16px rgba(60,48,20,0.30);
   --shadow-2:0 30px 70px -30px rgba(60,48,20,0.45);
 }
@@ -36,10 +47,19 @@
 
 * { box-sizing:border-box; }
 html, body { margin:0; height:100%; }
+/* .v-application too: Vuetify sets its own text colour there, which would win by inheritance. */
+body, .v-application {
+  font-family:var(--font-sans); font-size:var(--fs-body); line-height:1.5; color:var(--text-0);
+}
 body {
-  font-family:var(--font-sans); background:var(--bg-0); color:var(--text-0);
+  background:var(--bg-0);
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; overflow:hidden;
 }
+/* Native select and input chrome. On the fields only: on :root it would put an opaque
+   canvas behind the transparent mail iframe (EmlTab.vue). */
+input, select, textarea { color-scheme:dark; }
+:root[data-theme="light"] :is(input, select, textarea) { color-scheme:light; }
+::placeholder { color:var(--text-2); opacity:1; }
 ::selection { background:var(--honey-glow); color:var(--text-0); }
 *::-webkit-scrollbar { width:10px; height:10px; }
 *::-webkit-scrollbar-thumb { background:var(--line-2); border-radius:20px; border:3px solid transparent; background-clip:content-box; }
@@ -57,8 +77,8 @@ body {
 }
 .hexfield {
   position:absolute; inset:0; pointer-events:none;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='96' viewBox='0 0 56 96'%3E%3Cpath d='M28 0L52 14V42L28 56L4 42V14Z M28 56L52 70V98 M28 56L4 70V98' fill='none' stroke='%23ffffff' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
-  background-size:56px 96px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cpath d='M24 0V14L48 28V56L24 70V84M24 14L0 28V56L24 70' fill='none' stroke='%23ffffff' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
+  background-size:48px 84px; background-repeat:repeat; /* Vuetify's reset turns repeat off */
 }
 .fade-in { animation:fadeIn .35s ease both; }
 @keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
@@ -70,4 +90,24 @@ body {
   }
   /* leave room for the fixed bottom rail strip + iOS home indicator */
   .stage { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+}
+
+/* Touch: by pointer type, not width, so an iPad in landscape is covered too.
+   :where() keeps the specificity at zero, so a component can still set its own size. */
+@media (pointer:coarse) {
+  :where(
+    button, select, textarea, [role="button"],
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])
+  ):where(:not(.tap-dense, .v-input *)) { min-height:var(--tap); min-width:var(--tap); }
+
+  /* For a small control inside a chip, card or table row: the drawing keeps its size,
+     an invisible area around it takes the tap. */
+  :where(.tap-dense) { position:relative; }
+  .tap-dense::after {
+    content:''; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%);
+    width:max(100%, var(--tap)); height:max(100%, var(--tap));
+  }
+
+  /* iOS zooms the page when a focused field has smaller text. */
+  input, select, textarea, .cm-content { font-size:16px !important; }
 }

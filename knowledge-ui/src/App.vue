@@ -82,6 +82,6 @@ function onSnackbarReload() {
 </template>
 
 <style scoped>
-.splash { display:flex; align-items:center; justify-content:center; height:100vh; color:var(--honey); }
-.splash.error { flex-direction:column; gap:14px; color:var(--danger, #ff6b6b); }
+.splash { display:flex; align-items:center; justify-content:center; height:100vh; color:var(--honey-text); }
+.splash.error { flex-direction:column; gap:14px; color:var(--danger-text); }
 </style>

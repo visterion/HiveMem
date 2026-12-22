@@ -63,7 +63,7 @@ watch(() => reader.open && cellStore.currentId, (id) => {
     <div class="reader-shell" v-if="cellStore.current">
       <header>
         <v-btn icon="mdi-arrow-left" variant="text" @click="requestClose()" />
-        <v-tabs v-model="reader.activeTab" density="compact" color="primary">
+        <v-tabs v-model="reader.activeTab" density="compact" color="var(--honey-text)">
           <v-tab value="info">{{ t('reader.info') }}</v-tab>
           <v-tab v-for="(a, i) in attachments" :key="a.id" :value="a.id">{{ tabLabel(a, i) }}</v-tab>
         </v-tabs>
@@ -95,5 +95,5 @@ header { display:flex; align-items:center; padding:6px 10px; background:var(--bg
    over the header, hiding the back button + tabs. */
 .reader-body { position:relative; flex:1; overflow-y:auto; padding:0 20px; }
 .download-fallback { padding: 40px; text-align: center; }
-.download-fallback a { color: var(--honey); }
+.download-fallback a { color: var(--honey-text); }
 </style>

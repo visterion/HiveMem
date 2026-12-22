@@ -20,6 +20,7 @@ export const vuetify = createVuetify({
         dark: true,
         colors: {
           background: '#090B10', surface: '#12161F', 'surface-bright': '#181D29',
+          'on-background': '#ECEAE3', 'on-surface': '#ECEAE3', // --text-0 in styles/tokens.css
           primary: '#F4B740', secondary: '#46D6E0', accent: '#F4B740',
           warning: '#F4B740', error: '#F0676B', info: '#46D6E0', success: '#54C98C',
         },
@@ -28,6 +29,7 @@ export const vuetify = createVuetify({
         dark: false,
         colors: {
           background: '#EFEAE0', surface: '#FFFFFF', 'surface-bright': '#F3EEE3',
+          'on-background': '#211D16', 'on-surface': '#211D16',
           primary: '#C98A1E', secondary: '#1F97A1', accent: '#C98A1E',
           warning: '#C98A1E', error: '#F0676B', info: '#1F97A1', success: '#54C98C',
         },

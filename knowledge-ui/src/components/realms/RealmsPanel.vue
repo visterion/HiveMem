@@ -49,7 +49,7 @@ function open(id: string) { router.push({ path: '/', query: { realm: id } }) }
 .realm-li:hover { background:var(--bg-3); }
 .rl-main { flex:1; min-width:0; }
 .nm { font-size:14px; color:var(--text-0); font-weight:500; text-transform:capitalize; }
-.ct { font-size:11.5px; color:var(--text-2); margin-top:2px; }
+.ct { font-size:var(--fs-label); color:var(--text-2); margin-top:2px; }
 .lock { color:var(--text-2); display:flex; }
 @media (max-width: 959px) {
   .panel {

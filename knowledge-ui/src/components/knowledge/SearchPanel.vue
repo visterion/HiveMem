@@ -81,7 +81,7 @@ const onToggle = (f: string, v: string) => toggleFacet(f as KnowledgeFacetKey, v
 .searchbar:focus-within { border-color:var(--line-honey); box-shadow:0 0 0 3px var(--honey-dim); }
 .searchbar input { flex:1; background:none; border:none; outline:none; color:var(--text-0); font-size:14.5px; }
 .searchbar input::placeholder { color:var(--text-2); }
-.searchbar kbd { font-family:var(--font-mono); font-size:11px; color:var(--text-2); border:1px solid var(--line-2); border-radius:5px; padding:1px 5px; }
+.searchbar kbd { font-family:var(--font-mono); font-size:var(--fs-label); color:var(--text-2); border:1px solid var(--line-2); border-radius:5px; padding:1px 5px; }
 .toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 8px 10px; flex-wrap:wrap; }
 .clear-btn { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text-2);
   background:var(--bg-3); border:1px solid var(--line); border-radius:8px; padding:5px 9px; cursor:pointer; }
@@ -96,12 +96,12 @@ const onToggle = (f: string, v: string) => toggleFacet(f as KnowledgeFacetKey, v
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .row-snip { font-size:12px; color:var(--text-2); margin-top:3px; line-height:1.4;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.row-meta { display:flex; align-items:center; gap:7px; margin-top:5px; font-size:11.5px; color:var(--text-2); }
+.row-meta { display:flex; align-items:center; gap:7px; margin-top:5px; font-size:var(--fs-label); color:var(--text-2); }
 .row-meta .sep { color:var(--text-3); }
 .row-meta .sig { text-transform:capitalize; }
 .dot { width:7px; height:7px; border-radius:2px; transform:rotate(45deg); flex:none; }
 .hint { color:var(--text-2); padding:8px 12px; font-size:13px; }
-.hint.error { color:var(--danger, #ff6b6b); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.hint.error { color:var(--danger-text); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .retry-btn { font-size:12px; color:var(--text-0); background:var(--bg-3); border:1px solid var(--line);
   border-radius:8px; padding:4px 10px; cursor:pointer; }
 .retry-btn:hover { border-color:var(--line-2); }
@@ -113,4 +113,5 @@ const onToggle = (f: string, v: string) => toggleFacet(f as KnowledgeFacetKey, v
   }
   .panel.open { transform: translateX(0); }
 }
+@media (pointer:coarse) { .searchbar { padding-block:0; } }
 </style>

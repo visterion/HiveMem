@@ -103,12 +103,13 @@ async function onCreate(content: string) {
 .nc-x { background: none; border: none; color: var(--text-2); font-size: 18px; cursor: pointer;
   min-width: 36px; min-height: 36px; border-radius: 8px; }
 .nc-x:hover { background: var(--bg-3); color: var(--text-0); }
-.nc-error { color: #ef9a9a; font-size: 13px; margin: 0; }
+.nc-error { color: var(--danger-text); font-size: 13px; margin: 0; }
 .nc-fields { display: flex; gap: 12px; flex-wrap: wrap; }
 .nc-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; }
 .nc-imp { flex: 0 0 130px; }
-.nc-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.nc-label { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
 .nc-input { background: var(--bg-0); border: 1px solid var(--line); border-radius: 8px; color: var(--text-1);
   padding: 8px 10px; font-size: 13px; min-height: 38px; }
-.nc-input:focus { outline: none; border-color: var(--accent, #8ab4f8); }
+.nc-input:focus { outline: none; border-color: var(--honey); }
+@media (pointer:coarse) { .nc-x, .nc-input { min-width: var(--tap); min-height: var(--tap); } }
 </style>

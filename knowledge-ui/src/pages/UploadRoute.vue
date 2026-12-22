@@ -68,9 +68,9 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
 .up-job-main { display:flex; justify-content:space-between; gap:12px; }
 .up-name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .up-status { font-size:12px; color: var(--text-2); text-transform:uppercase; }
-.up-status.done { color: var(--honey); }
-.up-status.error { color: #e0674f; }
+.up-status.done { color: var(--honey-text); }
+.up-status.error { color: var(--danger-text); }
 .up-job-actions { display:flex; align-items:center; gap:10px; margin-top:6px; }
-.up-err { color:#e0674f; font-size:12.5px; }
+.up-err { color:var(--danger-text); font-size:12.5px; }
 .up-dedupe { color: var(--text-2); font-size:12.5px; }
 </style>

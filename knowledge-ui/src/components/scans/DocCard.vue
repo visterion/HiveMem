@@ -23,7 +23,7 @@ function formatDate(iso: string): string {
     </button>
 
     <!-- Checkbox -->
-    <button :class="['dc-check', { on: selected }]" @click.stop="emit('select')">
+    <button :class="['dc-check', 'tap-dense', { on: selected }]" @click.stop="emit('select')">
       <HmIcon name="check" :size="13" />
     </button>
 
@@ -119,7 +119,7 @@ function formatDate(iso: string): string {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: var(--fs-label);
   color: var(--text-2, #888);
 }
 .dc-tags {
@@ -130,7 +130,7 @@ function formatDate(iso: string): string {
 }
 .chip {
   display: inline-block;
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   padding: 2px 7px;
   border-radius: 10px;
   background: var(--bg-0, #f0f0f0);
@@ -138,13 +138,13 @@ function formatDate(iso: string): string {
   border: 1px solid var(--line, #e0e0e0);
 }
 .chip.honey {
-  background: var(--honey-glow, rgba(229,160,0,.15));
-  color: var(--honey-deep, #b07700);
+  background: var(--honey-dim);
+  color: var(--honey-text);
   border-color: var(--honey, #e5a000);
 }
 .dc-foot {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--text-3, #aaa);
   display: flex;
   align-items: center;
@@ -152,7 +152,7 @@ function formatDate(iso: string): string {
 }
 .dc-status {
   display: inline-block;
-  font-size: 10px;
+  font-size: var(--fs-label);
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 8px;
@@ -160,10 +160,10 @@ function formatDate(iso: string): string {
 }
 .dc-status.pending {
   background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .dc-status.rejected {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 </style>

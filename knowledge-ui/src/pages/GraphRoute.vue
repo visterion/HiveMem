@@ -39,9 +39,9 @@ useKeybindings()
 
 <style scoped>
 .graph-stage { position:absolute; inset:0; }
-.splash { display:grid; place-items:center; width:100%; height:100%; color:var(--honey); }
+.splash { display:grid; place-items:center; width:100%; height:100%; color:var(--honey-text); }
 .splash.err { align-content:center; justify-items:center; gap:12px; color:var(--text-1); }
 .retry { padding:7px 16px; border-radius:8px; border:1px solid var(--line-honey, rgba(240,180,40,.3));
-  background:var(--honey-dim, rgba(240,180,40,.08)); color:var(--honey); font-size:13px; cursor:pointer; }
+  background:var(--honey-dim, rgba(240,180,40,.08)); color:var(--honey-text); font-size:13px; cursor:pointer; }
 .retry:hover { background:var(--honey-dim, rgba(240,180,40,.16)); }
 </style>

@@ -199,7 +199,7 @@ function openDoc() { if (cellStore.currentId) reader.openReader(cellStore.curren
       <div v-if="!editing" class="tags-row" data-test="cell-tags">
         <span v-for="tg in cell.tags" :key="tg" class="tagchip" data-test="cell-tag-chip">
           {{ tg }}
-          <button class="tagx" data-test="cell-tag-remove" :title="t('editor.removeTag')" @click="removeTag(tg)">✕</button>
+          <button class="tagx tap-dense" data-test="cell-tag-remove" :title="t('editor.removeTag')" @click="removeTag(tg)">✕</button>
         </span>
         <input
           v-model="newTag"
@@ -255,12 +255,12 @@ function openDoc() { if (cellStore.currentId) reader.openReader(cellStore.curren
 .row-snip { font-size:12px; color:var(--text-2); margin-top:3px; line-height:1.4;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .row-match-page { font-weight:600; color:var(--text-1); margin-right:5px; }
-.row-meta { display:flex; align-items:center; gap:7px; margin-top:5px; font-size:11.5px; color:var(--text-2); }
+.row-meta { display:flex; align-items:center; gap:7px; margin-top:5px; font-size:var(--fs-label); color:var(--text-2); }
 .row-meta .sep { color:var(--text-3); }
 .row-meta .sig { text-transform:capitalize; }
 .dot { width:7px; height:7px; border-radius:2px; transform:rotate(45deg); flex:none; }
 .hint { color:var(--text-2); padding:8px 12px; font-size:13px; }
-.hint.error { color:var(--danger, #ff6b6b); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.hint.error { color:var(--danger-text); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .retry-btn { font-size:12px; color:var(--text-0); background:var(--bg-3); border:1px solid var(--line);
   border-radius:8px; padding:4px 10px; cursor:pointer; }
 .retry-btn:hover { border-color:var(--line-2); }
@@ -270,41 +270,42 @@ function openDoc() { if (cellStore.currentId) reader.openReader(cellStore.curren
   display:grid; place-items:center; background:var(--bg-3); color:var(--text-1); border:1px solid var(--line); cursor:pointer; }
 .cell-close:hover { color:var(--text-0); border-color:var(--line-2); }
 .empty { display:grid; place-items:center; height:100%; text-align:center; color:var(--text-2); }
-.hexbig { width:86px; height:94px; margin:0 auto 18px; display:grid; place-items:center; color:var(--honey); opacity:.8; }
+.hexbig { width:86px; height:94px; margin:0 auto 18px; display:grid; place-items:center; color:var(--honey-text); opacity:.8; }
 .h-display { font-family:var(--font-display); font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
 .reader { height:100%; overflow-y:auto; }
 .reader-inner { max-width:760px; margin:0 auto; padding:34px 40px 60px; }
 .chips { display:flex; gap:9px; align-items:center; margin-bottom:16px; flex-wrap:wrap; }
-.chip { font-size:11px; padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
+.chip { font-size:var(--fs-label); padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
   border:1px solid var(--line); display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
-.chip.honey { background:var(--honey-dim); color:var(--honey); border-color:var(--line-honey); }
+.chip.honey { background:var(--honey-dim); color:var(--honey-text); border-color:var(--line-honey); }
 .chip.doc { cursor:pointer; }
 .title { font-size:30px; line-height:1.18; margin:0 0 22px; }
 .tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); }
 .tab { padding:9px 13px 11px; font-size:13px; color:var(--text-2); position:relative; font-weight:500; background:none; border:none; cursor:pointer; }
 .tab:hover { color:var(--text-0); }
-.tab.on { color:var(--honey); }
+.tab.on { color:var(--honey-text); }
 .tab.on::after { content:''; position:absolute; left:8px; right:8px; bottom:-1px; height:2px; background:var(--honey); border-radius:2px; }
 .tab-body { padding-top:22px; }
 .prose { font-size:14.5px; line-height:1.62; color:var(--text-1); }
 .keypoint { display:flex; gap:10px; padding:7px 0; font-size:14px; color:var(--text-1); line-height:1.5; }
-.keypoint .kx { color:var(--honey); flex:none; margin-top:2px; }
+.keypoint .kx { color:var(--honey-text); flex:none; margin-top:2px; }
 .insight { background:var(--honey-dim); border:1px solid var(--line-honey); border-radius:12px; padding:14px 16px;
   font-size:14.5px; line-height:1.6; color:var(--text-0); }
 .ocr { font-family:var(--font-mono); font-size:12px; line-height:1.7; color:var(--text-1); background:var(--bg-0);
   border:1px solid var(--line); border-radius:10px; padding:14px; white-space:pre-wrap; }
 .edit-wrap { padding-top:8px; }
-.save-error { color:#ef9a9a; font-size:13px; margin:0 0 8px; }
+.save-error { color:var(--danger-text); font-size:13px; margin:0 0 8px; }
 .new-btn { margin-top:18px; padding:8px 16px; min-height:40px; border-radius:9px; border:1px solid var(--line-honey);
-  background:var(--honey-dim); color:var(--honey); font-size:13px; font-weight:500; cursor:pointer; }
+  background:var(--honey-dim); color:var(--honey-text); font-size:13px; font-weight:500; cursor:pointer; }
 .new-btn:hover { background:var(--bg-3); }
 .new-btn.ghost { background:var(--bg-4); color:var(--text-1); border-color:var(--line); margin-left:8px; }
 .tags-row { display:flex; flex-wrap:wrap; gap:7px; align-items:center; margin:-8px 0 18px; }
-.tagchip { display:inline-flex; align-items:center; gap:5px; font-size:11px; padding:3px 6px 3px 9px; border-radius:12px;
+.tagchip { display:inline-flex; align-items:center; gap:5px; font-size:var(--fs-label); padding:3px 6px 3px 9px; border-radius:12px;
   background:var(--bg-4); color:var(--text-1); border:1px solid var(--line); }
-.tagx { background:none; border:none; color:var(--text-2); cursor:pointer; font-size:11px; line-height:1; padding:2px; border-radius:6px; }
-.tagx:hover { color:#ef9a9a; background:var(--bg-3); }
+.tagx { background:none; border:none; color:var(--text-2); cursor:pointer; font-size:var(--fs-label); line-height:1; padding:2px; border-radius:6px; }
+.tagx:hover { color:var(--danger-text); background:var(--bg-3); }
 .tag-input { background:transparent; border:1px dashed var(--line); border-radius:12px; color:var(--text-1);
-  padding:3px 9px; font-size:11px; min-width:110px; }
-.tag-input:focus { outline:none; border-color:var(--accent, #8ab4f8); border-style:solid; }
+  padding:3px 9px; font-size:var(--fs-label); min-width:110px; }
+.tag-input:focus { outline:none; border-color:var(--honey); border-style:solid; }
+@media (pointer:coarse) { .new-btn { min-height:var(--tap); } }
 </style>

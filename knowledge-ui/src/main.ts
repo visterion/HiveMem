@@ -6,8 +6,8 @@ import { i18n } from './i18n'
 import { usePrefsStore } from './stores/prefs'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
-import './styles/tokens.css'
 import './style.css'
+import './styles/tokens.css'
 
 const app = createApp(App)
 const pinia = createPinia()

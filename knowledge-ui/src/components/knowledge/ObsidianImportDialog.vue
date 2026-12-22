@@ -141,21 +141,22 @@ async function runImport() {
 .oi-x { background: none; border: none; color: var(--text-2); font-size: 18px; cursor: pointer; min-width: 36px; min-height: 36px; border-radius: 8px; }
 .oi-x:hover { background: var(--bg-3); color: var(--text-0); }
 .oi-field { display: flex; flex-direction: column; gap: 4px; }
-.oi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.oi-label { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
 .oi-input { background: var(--bg-0); border: 1px solid var(--line); border-radius: 8px; color: var(--text-1); padding: 8px 10px; font-size: 13px; min-height: 38px; }
 .oi-drop { border: 1px dashed var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px;
   align-items: flex-start; color: var(--text-2); font-size: 13px; }
-.oi-error { color: #ef9a9a; font-size: 13px; margin: 0; }
+.oi-error { color: var(--danger-text); font-size: 13px; margin: 0; }
 .oi-preview { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--text-1); background: var(--bg-0);
   border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .oi-progress { display: flex; align-items: center; gap: 10px; }
 .oi-bar { height: 8px; background: var(--honey); border-radius: 4px; transition: width .15s ease; }
 .oi-pct { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.oi-done { color: #8fe7ad; font-size: 13px; margin: 0; }
+.oi-done { color: var(--good-text); font-size: 13px; margin: 0; }
 .oi-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .oi-btn { padding: 7px 14px; min-height: 38px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg-4); color: var(--text-1); font-size: 13px; cursor: pointer; }
 .oi-btn:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
 .oi-btn:disabled { opacity: .5; cursor: default; }
-.oi-btn.primary { background: var(--honey-dim); color: var(--honey); border-color: var(--line-honey); }
+.oi-btn.primary { background: var(--honey-dim); color: var(--honey-text); border-color: var(--line-honey); }
+@media (pointer:coarse) { .oi-x, .oi-input, .oi-btn { min-width: var(--tap); min-height: var(--tap); } }
 </style>

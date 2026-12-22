@@ -121,7 +121,7 @@ async function approve() {
       <span v-for="tag in tags" :key="tag" class="di-tag">
         {{ tag }}
         <button
-          class="di-tag-del" data-test="di-tag-del"
+          class="di-tag-del tap-dense" data-test="di-tag-del"
           :title="t('scans.removeTag', { tag })" :aria-label="t('scans.removeTag', { tag })"
           @click="removeTag(tag)"
         >
@@ -166,34 +166,34 @@ async function approve() {
 .dinfo { max-width: 760px; margin: 0 auto; padding: 24px 4px 60px; display: flex; flex-direction: column; gap: 16px; }
 .di-title { font-family: var(--font-display); font-size: 22px; line-height: 1.2; color: var(--text-0, #fff); margin: 0; }
 .di-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--bg-4, rgba(255,255,255,.07)); color: var(--text-1, #eee); border: 1px solid var(--line, #2a2a3a); }
-.chip.committed { background: rgba(0,200,100,.15); color: var(--good, #00c864); border-color: var(--good, #00c864); }
-.chip.pending { background: rgba(255,180,0,.15); color: var(--honey, #ffb400); border-color: var(--honey, #ffb400); }
+.chip { font-size: var(--fs-label); padding: 2px 8px; border-radius: 6px; background: var(--bg-4, rgba(255,255,255,.07)); color: var(--text-1, #eee); border: 1px solid var(--line, #2a2a3a); }
+.chip.committed { background: rgba(0,200,100,.15); color: var(--good-text); border-color: var(--good, #00c864); }
+.chip.pending { background: rgba(255,180,0,.15); color: var(--honey-text); border-color: var(--honey, #ffb400); }
 
 .di-meta { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; background: var(--bg-1, #16161e); border: 1px solid var(--line, #2a2a3a); border-radius: 10px; }
-.conf-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.conf-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-label); }
 .conf-label { color: var(--text-3, #777); min-width: 70px; }
 .conf-track { flex: 1; height: 5px; border-radius: 3px; background: var(--bg-3, rgba(255,255,255,.08)); overflow: hidden; }
 .conf-fill { height: 100%; border-radius: 3px; background: var(--honey, #e5a000); }
-.conf-pct { color: var(--honey, #e5a000); font-size: 10.5px; min-width: 32px; text-align: right; }
+.conf-pct { color: var(--honey-text); font-size: var(--fs-label); min-width: 32px; text-align: right; }
 .meta-grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 12.5px; }
 .mg-label { color: var(--text-3, #777); white-space: nowrap; }
 .mg-val { color: var(--text-1, #eee); }
 
 .di-tags { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.di-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 3px 8px; border-radius: 6px; background: var(--bg-4, rgba(255,255,255,.06)); color: var(--text-2, #aaa); }
+.di-tag { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-label); padding: 3px 8px; border-radius: 6px; background: var(--bg-4, rgba(255,255,255,.06)); color: var(--text-2, #aaa); }
 .di-tag-del { background: none; border: none; cursor: pointer; color: var(--text-3, #777); display: flex; align-items: center; padding: 0; }
-.di-tag-del:hover { color: var(--danger, #ff4444); }
-.di-tag-add { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 3px 9px; border-radius: 6px; background: var(--honey-dim, rgba(240,180,40,.08)); color: var(--honey, #e5a000); border: 1px dashed var(--honey-dim, rgba(240,180,40,.3)); cursor: pointer; }
+.di-tag-del:hover { color: var(--danger-text); }
+.di-tag-add { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-label); padding: 3px 9px; border-radius: 6px; background: var(--honey-dim, rgba(240,180,40,.08)); color: var(--honey-text); border: 1px dashed var(--honey-dim, rgba(240,180,40,.3)); cursor: pointer; }
 .di-tag-add:hover { background: var(--honey-dim, rgba(240,180,40,.16)); }
 
-.di-approve { align-self: flex-start; font-size: 13px; font-weight: 600; padding: 8px 18px; border-radius: 8px; cursor: pointer; background: rgba(0,200,100,.15); color: var(--good, #00c864); border: 1px solid var(--good, #00c864); }
+.di-approve { align-self: flex-start; font-size: 13px; font-weight: 600; padding: 8px 18px; border-radius: 8px; cursor: pointer; background: rgba(0,200,100,.15); color: var(--good-text); border: 1px solid var(--good, #00c864); }
 .di-approve:hover { background: rgba(0,200,100,.25); }
 
 .di-section { display: flex; flex-direction: column; gap: 8px; }
-.di-h { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3, #888); margin: 0; font-weight: 700; }
+.di-h { font-size: var(--fs-label); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3, #888); margin: 0; font-weight: 700; }
 .di-prose { font-size: 15px; line-height: 1.6; color: var(--text-1, #eee); margin: 0; }
 .di-kp { display: flex; gap: 10px; font-size: 14px; color: var(--text-1, #eee); line-height: 1.5; }
-.di-kx { color: var(--honey, #e5a000); flex: none; margin-top: 2px; }
+.di-kx { color: var(--honey-text); flex: none; margin-top: 2px; }
 .di-insight { background: var(--honey-dim, rgba(240,180,40,.08)); border: 1px solid var(--line-honey, rgba(240,180,40,.3)); border-radius: 12px; padding: 14px 16px; font-size: 14.5px; line-height: 1.6; color: var(--text-0, #fff); }
 </style>

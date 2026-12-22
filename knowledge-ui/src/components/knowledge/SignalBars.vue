@@ -17,8 +17,8 @@ const rows = () => KEYS.map(k => ({ k, label: t('inspector.sig_' + k), val: prop
 <style scoped>
 .signals { display:flex; flex-direction:column; gap:7px; }
 .sig { display:grid; grid-template-columns:92px 1fr 30px; align-items:center; gap:10px; }
-.sig .lbl { font-size:11.5px; color:var(--text-1); }
+.sig .lbl { font-size:var(--fs-label); color:var(--text-1); }
 .sig .track { height:6px; border-radius:4px; background:var(--bg-4); overflow:hidden; }
 .sig .fill { height:100%; border-radius:4px; background:linear-gradient(90deg,var(--honey-deep),var(--honey-bright)); }
-.sig .val { font-family:var(--font-mono); font-size:11px; color:var(--text-2); text-align:right; }
+.sig .val { font-family:var(--font-mono); font-size:var(--fs-label); color:var(--text-2); text-align:right; }
 </style>

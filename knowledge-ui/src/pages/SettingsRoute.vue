@@ -50,7 +50,7 @@ function logout() { void auth.logout() }
         </div>
         <div class="setting-row">
           <div><div class="set-nm">{{ t('settings.mockMode') }}</div></div>
-          <button type="button" :class="['switch', { on: mock }]" data-test="mock-switch" @click="toggleMock"><span /></button>
+          <button type="button" :class="['switch', 'tap-dense', { on: mock }]" data-test="mock-switch" @click="toggleMock"><span /></button>
         </div>
         <div class="setting-row no-border">
           <button class="btn ghost" data-test="logout" @click="logout">{{ t('settings.logout') }}</button>
@@ -77,7 +77,7 @@ function logout() { void auth.logout() }
 <style scoped>
 .page { flex:1; overflow-y:auto; min-height:0; height:100%; }
 .set-wrap { padding:34px 44px; max-width:720px; margin:0 auto; }
-.h-eyebrow { font-size:11.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
+.h-eyebrow { font-size:var(--fs-label); letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
 .h-display { font-family:var(--font-display); font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
 
 .set-section { margin-bottom:34px; }
@@ -96,10 +96,10 @@ function logout() { void auth.logout() }
 
 .lang-seg { display:inline-flex; gap:4px; }
 .lang-seg button { padding:5px 12px; border-radius:8px; border:1px solid var(--line-2); background:var(--bg-3); color:var(--text-1); font-size:12.5px; cursor:pointer; }
-.lang-seg button.on { background:var(--honey-dim); color:var(--honey); border-color:var(--line-honey); }
+.lang-seg button.on { background:var(--honey-dim); color:var(--honey-text); border-color:var(--line-honey); }
 
-.status-badge { font-size:11px; padding:3px 10px; border-radius:7px; font-weight:500; border:1px solid; white-space:nowrap; }
-.status-badge.on { color:var(--honey); border-color:var(--line-honey); background:var(--honey-dim); }
+.status-badge { font-size:var(--fs-label); padding:3px 10px; border-radius:7px; font-weight:500; border:1px solid; white-space:nowrap; }
+.status-badge.on { color:var(--honey-text); border-color:var(--line-honey); background:var(--honey-dim); }
 .status-badge.off { color:var(--text-2); border-color:var(--line-2); background:var(--bg-3); }
 
 .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:11px 16px; border-radius:11px;

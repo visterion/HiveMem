@@ -64,11 +64,11 @@ const hives: Hive[] = ['subtil', 'spürbar', 'stark']
   display:grid; place-items:center; box-shadow:var(--shadow-1); border:none; cursor:pointer; }
 .tw-panel { position:absolute; right:0; bottom:54px; width:300px; background:var(--bg-2); border:1px solid var(--line-2);
   border-radius:14px; padding:14px; box-shadow:var(--shadow-2); }
-.tw-sec { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-2); font-weight:600; margin:8px 0 8px; }
+.tw-sec { font-size:var(--fs-label); letter-spacing:.12em; text-transform:uppercase; color:var(--text-2); font-weight:600; margin:8px 0 8px; }
 .tw-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; font-size:13px; color:var(--text-1); }
 .tw-seg { display:inline-flex; background:var(--bg-3); border:1px solid var(--line); border-radius:8px; padding:2px; gap:2px; }
 .tw-seg button { padding:4px 8px; border-radius:6px; font-size:12px; color:var(--text-2); background:none; border:none; cursor:pointer; }
-.tw-seg button.on { background:var(--bg-0); color:var(--honey); }
+.tw-seg button.on { background:var(--bg-0); color:var(--honey-text); }
 .tw-swatches { display:inline-flex; gap:6px; }
 .tw-sw { width:22px; height:22px; border-radius:7px; border:2px solid transparent; cursor:pointer; }
 .tw-sw.on { border-color:var(--text-0); }

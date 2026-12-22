@@ -282,5 +282,5 @@ watch(page, n => {
 /* The PDF canvas sizes itself explicitly (re-rasterised per zoom level), so it
    must NOT be clamped to the surface — once zoomed in its CSS box exceeds it. */
 .dv-error { color: var(--text-2, #aaa); text-align: center; padding: 40px; }
-.dv-error a { color: var(--cyber, #8ab4f8); display: inline-block; margin-top: 10px; }
+.dv-error a { color: var(--cyber-text); display: inline-block; margin-top: 10px; }
 </style>

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { flatten, readableTextColor, THEME_BACKGROUNDS } from '../composables/contrast'
 
 export type Theme = 'dark' | 'light'
 export type Density = 'compact' | 'regular' | 'comfy'
@@ -6,13 +7,17 @@ export type Hive = 'subtil' | 'spürbar' | 'stark'
 
 const STORAGE_KEY = 'hivemem_prefs'
 
-// accent hex -> derived bright/deep ramp (ported from hm-app.jsx ACCENTS)
-export const ACCENTS: Record<string, { bright: string; deep: string }> = {
-  '#F4B740': { bright: '#FFCB5E', deep: '#C98A1E' }, // honey
+// accent hex -> derived bright/deep ramp (ported from hm-app.jsx ACCENTS).
+// lightText: hand-picked --honey-text of the light theme; without it `deep` is darkened.
+export const ACCENTS: Record<string, { bright: string; deep: string; lightText?: string }> = {
+  '#F4B740': { bright: '#FFCB5E', deep: '#C98A1E', lightText: '#80540C' }, // honey
   '#46D6E0': { bright: '#7FE8EF', deep: '#1F97A1' }, // cyber teal
   '#E0A434': { bright: '#F2BE55', deep: '#A8761A' }, // amber
   '#9BCB3C': { bright: '#BBE05E', deep: '#6E951F' }, // hive green
 }
+
+// --honey-dim from styles/tokens.css: accent text also sits on this tint (active tab, chips).
+const HONEY_DIM: Record<Theme, string> = { dark: 'rgba(244,183,64,0.13)', light: 'rgba(201,138,30,0.12)' }
 
 interface PrefsState { theme: Theme; accent: string; density: Density; hive: Hive }
 
@@ -48,6 +53,10 @@ export const usePrefsStore = defineStore('prefs', {
         root.style.setProperty('--honey-bright', this.accent)
         root.style.setProperty('--honey-deep', a.deep)
       }
+      const base = this.theme === 'dark' ? this.accent : a.lightText ?? a.deep
+      const plain = THEME_BACKGROUNDS[this.theme]
+      const tinted = plain.map((bg) => flatten(HONEY_DIM[this.theme], bg))
+      root.style.setProperty('--honey-text', readableTextColor(base, [...plain, ...tinted]))
     },
     persist() {
       const { theme, accent, density, hive } = this

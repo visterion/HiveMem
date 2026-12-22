@@ -30,7 +30,7 @@ function formatDate(iso: string): string {
     >
       <!-- Checkbox -->
       <button
-        :class="['dc-check', 'sm', { on: selection.has(d.id) }]"
+        :class="['dc-check', 'tap-dense', 'sm', { on: selection.has(d.id) }]"
         @click.stop="emit('select', d.id)"
       >
         <HmIcon name="check" :size="11" />
@@ -79,7 +79,7 @@ function formatDate(iso: string): string {
   grid-template-columns: 28px 90px 1fr 140px 140px 90px 90px;
   gap: 0 8px;
   padding: 6px 12px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 600;
   color: var(--text-3, #aaa);
   text-transform: uppercase;
@@ -124,7 +124,7 @@ function formatDate(iso: string): string {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: var(--fs-label);
   color: var(--text-2, #888);
 }
 .type-dot {
@@ -163,7 +163,7 @@ function formatDate(iso: string): string {
 }
 .mini-tag {
   display: inline-block;
-  font-size: 10px;
+  font-size: var(--fs-label);
   padding: 1px 5px;
   border-radius: 8px;
   background: var(--bg-0, #f0f0f0);
@@ -173,7 +173,7 @@ function formatDate(iso: string): string {
 
 .sl-status {
   display: inline-block;
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   padding: 2px 7px;
   border-radius: 8px;
   font-weight: 500;
@@ -183,14 +183,14 @@ function formatDate(iso: string): string {
 }
 .sl-status.committed {
   background: rgba(34, 197, 94, 0.12);
-  color: #16a34a;
+  color: var(--good-text);
 }
 .sl-status.pending {
   background: rgba(229, 160, 0, 0.15);
-  color: var(--honey-deep, #b07700);
+  color: var(--honey-text);
 }
 .sl-status.rejected {
   background: rgba(239, 68, 68, 0.12);
-  color: #dc2626;
+  color: var(--danger-text);
 }
 </style>

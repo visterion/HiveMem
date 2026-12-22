@@ -63,10 +63,11 @@ const { t } = useI18n()
   border: 1px solid var(--line, #2a2a3a);
   color: var(--text-2, #b8b8c8);
 }
-.vt-dl:hover { background: var(--bg-3, rgba(255,255,255,.08)); color: var(--text-1, #eee); border-color: var(--accent, #8ab4f8); }
+.vt-dl:hover { background: var(--bg-3, rgba(255,255,255,.08)); color: var(--text-1, #eee); border-color: var(--honey); }
 .vt-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 700px) {
   .vt { gap: 8px; padding: 4px 6px; }
   .vt-pageno, .vt-pct { min-width: 48px; font-size: 12px; }
 }
+@media (pointer:coarse) { .vt-dl { min-width: var(--tap); min-height: var(--tap); } }
 </style>

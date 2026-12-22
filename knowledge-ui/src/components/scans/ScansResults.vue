@@ -157,14 +157,14 @@ onMounted(async () => {
 
       <div class="toggle">
         <button
-          :class="['toggle-btn', { active: store.mode === 'grid' }]"
+          :class="['toggle-btn', 'tap-dense', { active: store.mode === 'grid' }]"
           :title="t('scans.gridView')"
           @click="store.setMode('grid')"
         >
           <HmIcon name="photos" :size="16" />
         </button>
         <button
-          :class="['toggle-btn', { active: store.mode === 'list' }]"
+          :class="['toggle-btn', 'tap-dense', { active: store.mode === 'list' }]"
           :title="t('scans.listView')"
           @click="store.setMode('list')"
         >
@@ -375,11 +375,11 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   padding: 3px 8px;
   border-radius: 8px;
-  background: var(--honey-glow, rgba(229,160,0,.15));
-  color: var(--honey-deep, #b07700);
+  background: var(--honey-dim);
+  color: var(--honey-text);
   border: 1px solid var(--honey, #e5a000);
   cursor: pointer;
   transition: opacity 0.12s;
@@ -426,7 +426,7 @@ onMounted(async () => {
 }
 
 .empty.error span {
-  color: var(--danger, #ff6b6b);
+  color: var(--danger-text);
 }
 
 .retry-btn {
@@ -501,7 +501,7 @@ onMounted(async () => {
 
 .bulk-btn.approve {
   background: rgba(0,200,100,.15);
-  color: var(--good, #00c864);
+  color: var(--good-text);
   border-color: var(--good, #00c864);
 }
 .bulk-btn.approve:hover { background: rgba(0,200,100,.25); }
@@ -518,4 +518,5 @@ onMounted(async () => {
   margin-left: 2px;
 }
 .bulk-close:hover { background: var(--bg-3, rgba(255,255,255,.08)); color: var(--text-1, #eee); }
+@media (pointer:coarse) { .searchbar { padding-block: 0; } }
 </style>

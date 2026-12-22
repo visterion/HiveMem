@@ -76,7 +76,7 @@ onMounted(() => { if (canvas.cells.length === 0) void load() })
             @click="openCell(c.id)"
           >
             <div class="tm-chips">
-              <span class="chip" :style="{ borderColor: realmColorFor(c.realm), color: realmColorFor(c.realm) }">{{ c.realm ?? '—' }}</span>
+              <span class="chip" :style="{ borderColor: realmColorFor(c.realm) }">{{ c.realm ?? '—' }}</span>
               <span class="chip">{{ fmtDate(c.valid_from) }}</span>
             </div>
             <div class="h-display tm-title">{{ c.title }}</div>
@@ -98,7 +98,7 @@ onMounted(() => { if (canvas.cells.length === 0) void load() })
 <style scoped>
 .page { flex:1; overflow-y:auto; min-height:0; height:100%; }
 .tm-wrap { padding:34px 44px; max-width:900px; margin:0 auto; }
-.h-eyebrow { font-size:11.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
+.h-eyebrow { font-size:var(--fs-label); letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
 .h-display { font-family:var(--font-display); font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
 .prose { font-size:14.5px; line-height:1.62; color:var(--text-1); }
 
@@ -118,11 +118,11 @@ onMounted(() => { if (canvas.cells.length === 0) void load() })
 .tm-card:hover { border-color:var(--honey); }
 .tm-chips { display:flex; gap:9px; margin-bottom:12px; }
 .tm-title { font-size:20px; margin-bottom:8px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.chip { font-size:11px; padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
+.chip { font-size:var(--fs-label); padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
   border:1px solid var(--line); display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .tm-empty { color:var(--text-2); padding:40px 0; }
 .tm-err { display:flex; align-items:center; gap:12px; }
 .retry { padding:7px 16px; border-radius:8px; border:1px solid var(--line-honey, rgba(240,180,40,.3));
-  background:var(--honey-dim, rgba(240,180,40,.08)); color:var(--honey); font-size:13px; cursor:pointer; }
+  background:var(--honey-dim, rgba(240,180,40,.08)); color:var(--honey-text); font-size:13px; cursor:pointer; }
 .retry:hover { background:var(--honey-dim, rgba(240,180,40,.16)); }
 </style>

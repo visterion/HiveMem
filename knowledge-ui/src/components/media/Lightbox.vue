@@ -110,7 +110,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .lb-img img { width:100%; height:100%; object-fit:contain; max-height:80vh; }
 .lb-img img.hidden { display:none; }
 .lb-meta { flex:1; padding:26px; max-width:320px; }
-.osm-link { color:var(--honey); text-decoration:none; }
+.osm-link { color:var(--honey-text); text-decoration:none; }
 .osm-link:hover { text-decoration:underline; }
 
 @media (max-width: 700px) {

@@ -22,9 +22,9 @@ function fmtAge(seconds: number) {
 }
 
 const STATUS: Record<string, { label: string; color: string }> = {
-  done: { label: 'done', color: 'var(--good)' },
-  running: { label: 'running', color: 'var(--honey)' },
-  failed: { label: 'error', color: 'var(--danger)' },
+  done: { label: 'done', color: 'var(--good-text)' },
+  running: { label: 'running', color: 'var(--honey-text)' },
+  failed: { label: 'error', color: 'var(--danger-text)' },
   skip: { label: 'skip', color: 'var(--text-2)' },
 }
 function statusMeta(s: string) { return STATUS[s] ?? { label: s, color: 'var(--text-2)' } }
@@ -150,7 +150,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         </div>
         <div class="q-kpis">
           <div class="kpi"><div class="kpi-v">{{ store.runs.length }}</div><div class="kpi-k">{{ t('queen.kpiRuns') }}</div></div>
-          <div class="kpi"><div class="kpi-v" style="color:var(--honey)">{{ store.pending.length }}</div><div class="kpi-k">{{ t('queen.kpiProposals') }}</div></div>
+          <div class="kpi"><div class="kpi-v" style="color:var(--honey-text)">{{ store.pending.length }}</div><div class="kpi-k">{{ t('queen.kpiProposals') }}</div></div>
           <div v-if="store.costAvailable" class="kpi"><div class="kpi-v">{{ fmtCost(sumCost) }}</div><div class="kpi-k">{{ t('queen.kpiCost') }}</div></div>
         </div>
       </div>
@@ -337,18 +337,18 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 <style scoped>
 .page { flex:1; overflow-y:auto; min-height:0; height:100%; position:relative; }
 .queen-wrap { position:relative; padding:34px 44px 60px; max-width:1180px; margin:0 auto; }
-.h-eyebrow { font-size:11.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
+.h-eyebrow { font-size:var(--fs-label); letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
 .h-display { font-family:var(--font-display); font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
 .panel-sub { font-size:12px; color:var(--text-2); }
 .notice { margin:18px 0; padding:14px 18px; border-radius:12px; background:var(--bg-2); border:1px solid var(--line); color:var(--text-1); }
 
 .q-head { display:flex; align-items:center; gap:14px; }
 .q-hex { width:44px; height:44px; display:grid; place-items:center; border-radius:12px;
-  background:var(--honey-dim); color:var(--honey); font-size:22px; flex:none; }
+  background:var(--honey-dim); color:var(--honey-text); font-size:22px; flex:none; }
 .q-kpis { margin-left:auto; display:flex; gap:10px; }
 .kpi { background:var(--bg-2); border:1px solid var(--line); border-radius:12px; padding:10px 16px; text-align:center; min-width:76px; }
 .kpi-v { font-family:var(--font-display); font-size:22px; font-weight:700; }
-.kpi-k { font-size:11px; color:var(--text-2); text-transform:uppercase; letter-spacing:.06em; margin-top:2px; }
+.kpi-k { font-size:var(--fs-label); color:var(--text-2); text-transform:uppercase; letter-spacing:.06em; margin-top:2px; }
 
 .card { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow-1); }
 .q-card { margin-top:28px; overflow:hidden; }
@@ -358,15 +358,15 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .qrow:last-child { border-bottom:none; }
 .qrow-btn { background:none; border:none; border-bottom:1px solid var(--line); cursor:pointer; color:var(--text-0); width:100%; }
 .qrow-btn:hover { background:var(--bg-3); }
-.qhead { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-2); background:var(--bg-1); }
+.qhead { font-size:var(--fs-label); letter-spacing:.08em; text-transform:uppercase; color:var(--text-2); background:var(--bg-1); }
 .q-empty { color:var(--text-2); }
 .q-time { color:var(--text-1); }
 .q-agent { display:inline-flex; align-items:center; gap:8px; font-weight:500; }
 .bee-dot { width:8px; height:8px; border-radius:50%; background:var(--honey); box-shadow:0 0 7px var(--honey); flex:none; }
 .q-mono { font-family:var(--font-mono); font-size:12px; color:var(--text-1); }
-.q-found { color:var(--honey); }
+.q-found { color:var(--honey-text); }
 .qstatus { font-size:12px; padding:3px 10px; border-radius:7px; border:1px solid; font-weight:500; text-transform:capitalize; }
-.chip { font-size:11px; padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
+.chip { font-size:var(--fs-label); padding:2px 8px; border-radius:6px; font-weight:500; background:var(--bg-4); color:var(--text-1);
   border:1px solid var(--line); display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 
 .q-prop-head { display:flex; align-items:baseline; gap:12px; margin:36px 0 16px; }
@@ -375,16 +375,16 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .prop-card { background:var(--bg-2); border:1px solid var(--line); border-radius:14px; padding:18px; box-shadow:var(--shadow-1); }
 .prop-top { display:flex; align-items:flex-start; gap:12px; }
 .prop-head-text { flex:1; min-width:0; }
-.prop-bee { width:36px; height:36px; border-radius:10px; background:var(--honey-dim); color:var(--honey); display:grid; place-items:center; flex:none; }
+.prop-bee { width:36px; height:36px; border-radius:10px; background:var(--honey-dim); color:var(--honey-text); display:grid; place-items:center; flex:none; }
 .prop-title { font-weight:600; font-size:15px; }
 .prop-bee-name { font-size:12px; color:var(--text-2); margin-top:2px; }
-.prop-pending { margin-left:auto; font-size:11px; padding:3px 9px; border-radius:7px; background:var(--honey-dim); color:var(--honey); font-weight:500; }
+.prop-pending { margin-left:auto; font-size:var(--fs-label); padding:3px 9px; border-radius:7px; background:var(--honey-dim); color:var(--honey-text); font-weight:500; }
 .prop-cell { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-1); margin:14px 0 8px; }
 .rdot { width:9px; height:9px; border-radius:50%; flex:none; }
 .prop-detail { font-size:13.5px; line-height:1.55; color:var(--text-1); margin:0 0 16px; }
 .prop-links { display:flex; gap:14px; margin:0 0 16px; }
 .prop-link { font-family:var(--font-mono); font-size:12px; color:var(--text-2); text-decoration:none; }
-.prop-link:hover { color:var(--honey); }
+.prop-link:hover { color:var(--honey-text); }
 .accept-all { margin-left:auto; padding:8px 14px; font-size:13px; }
 .accept-all-pair { margin-left:auto; display:flex; gap:9px; }
 .accept-all-pair .btn { padding:8px 14px; font-size:13px; }
@@ -401,21 +401,21 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .q-detail { position:relative; width:100%; max-width:520px; max-height:80vh; overflow-y:auto; padding:26px; }
 .q-detail-close { position:absolute; top:16px; right:16px; background:none; border:none; color:var(--text-2); cursor:pointer; }
 .q-detail-close:hover { color:var(--text-0); }
-.section-label { font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); font-weight:600; margin:18px 0 8px; }
+.section-label { font-size:var(--fs-label); letter-spacing:.1em; text-transform:uppercase; color:var(--text-2); font-weight:600; margin:18px 0 8px; }
 .q-events { display:flex; flex-direction:column; gap:8px; }
 .q-event { display:flex; gap:12px; font-size:13px; color:var(--text-1); }
-.q-err { color:var(--danger); font-size:13px; margin:8px 0 0; }
+.q-err { color:var(--danger-text); font-size:13px; margin:8px 0 0; }
 
 .q-archivist { margin-top:28px; padding:18px 20px; }
 .q-archivist .q-prop-head { margin:0 0 14px; font-weight:600; font-size:14px; }
 .alog { display:flex; flex-direction:column; gap:10px; padding:0; margin:0; list-style:none; }
 .alog-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; padding:8px 0; border-bottom:1px solid var(--line); }
 .alog-row:last-child { border-bottom:none; padding-bottom:0; }
-.alog-badge { font-size:11px; padding:3px 9px; border-radius:7px; font-weight:500; flex:none; }
-.alog-filed { background:var(--honey-dim); color:var(--honey); }
+.alog-badge { font-size:var(--fs-label); padding:3px 9px; border-radius:7px; font-weight:500; flex:none; }
+.alog-filed { background:var(--honey-dim); color:var(--honey-text); }
 .alog-skip { background:var(--bg-3); color:var(--text-2); }
 .alog-cell { font-family:var(--font-mono); font-size:12px; color:var(--text-1); text-decoration:none; }
-.alog-cell:hover { color:var(--honey); }
+.alog-cell:hover { color:var(--honey-text); }
 .alog-move { color:var(--text-1); font-size:12.5px; }
 .alog-reason { color:var(--text-2); font-size:12.5px; margin-left:auto; max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
@@ -423,12 +423,12 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .q-ingest .q-prop-head { margin:0 0 14px; font-weight:600; font-size:14px; }
 .ingest-recon { font-size:12.5px; color:var(--text-2); margin:0 0 8px; }
 .ingest-states { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; margin:0 0 16px; }
-.ingest-states-label { color:var(--text-2); text-transform:uppercase; letter-spacing:.06em; font-size:10.5px; }
+.ingest-states-label { color:var(--text-2); text-transform:uppercase; letter-spacing:.06em; font-size:var(--fs-label); }
 .ingest-state-chip { background:var(--bg-4); color:var(--text-1); border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-family:var(--font-mono); }
 .ingest-table { display:flex; flex-direction:column; gap:0; margin-bottom:18px; }
 .ingest-row { display:flex; align-items:center; gap:14px; padding:10px 0; border-bottom:1px solid var(--line); font-size:13px; }
 .ingest-row:last-child { border-bottom:none; }
 .ingest-file { flex:1; min-width:0; font-weight:500; color:var(--text-0); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ingest-err { flex:2; min-width:0; color:var(--danger); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ingest-err { flex:2; min-width:0; color:var(--danger-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ingest-retry { flex:none; padding:6px 12px; font-size:12px; }
 </style>

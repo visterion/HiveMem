@@ -218,7 +218,7 @@ onMounted(() => {
   align-items: center;
 }
 .sv-row.on .sv-icon {
-  color: var(--honey);
+  color: var(--honey-text);
 }
 .sv-name {
   flex: 1;
@@ -229,12 +229,12 @@ onMounted(() => {
 }
 .sv-ct {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--text-2);
   flex: none;
 }
 .sv-row.on .sv-ct {
-  color: var(--honey);
+  color: var(--honey-text);
 }
 
 .facet-div {
@@ -251,7 +251,7 @@ onMounted(() => {
 }
 
 .facet-title {
-  font-size: 11px;
+  font-size: var(--fs-label);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-2);
@@ -263,11 +263,11 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--honey-dim, rgba(240,180,40,.10));
-  color: var(--honey, #e5a000);
+  color: var(--honey-text);
   border: 1px solid var(--honey-dim, rgba(240,180,40,.2));
   cursor: pointer;
   white-space: nowrap;
@@ -286,7 +286,7 @@ onMounted(() => {
   transition: opacity 0.12s;
 }
 .sv-row:hover .sv-del { opacity: 1; }
-.sv-del:hover { color: var(--danger, #ff4444); background: var(--bg-3); }
+.sv-del:hover { color: var(--danger-text); background: var(--bg-3); }
 @media (max-width: 959px) {
   .panel {
     grid-column: 1; width: min(88vw, 366px); position: fixed; top: 0; bottom: 0; left: 0;

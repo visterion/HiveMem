@@ -49,5 +49,5 @@ onBeforeUnmount(close)
 .sort-pop.align-right { right:0; }
 .sort-pop.align-left { left:0; }
 .sort-pop button { display:block; width:100%; text-align:left; padding:8px 11px; border-radius:7px; font-size:13px; color:var(--text-1); background:none; border:none; cursor:pointer; }
-.sort-pop button.on { color:var(--honey); }
+.sort-pop button.on { color:var(--honey-text); }
 </style>

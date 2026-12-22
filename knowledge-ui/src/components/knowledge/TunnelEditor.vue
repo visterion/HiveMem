@@ -111,15 +111,15 @@ async function add() {
 .tn-h { font-size: 12px; letter-spacing: .06em; color: var(--text-2); margin: 0 0 10px; font-weight: 600; }
 .tn-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .tn-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-1); }
-.tn-rel { background: var(--honey-dim); color: var(--honey); border: 1px solid var(--line-honey);
-  border-radius: 6px; padding: 1px 7px; font-size: 11px; }
-.tn-to { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.tn-rel { background: var(--honey-dim); color: var(--honey-text); border: 1px solid var(--line-honey);
+  border-radius: 6px; padding: 1px 7px; font-size: var(--fs-label); }
+.tn-to { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--text-2); }
 .tn-note { color: var(--text-2); font-style: italic; }
 .tn-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
 .tn-pick { position: relative; flex: 1 1 220px; }
 .tn-input { background: var(--bg-0); border: 1px solid var(--line); border-radius: 8px; color: var(--text-1);
   padding: 7px 10px; font-size: 13px; min-height: 38px; width: 100%; box-sizing: border-box; }
-.tn-input:focus { outline: none; border-color: var(--accent, #8ab4f8); }
+.tn-input:focus { outline: none; border-color: var(--honey); }
 .tn-rel-sel, .tn-note-in { flex: 0 0 auto; width: auto; min-width: 130px; }
 .tn-results { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 2px); margin: 0; padding: 4px;
   list-style: none; background: var(--bg-1, #16161e); border: 1px solid var(--line); border-radius: 8px;
@@ -128,7 +128,8 @@ async function add() {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-result:hover { background: var(--bg-3); color: var(--text-0); }
 .tn-btn { padding: 7px 14px; min-height: 38px; border-radius: 8px; border: 1px solid var(--line-honey);
-  background: var(--honey-dim); color: var(--honey); font-size: 13px; cursor: pointer; }
+  background: var(--honey-dim); color: var(--honey-text); font-size: 13px; cursor: pointer; }
 .tn-btn:disabled { opacity: .5; cursor: default; }
 .tn-btn:hover:not(:disabled) { background: var(--bg-3); }
+@media (pointer:coarse) { .tn-input, .tn-btn { min-height: var(--tap); } }
 </style>

@@ -26,7 +26,7 @@ const seg = computed(() => {
   </div>
 </template>
 <style scoped>
-.ocr-snip { display:flex; gap:6px; align-items:flex-start; font-size:11.5px; line-height:1.45; color:var(--text-2); background:var(--bg-0); border:1px solid var(--line); border-radius:8px; padding:7px 9px; margin:8px 0; }
+.ocr-snip { display:flex; gap:6px; align-items:flex-start; font-size:var(--fs-label); line-height:1.45; color:var(--text-2); background:var(--bg-0); border:1px solid var(--line); border-radius:8px; padding:7px 9px; margin:8px 0; }
 .ocr-snip svg { flex:none; margin-top:2px; color:var(--text-3); }
 .ocr-snip mark { background:var(--honey-glow); color:var(--text-0); border-radius:3px; padding:0 2px; }
 </style>
