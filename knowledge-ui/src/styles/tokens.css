@@ -24,7 +24,7 @@
   --shadow-1:0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 28px -12px rgba(0,0,0,0.7);
   --shadow-2:0 24px 60px -24px rgba(0,0,0,0.85);
   --radius:14px; --radius-sm:9px;
-  --rail-w:68px; --panel-w:366px; --inspector-w:392px;
+  --rail-w:88px; --nav-h:60px; --panel-w:366px; --inspector-w:392px;
   --r-legal:#F4B740; --r-medical:#3FB6A8; --r-private:#E8638C; --r-work:#6E78F0;
   --r-docs:#4FB3F0; --r-eng:#9BCB3C; --r-code:#A781F2; --r-finance:#46C08A;
 }
@@ -88,9 +88,9 @@ input, select, textarea { color-scheme:dark; }
     grid-template-columns: 1fr;
     grid-template-rows: 1fr;
   }
-  /* leave room for the fixed bottom rail strip + iOS home indicator */
-  .stage { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
 }
+/* phone on its side: a lower bottom bar (IconRail.vue) */
+@media (max-width: 959px) and (max-height: 500px) { :root { --nav-h:48px; } }
 
 /* Touch: by pointer type, not width, so an iPad in landscape is covered too.
    :where() keeps the specificity at zero, so a component can still set its own size. */

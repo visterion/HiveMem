@@ -71,13 +71,14 @@ for (const vp of VIEWPORTS) {
 test.describe('mobile flows (390)', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('bottom rail strip is pinned to the bottom with all entries', async ({ page }) => {
+  test('bottom bar is pinned to the bottom with five labelled entries', async ({ page }) => {
     await gotoMock(page, '/')
     const rail = page.locator('.rail')
     await expect(rail).toBeVisible()
     const box = await rail.boundingBox()
     expect(box!.y).toBeGreaterThan(400) // bottom half of an 844px screen
-    expect(await page.locator('.rail .rail-btn').count()).toBeGreaterThanOrEqual(8)
+    await expect(page.locator('.rail-btn')).toHaveCount(5)
+    await expect(page.locator('.rail-btn .rail-label')).toHaveText(['Suche', 'Scans', 'Fotos', 'Hochladen', 'Mehr'])
   })
 
   test('search → tap result → inspector overlay on-screen (regression: "click opens nothing")', async ({ page }) => {
@@ -131,7 +132,7 @@ test.describe('mobile flows (390)', () => {
     await expect(page.locator('.dinfo')).toBeVisible()
   })
 
-  test('settings reachable via topbar gear; rail fits viewport', async ({ page }) => {
+  test('settings reachable via the More sheet; rail fits viewport', async ({ page }) => {
     await gotoMock(page, '/')
     // Guard against a vacuous pass: the rail must actually render buttons.
     expect(await page.locator('.rail-btn').count()).toBeGreaterThan(0)
@@ -140,8 +141,16 @@ test.describe('mobile flows (390)', () => {
       els.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.x + r.width > vw + 1 }).length,
       390)
     expect(overflow).toBe(0)
-    await page.click('[data-test="tb-settings"]')
+    await page.click('[data-test="nav-more"]')
+    const sheet = page.locator('[data-test="nav-more-sheet"]')
+    await expect(sheet).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+    await expect(page.locator('[data-test="nav-more"]')).toBeFocused()
+    await page.click('[data-test="nav-more"]')
+    await page.click('[data-test="more-settings"]')
     await expect(page).toHaveURL(/settings/)
+    await expect(sheet).toHaveCount(0)
   })
 
   test('search drawer starts closed by default', async ({ page }) => {

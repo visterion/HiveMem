@@ -11,11 +11,17 @@ export default {
     comingSoon: 'Coming soon',
     actionFailed: 'Action failed. Please try again.',
     loadFailed: 'Could not load data.',
+    close: 'Close',
   },
   nav: {
     search: 'Search', hive: 'Hive', graph: 'Graph', realms: 'Realms', photos: 'Photos',
     scans: 'Scans', timemachine: 'Time Machine', queen: 'Queen', settings: 'Settings', cinema: 'Cinema',
     upload: 'Upload',
+    main: 'Main navigation', more: 'More', filter: 'Filters',
+    sub: {
+      realms: 'Cells by area of life', graph: 'Links between cells', hive: 'All realms as honeycombs',
+      timemachine: 'What was known on a given day', queen: 'Runs and approvals', settings: 'Account, appearance, data',
+    },
   },
   tweaks: {
     appearance: 'Appearance', layout: 'Layout', theme: 'Theme', language: 'Language',
