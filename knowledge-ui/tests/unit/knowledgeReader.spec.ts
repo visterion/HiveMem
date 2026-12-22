@@ -169,6 +169,34 @@ describe('KnowledgeReader', () => {
       expect(useCellStore().currentId).toBe('a')
     })
 
+    it('back and forth within the same instant ends on the right hit', async () => {
+      const { w, router } = await mountAt()
+      await open(w)
+      // As in Chromium: the second key comes while the address still follows the first.
+      let go!: () => void
+      const gate = new Promise<void>(r => { go = r })
+      const off = router.beforeResolve(() => gate)
+      await press('ArrowRight')
+      await press('ArrowLeft')
+      go(); off()
+      await flushPromises()
+      expect(useCellStore().currentId).toBe('a')
+      expect(router.currentRoute.value.query.cell).toBe('a')
+    })
+
+    it('closed before the address has followed, the cell stays closed', async () => {
+      const { w, router } = await mountAt()
+      let go!: () => void
+      const gate = new Promise<void>(r => { go = r })
+      const off = router.beforeResolve(() => gate)
+      await open(w)
+      await press('Escape')
+      go(); off()
+      await flushPromises()
+      expect(useCellStore().currentId).toBeNull()
+      expect(router.currentRoute.value.query.cell).toBeUndefined()
+    })
+
     it('Escape closes one layer after the other: menu, cell', async () => {
       const { w } = await mountAt()
       await open(w)

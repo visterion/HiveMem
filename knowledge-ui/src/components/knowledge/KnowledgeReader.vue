@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { useCellStore } from '../../stores/cell'
 import { useReaderStore } from '../../stores/reader'
@@ -35,24 +35,27 @@ const listBeside = useWideStage()
 let followLink = false
 // Set while a way out waits for an answer or a save: the address then belongs to that way out.
 let leaving = false
+let moving = 0 // own changes of the address still under way: it names an older cell until then
+function go(how: 'push' | 'replace', query: LocationQueryRaw) {
+  moving++
+  void router[how]({ query }).finally(() => { moving-- })
+}
 watch(() => cellStore.currentId, (id, oldId) => {
   if (route?.name === 'search' && !(id && leaving)) {
     const { cell: shown, ...rest } = route.query
-    if (id && id !== shown) {
-      const to = { query: { ...rest, cell: id } }
-      if (!shown || followLink) void router.push(to)
-      else void router.replace(to)
+    if (id && (id !== shown || moving)) { // the same address again calls off the change under way
+      go(!shown || followLink ? 'push' : 'replace', { ...rest, cell: id })
     } else if (!id) dropCellFromAddress()
     followLink = false
   }
   if (!id) void nextTick(() => results.value?.focusRow(oldId ?? null))
 })
 function dropCellFromAddress() {
-  if (route?.name !== 'search' || !route.query.cell) return
+  if (route?.name !== 'search' || !(route.query.cell || moving)) return
   const { cell: _closed, ...rest } = route.query
   const list = router.resolve({ name: 'search', query: rest }).fullPath
-  if (window.history.state?.back === list) router.back()
-  else void router.replace({ query: rest })
+  if (_closed && window.history.state?.back === list) router.back()
+  else go('replace', rest)
 }
 function closeCell() {
   const selected = cellStore.currentId
