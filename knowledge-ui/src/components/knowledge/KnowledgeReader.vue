@@ -76,9 +76,16 @@ function load(id: string) {
     void router.replace({ query: { ...rest, ...(cellStore.currentId ? { cell: cellStore.currentId } : {}) } })
   })
 }
-// Back changes only the query, which the editor's own guard lets through.
-const removeGuard = router?.beforeEach((to, from) =>
-  to.path !== from.path || to.query.cell === from.query.cell || !view.value?.isEditing() || canLeave())
+// Back changes only the query, which the editor's own guard lets through. Leaving the page is the
+// editor's to ask about, except during a save: then there is nothing to ask, only to wait for.
+const removeGuard = router?.beforeEach(async (to, from) => {
+  if (!view.value?.isEditing()) return true
+  if (to.path === from.path) return to.query.cell === from.query.cell || canLeave()
+  if (!view.value.isSaving()) return true
+  const left = await canLeave()
+  await nextTick() // the editor is gone before its own guard is asked
+  return left
+})
 onBeforeUnmount(() => removeGuard?.())
 
 onMounted(() => {
@@ -106,10 +113,14 @@ async function openLink(id: string) {
   load(id)
 }
 async function close() {
-  if (await canLeave()) closeCell()
+  if (await canLeave() && cellOpen.value) closeCell() // a second click waited for the same save
 }
 async function create() {
-  if (await canLeave()) creating.value = true
+  if (!await canLeave()) return
+  // Saved meanwhile: the address still names the version before.
+  const id = cellStore.currentId
+  if (id && route?.name === 'search' && route.query.cell !== id) await router.replace({ query: { ...route.query, cell: id } })
+  creating.value = true
 }
 function onCreated() {
   creating.value = false // addCell has already selected the new cell
@@ -141,7 +152,7 @@ useEventListener(window, 'keydown', async (e: KeyboardEvent) => {
     e.preventDefault()
     if (cellOpen.value && !listBeside.value) {
       if (!await canLeave()) return
-      closeCell()
+      if (cellOpen.value) closeCell()
       await nextTick()
     }
     results.value?.focusField()

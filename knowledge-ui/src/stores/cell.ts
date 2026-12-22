@@ -52,9 +52,9 @@ async function fetchFacts(cell: Cell): Promise<Fact[]> {
 const fetchTunnels = (id: string): Promise<Tunnel[]> =>
   useApi().call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 }).then(r => r.edges ?? [])
 
-/** The server's tunnels plus those the user added while it answered. */
-const mergeTunnels = (fetched: Tunnel[], known: Tunnel[]): Tunnel[] =>
-  [...fetched, ...known.filter(a => !fetched.some(b => b.id === a.id))]
+/** The server's tunnels plus those the user added since `before`, while it answered. */
+const mergeTunnels = (fetched: Tunnel[], before: Tunnel[], now: Tunnel[]): Tunnel[] =>
+  [...fetched, ...now.filter(a => ![...fetched, ...before].some(b => b.id === a.id))]
 
 export const useCellStore = defineStore('cell', {
   state: () => ({
@@ -109,9 +109,11 @@ export const useCellStore = defineStore('cell', {
     // The cached row may be out of date: revised, retagged or reclassified elsewhere.
     async refresh(id: string, seq: number) {
       const tagsBefore = this.cache.get(id)?.cell.tags
+      const tunnelsBefore = this.cache.get(id)?.tunnels ?? []
       this.refreshing = true
       const [cell, tunnels] = await Promise.all([fetchCell(id).catch(() => null), fetchTunnels(id).catch(() => null)])
-      if (seq === this.loadSeq) this.refreshing = false
+      if (seq !== this.loadSeq) return // overtaken: the cell may have been revised since
+      this.refreshing = false
       const entry = this.cache.get(id)
       if (!entry || this.editingId === id) return
       if (cell) {
@@ -120,7 +122,7 @@ export const useCellStore = defineStore('cell', {
         entry.cell = { ...entry.cell, ...cell, tags }
       }
       if (tunnels) {
-        entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
+        entry.tunnels = mergeTunnels(tunnels, tunnelsBefore, entry.tunnels)
         entry.tunnelsState = undefined
       }
     },
@@ -128,15 +130,16 @@ export const useCellStore = defineStore('cell', {
     async loadTunnels(id: string) {
       const entry = this.cache.get(id)
       if (!entry || entry.tunnelsState === 'loading') return
+      const before = entry.tunnels
       entry.tunnelsState = 'loading'
       const tunnels = await fetchTunnels(id).catch(() => null)
-      if (tunnels) entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
-      entry.tunnelsState = tunnels ? undefined : 'failed'
+      if (tunnels) entry.tunnels = mergeTunnels(tunnels, before, entry.tunnels)
+      if (entry.tunnelsState === 'loading') entry.tunnelsState = tunnels ? undefined : 'failed'
     },
     // Open a cell using an already-fetched (rich) row — e.g. a search result. The row is shown
     // at once; its tunnels and facts follow.
     async open(cell: Cell) {
-      ++this.loadSeq // a load() still under way must not take the selection back
+      const seq = ++this.loadSeq // a load() still under way must not take the selection back
       this.loading = false
       this.refreshing = false
       this.selectedScores = (cell && 'score_total' in cell) ? (cell as unknown as SearchResult) : null
@@ -148,7 +151,7 @@ export const useCellStore = defineStore('cell', {
         fillMissingFields(cached.cell, cell)
         this.touch(id)
         this.currentId = id
-        if (cached.tunnelsState === 'failed') void this.loadTunnels(id)
+        await this.refresh(id, seq)
         return
       }
       this.store(id, { cell, facts: [], tunnels: [], tunnelsState: 'loading' })
@@ -159,8 +162,9 @@ export const useCellStore = defineStore('cell', {
       ])
       const entry = this.cache.get(id)
       if (!entry) return
-      if (tunnels) entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
-      entry.tunnelsState = tunnels ? undefined : 'failed'
+      if (tunnels) entry.tunnels = mergeTunnels(tunnels, [], entry.tunnels)
+      // Not if a refresh brought the links meanwhile.
+      if (entry.tunnelsState === 'loading') entry.tunnelsState = tunnels ? undefined : 'failed'
       entry.facts = facts
     },
     // Search rows are partial: no attachments, and possibly no content/tags (their

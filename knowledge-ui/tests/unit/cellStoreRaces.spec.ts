@@ -94,6 +94,52 @@ describe('cell store — races, cache merge, LRU', () => {
     expect(store.refreshing).toBe(false)
   })
 
+  it('open() brings a cached cell up to date, too', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    vi.mocked(MockApiClient.prototype.call).mockImplementation(async (tool: string) =>
+      tool === 'get_cell' ? { ...fullCell('a'), realm: 'home', tags: ['neu'] } : tool === 'traverse' ? { edges: [] } : { facts: [] })
+    await store.open(fullCell('a'))
+    expect(store.current?.cell).toMatchObject({ realm: 'home', tags: ['neu'] })
+  })
+
+  it('a link removed on the server goes, one added meanwhile stays', async () => {
+    const link = (id: string) => ({ id, from_cell: 'a', to_cell: id, relation: 'refines' })
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    store.current!.tunnels = [link('old')] as never
+    let answer!: (r: unknown) => void
+    vi.mocked(MockApiClient.prototype.call).mockImplementation(async (tool: string) =>
+      tool === 'traverse' ? new Promise(res => { answer = res }) : fullCell('a'))
+    const pending = store.load('a')
+    store.current!.tunnels = [...store.current!.tunnels, link('mine')] as never
+    answer({ edges: [link('server')] })
+    await pending
+    expect(store.current?.tunnels.map(t => t.id)).toEqual(['server', 'mine'])
+  })
+
+  it('an update that answers after the cell was revised does not undo the replacement', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    let late!: (c: unknown) => void
+    let first = true
+    vi.mocked(MockApiClient.prototype.call).mockImplementation(async (tool: string, args?: Record<string, unknown>) => {
+      if (tool === 'revise_cell') return { old_id: 'a', new_id: 'a2' }
+      if (tool === 'traverse') return { edges: [] }
+      if (tool === 'get_cell' && first) { first = false; return new Promise(res => { late = res }) }
+      return fullCell(args?.cell_id as string)
+    })
+    const slow = store.load('a')
+    await store.load('a')
+    await store.revise('a', { content: 'neu' })
+    late(fullCell('a'))
+    await slow
+    expect(store.cache.get('a')?.cell.valid_until).toBeTruthy()
+  })
+
   it('a failed update keeps the cached cell', async () => {
     stubApi()
     const store = useCellStore()

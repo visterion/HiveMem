@@ -42,7 +42,10 @@ function scheduleDiff() {
 }
 const diff = computed(() => props.isNew ? null : computeLineDiff(original.value, diffSource.value))
 
-const { asking, confirmDiscard, answer } = useDraftGuard(() => changed.value || !!props.dirtyFields)
+const { asking, confirmDiscard, answer } = useDraftGuard(
+  () => changed.value || !!props.dirtyFields,
+  () => !!props.saving && !props.isNew, // KnowledgeReader waits for the save instead of asking
+)
 
 /** Leave the editor: emits `cancel` once there is nothing to lose or the user agreed. */
 async function requestCancel() {

@@ -234,6 +234,7 @@ export default {
     signals: { facts: 'Facts', events: 'Events', discoveries: 'Discoveries', preferences: 'Preferences', advice: 'Advice' },
     newCell: 'New cell',
     createdNotShown: 'Cell created, but it could not be loaded.',
+    saving: 'Saving…',
     replaced: 'This version was replaced. Only the current one can be edited.',
     limited: 'This cell is limited until {day} and therefore cannot be edited.',
     revisedElsewhere: 'This cell was changed elsewhere in the meantime. Copy your text, open the current version through the search and paste it there.',
