@@ -18,7 +18,11 @@ function fetchCell(id: string): Promise<Cell> {
   return useApi().call<Cell>('get_cell', { cell_id: id, include: [...CELL_FIELDS] })
 }
 
-type CellEntry = { cell: Cell; facts: Fact[]; tunnels: Tunnel[] }
+type CellEntry = {
+  cell: Cell; facts: Fact[]; tunnels: Tunnel[]
+  /** Why `tunnels` may be incomplete: still on the way, or the request failed. */
+  tunnelsState?: 'loading' | 'failed'
+}
 
 // Fill fields the cached row is missing (undefined) from a richer row, without
 // overwriting locally-known values (e.g. optimistic tag edits). Search rows are
@@ -45,6 +49,13 @@ async function fetchFacts(cell: Cell): Promise<Fact[]> {
     .catch(() => [])
 }
 
+const fetchTunnels = (id: string): Promise<Tunnel[]> =>
+  useApi().call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 }).then(r => r.edges ?? [])
+
+/** The server's tunnels plus those the user added while it answered. */
+const mergeTunnels = (fetched: Tunnel[], known: Tunnel[]): Tunnel[] =>
+  [...fetched, ...known.filter(a => !fetched.some(b => b.id === a.id))]
+
 export const useCellStore = defineStore('cell', {
   state: () => ({
     cache: new Map<string, CellEntry>(),
@@ -57,7 +68,11 @@ export const useCellStore = defineStore('cell', {
     // Consumed exactly once by router.ts's afterEach: set by CellInspector's "Im Graph
     // zeigen" right before it pushes search -> graph, so that one route-name change
     // does NOT clear the selection (the whole point of the button is to keep it).
-    preserveOnce: false
+    preserveOnce: false,
+    // A cached cell is on screen and its current row is on the way.
+    refreshing: false,
+    // The cell with an open editor. No load may take it off the screen or change it.
+    editingId: null as string | null
   }),
   getters: {
     current(s): CellEntry | null {
@@ -70,31 +85,60 @@ export const useCellStore = defineStore('cell', {
       // A plain load is not a search hit — clear a stale score breakdown so the
       // inspector doesn't show the previous result's scores for this cell (L-F9).
       this.selectedScores = null
+      this.refreshing = false
+      if (this.cache.has(id)) {
+        this.loading = false
+        this.touch(id)
+        this.select(id)
+        await this.refresh(id, seq)
+        return
+      }
       this.loading = true
       try {
-        if (!this.cache.has(id)) {
-          const api = useApi()
-          const [cell, tunnels] = await Promise.all([
-            fetchCell(id),
-            api.call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 })
-              .then(r => r.edges ?? [])
-              .catch(() => [])
-          ])
-          const facts = await fetchFacts(cell)
-          this.store(id, { cell, facts, tunnels })
-        } else {
-          this.touch(id)
-        }
-        if (seq === this.loadSeq) this.currentId = id
+        const [cell, tunnels] = await Promise.all([fetchCell(id), fetchTunnels(id).catch(() => null)])
+        const facts = await fetchFacts(cell)
+        this.store(id, { cell, facts, tunnels: tunnels ?? [], tunnelsState: tunnels ? undefined : 'failed' })
+        if (seq === this.loadSeq) this.select(id)
       } finally {
         if (seq === this.loadSeq) this.loading = false
       }
+    },
+    select(id: string) {
+      if (!this.editingId || this.editingId === id) this.currentId = id
+    },
+    // The cached row may be out of date: revised, retagged or reclassified elsewhere.
+    async refresh(id: string, seq: number) {
+      const tagsBefore = this.cache.get(id)?.cell.tags
+      this.refreshing = true
+      const [cell, tunnels] = await Promise.all([fetchCell(id).catch(() => null), fetchTunnels(id).catch(() => null)])
+      if (seq === this.loadSeq) this.refreshing = false
+      const entry = this.cache.get(id)
+      if (!entry || this.editingId === id) return
+      if (cell) {
+        // Tags the user changed meanwhile are newer than this answer.
+        const tags = entry.cell.tags === tagsBefore ? cell.tags : entry.cell.tags
+        entry.cell = { ...entry.cell, ...cell, tags }
+      }
+      if (tunnels) {
+        entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
+        entry.tunnelsState = undefined
+      }
+    },
+    /** Fetches the links again after they failed. */
+    async loadTunnels(id: string) {
+      const entry = this.cache.get(id)
+      if (!entry || entry.tunnelsState === 'loading') return
+      entry.tunnelsState = 'loading'
+      const tunnels = await fetchTunnels(id).catch(() => null)
+      if (tunnels) entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
+      entry.tunnelsState = tunnels ? undefined : 'failed'
     },
     // Open a cell using an already-fetched (rich) row — e.g. a search result. The row is shown
     // at once; its tunnels and facts follow.
     async open(cell: Cell) {
       ++this.loadSeq // a load() still under way must not take the selection back
       this.loading = false
+      this.refreshing = false
       this.selectedScores = (cell && 'score_total' in cell) ? (cell as unknown as SearchResult) : null
       const id = cell.id
       const cached = this.cache.get(id)
@@ -104,18 +148,19 @@ export const useCellStore = defineStore('cell', {
         fillMissingFields(cached.cell, cell)
         this.touch(id)
         this.currentId = id
+        if (cached.tunnelsState === 'failed') void this.loadTunnels(id)
         return
       }
-      this.store(id, { cell, facts: [], tunnels: [] })
+      this.store(id, { cell, facts: [], tunnels: [], tunnelsState: 'loading' })
       this.currentId = id
       const [tunnels, facts] = await Promise.all([
-        useApi().call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 }).then(r => r.edges ?? []).catch(() => []),
+        fetchTunnels(id).catch(() => null),
         fetchFacts(cell),
       ])
       const entry = this.cache.get(id)
       if (!entry) return
-      // Keep a tunnel the user added meanwhile.
-      entry.tunnels = [...tunnels, ...entry.tunnels.filter(a => !tunnels.some(b => b.id === a.id))]
+      if (tunnels) entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
+      entry.tunnelsState = tunnels ? undefined : 'failed'
       entry.facts = facts
     },
     // Search rows are partial: no attachments, and possibly no content/tags (their
@@ -272,9 +317,11 @@ export const useCellStore = defineStore('cell', {
         newCell = { ...prev.cell, id: res.new_id, content: opts.content, summary: opts.summary ?? prev.cell.summary }
       }
       if (newCell) {
-        this.store(res.new_id, { cell: newCell, facts: prev?.facts ?? [], tunnels: prev?.tunnels ?? [] })
-        this.currentId = res.new_id
+        this.store(res.new_id, { cell: newCell, facts: prev?.facts ?? [], tunnels: prev?.tunnels ?? [], tunnelsState: prev?.tunnelsState })
+        // Not if the cell was closed or left while the save was under way.
+        if (this.currentId === oldId) this.currentId = res.new_id
       }
+      if (prev) prev.cell.valid_until = new Date().toISOString()
       return res
     },
     // Move a cache hit to the back of the Map's insertion order so the size-capped
@@ -300,6 +347,13 @@ export const useCellStore = defineStore('cell', {
         }
       }
     },
-    clear() { this.currentId = null; this.selectedScores = null }
+    clear() {
+      ++this.loadSeq // whatever is still loading must not come back
+      this.loading = false
+      this.refreshing = false
+      this.editingId = null
+      this.currentId = null
+      this.selectedScores = null
+    }
   }
 })

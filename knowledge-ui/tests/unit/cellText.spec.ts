@@ -32,8 +32,20 @@ describe('plainText', () => {
     // an excerpt starts in the middle of a flattened table
     expect(plainText('| Variable | Default |---|---| | PORT |')).toBe('Variable · Default · PORT')
   })
+  it('reads links with brackets in the address and images inside links', () => {
+    expect(plainText('[a](http://x.example/z_(b)) und [![Logo](l.png)](https://example.com)')).toBe('a und Logo')
+  })
   it('keeps underscores and stars inside words and numbers', () => {
     expect(plainText('max_wal_size = 2 * 3')).toBe('max_wal_size = 2 * 3')
+    expect(plainText('in __init__.py')).toBe('in __init__.py')
+  })
+})
+
+describe('plainText on hostile text', () => {
+  it.each(['\n', ' ', '-', '| ', '[', '**a ', '[](', '`', '_', '* ', '![', '\n- ', '|-'])('%j repeated takes linear time', (unit) => {
+    const start = performance.now()
+    plainText('a' + unit.repeat(100_000) + 'b')
+    expect(performance.now() - start).toBeLessThan(400)
   })
 })
 

@@ -8,6 +8,7 @@ import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import { cellTitle, rowSnippet } from '../../composables/cellText'
 import type { Cell, Relation } from '../../api/types'
 import HmIcon from '../shell/HmIcon.vue'
+import LoadError from '../shell/LoadError.vue'
 
 // Links of the current cell to others. The form to add one opens on demand.
 const emit = defineEmits<{ (e: 'open', id: string): void }>()
@@ -21,6 +22,7 @@ const RELATIONS: Relation[] = ['related_to', 'builds_on', 'contradicts', 'refine
 const FIRST = 8
 const fromId = computed(() => cellStore.currentId)
 const tunnels = computed(() => cellStore.current?.tunnels ?? [])
+const state = computed(() => cellStore.current?.tunnelsState)
 const showAll = ref(false)
 
 // ── Existing links ───────────────────────────────────────────────────────────
@@ -120,7 +122,9 @@ async function add() {
 <template>
   <section class="tn" data-test="tunnel-editor">
     <h2 class="tn-h">{{ t('knowledge.links') }}</h2>
-    <p v-if="!tunnels.length && !formOpen" class="tn-none">{{ t('knowledge.noLinks') }}</p>
+    <LoadError v-if="state === 'failed'" bar :title="t('knowledge.linksFailed')" data-test="tunnels-failed" @retry="cellStore.loadTunnels(fromId!)" />
+    <p v-else-if="state === 'loading' && !tunnels.length" class="tn-none" role="status">{{ t('common.loading') }}</p>
+    <p v-else-if="!tunnels.length && !formOpen" class="tn-none">{{ t('knowledge.noLinks') }}</p>
 
     <ul v-if="links.length" class="tn-list" data-test="tunnel-existing">
       <li v-for="l in links" :key="l.id" data-test="tunnel-row">

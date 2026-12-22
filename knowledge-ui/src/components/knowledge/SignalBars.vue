@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 const props = defineProps<{ scores: Record<string, number> }>()
 const { t } = useI18n()
 const KEYS = ['semantic','keyword','recency','importance','popularity','graph_proximity'] as const
-const rows = computed(() => KEYS.map(k => ({ k, label: t('inspector.sig_' + k), percent: Math.round((props.scores['score_' + k] ?? 0) * 100) })))
+const rows = computed(() => KEYS.map(k => ({ k, label: t(`inspector.sig_${k}`), percent: Math.round((props.scores['score_' + k] ?? 0) * 100) })))
 </script>
 <template>
   <div class="signals">

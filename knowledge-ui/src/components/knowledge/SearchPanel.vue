@@ -11,7 +11,7 @@ import type { FacetValue } from '../../api/types'
 
 // The filters of the search: a column beside the results, or a drawer where that has no room
 // (small screens, and while a cell is open).
-const { facets, facetCounts, shown, limitReached, isHome, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
+const { facets, facetCounts, shown, limitReached, isHome, shownQuery, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
 const { t, n } = useI18n()
 const signalLabel = useSignalLabel()
 const docked = useFiltersDocked()
@@ -32,10 +32,11 @@ const hits = computed(() => isHome.value ? t('common.close') : t('search.showHit
 </script>
 
 <template>
+  <!-- The server counts words literally, the hits are found by meaning too: the numbers would not match. -->
   <FilterPanel :docked="docked" :active="activeFilters" :show-label="hits" @reset="clearFacets()">
     <FacetGroup
       v-for="g in groups" :key="g.field" :title="g.title" :field="g.field" :options="options(g.field)"
-      :selected="facets[g.field]" :labels="g.labels" :max="g.max" @toggle="onToggle"
+      :selected="facets[g.field]" :labels="g.labels" :max="g.max" :no-counts="!!shownQuery" @toggle="onToggle"
     />
   </FilterPanel>
 </template>

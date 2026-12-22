@@ -8,8 +8,6 @@ describe('shell i18n keys', () => {
     'nav.more','nav.main','nav.sub.realms',
     'tweaks.appearance','tweaks.theme','tweaks.language','tweaks.accent','tweaks.density',
     'settings.import','settings.mockOn',
-    
-    'upload.title',
   ]
   it('resolves all shell keys in de and en (no key fallthrough)', () => {
     for (const locale of ['de','en'] as const) {

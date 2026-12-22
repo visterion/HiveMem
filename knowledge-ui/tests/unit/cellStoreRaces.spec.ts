@@ -55,6 +55,71 @@ describe('cell store — races, cache merge, LRU', () => {
     expect(store.cache.has('a')).toBe(true)
   })
 
+  it('clear() ends a load: nothing reopens when it answers', async () => {
+    const { resolveSlow } = stubApi('a')
+    const store = useCellStore()
+    const pending = store.load('a')
+    expect(store.loading).toBe(true)
+    store.clear()
+    expect(store.loading).toBe(false)
+    resolveSlow(fullCell('a'))
+    await pending
+    expect(store.currentId).toBeNull()
+  })
+
+  it('a load never replaces a cell that is being edited', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    store.editingId = 'a'
+    await store.load('b')
+    expect(store.currentId).toBe('a')
+    expect(store.loading).toBe(false)
+  })
+
+  it('load() shows a cached cell at once and brings it up to date', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    let answer!: (c: unknown) => void
+    vi.mocked(MockApiClient.prototype.call).mockImplementation(async (tool: string) =>
+      tool === 'get_cell' ? new Promise(res => { answer = res }) : tool === 'traverse' ? { edges: [] } : { facts: [] })
+    const pending = store.load('a')
+    expect(store.currentId).toBe('a')
+    expect(store.loading).toBe(false)
+    expect(store.refreshing).toBe(true)
+    answer({ ...fullCell('a'), valid_until: '2026-02-01T00:00:00Z' })
+    await pending
+    expect(store.current?.cell.valid_until).toBe('2026-02-01T00:00:00Z')
+    expect(store.refreshing).toBe(false)
+  })
+
+  it('a failed update keeps the cached cell', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    vi.mocked(MockApiClient.prototype.call).mockRejectedValue(new Error('offline'))
+    await store.load('a')
+    expect(store.current?.cell.content).toBe('content of a')
+    expect(store.refreshing).toBe(false)
+  })
+
+  it('a revision that lands after the cell was closed does not reopen it', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    let answer!: (r: unknown) => void
+    vi.mocked(MockApiClient.prototype.call).mockImplementation(async (tool: string, args?: Record<string, unknown>) =>
+      tool === 'revise_cell' ? new Promise(res => { answer = res }) : fullCell(args?.cell_id as string))
+    const pending = store.revise('a', { content: 'neu' })
+    store.clear()
+    answer({ old_id: 'a', new_id: 'a2' })
+    await pending
+    expect(store.currentId).toBeNull()
+    expect(store.cache.get('a2')).toBeDefined()
+    expect(store.cache.get('a')?.cell.valid_until).toBeTruthy() // replaced
+  })
+
   it('load() clears a stale search score breakdown (L-F9)', async () => {
     stubApi()
     const store = useCellStore()

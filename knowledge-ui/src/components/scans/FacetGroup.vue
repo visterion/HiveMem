@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HmIcon from '../shell/HmIcon.vue'
 interface Opt { value: string; count: number }
-const props = defineProps<{ title: string; field: string; options: Opt[]; selected: Set<string>; labels?: Record<string,string>; max?: number }>()
+const props = defineProps<{ title: string; field: string; options: Opt[]; selected: Set<string>; labels?: Record<string,string>; max?: number; noCounts?: boolean }>()
 const emit = defineEmits<{ (e:'toggle', field:string, value:string): void }>()
 const { t, n } = useI18n()
 const open = ref(true); const showAll = ref(false)
@@ -17,7 +17,7 @@ const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.v
       <button v-for="o in shown" :key="o.value" :class="['facet-row', { on: selected.has(o.value) }]" :aria-pressed="selected.has(o.value)" @click="emit('toggle', field, o.value)">
         <span class="facet-box"><HmIcon v-if="selected.has(o.value)" name="check" :size="13" /></span>
         <span class="facet-lbl">{{ labels?.[o.value] ?? o.value }}</span>
-        <span class="facet-ct">{{ n(o.count) }}</span>
+        <span v-if="!noCounts" class="facet-ct">{{ n(o.count) }}</span>
       </button>
       <button v-if="max && opts.length > max" class="facet-more" @click="showAll=!showAll">{{ showAll ? t('scans.less') : t('scans.more', { n: opts.length - max }) }}</button>
     </template>

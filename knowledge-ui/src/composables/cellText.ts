@@ -10,18 +10,28 @@ interface TextCell {
   match?: SearchMatch
 }
 
+// Links and images; the address may hold one level of brackets.
+const LINK = /!?\[([^[\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g
+
 /** Markdown reduced to one line of words, for titles and snippets. */
 export function plainText(markdown: string): string {
   return markdown
+    // Long runs of the same character first: the patterns below would retry them at every step.
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/(?: ?\n)+ ?/g, '\n')
+    .replace(/([-*_`])\1{3,}/g, '$1$1$1')
     .replace(/\[page=\d+\]/gi, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, '$1') // links and images
-    .replace(/\|?\s*:?-{3,}:?\s*(?=\||$)/gm, ' ') // table rules
+    .replace(LINK, '$1')
+    .replace(LINK, '$1') // an image was the text of a link
+    .replace(/\|? ?:?-{3,}:? ?(?=\||$)/gm, ' ') // table rules
     .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, '') // headings, quotes, list marks
     .replace(/^\s*(?:-{3,}|\*{3,}|`{3,}.*)\s*$/gm, ' ') // rules and code fences
     .replace(/`+/g, '')
-    .replace(/(\*\*|__)(?=\S)(.+?)\1/g, '$2')
-    .replace(/^\s*(?:\|\s*)+|(?:\s*\|)+\s*$/gm, '') // outer table bars
-    .replace(/(?:\s*\|\s*)+/g, ' · ')
+    .replace(/\*\*(?=\S)(.+?)\*\*/g, '$1') // not __x__: here that is a name in code
+    .replace(/ {2,}/g, ' ')
+    .replace(/\|(?: ?\|)+/g, '|')
+    .replace(/^ ?\| ?| ?\| ?$/gm, '') // outer table bars
+    .replace(/ ?\| ?/g, ' · ')
     .replace(/\s+/g, ' ')
     .trim()
 }

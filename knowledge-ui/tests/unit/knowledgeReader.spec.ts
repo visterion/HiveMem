@@ -36,6 +36,8 @@ const press = async (key: string, on: EventTarget = document.body, init: Keyboar
 describe('KnowledgeReader', () => {
   let hits: any[]
   let failSearch: boolean
+  let slowCell: Record<string, Promise<any>>
+  let revise: () => Promise<any>
   beforeEach(() => {
     setActivePinia(createPinia())
     i18n.global.locale.value = 'de'
@@ -43,12 +45,15 @@ describe('KnowledgeReader', () => {
     resetApi()
     __resetKnowledgeSearch()
     failSearch = false
+    slowCell = {}
+    revise = async () => ({ old_id: 'a', new_id: 'a2' })
     hits = [cell('a'), cell('b'), cell('c')]
     vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string, args?: any) => {
       if (tool === 'list') return [{ value: 'work' }]
       if (tool === 'search') { if (failSearch) throw new Error('boom'); return hits }
       if (tool === 'facet_count') return { realm: [{ value: 'work', count: 3 }, { value: null, count: 1 }] }
-      if (tool === 'get_cell') return cell(args.cell_id)
+      if (tool === 'get_cell') return args.include?.length === 1 ? cell(args.cell_id) : slowCell[args.cell_id] ?? cell(args.cell_id)
+      if (tool === 'revise_cell') return revise()
       if (tool === 'traverse') return { edges: [{ id: 't', from_cell: 'z', to_cell: 'a', relation: 'builds_on', note: null }] }
       if (tool === 'entity_overview') return { facts: [] }
       if (tool === 'manage_tags') return { updated: 1 }
@@ -96,6 +101,7 @@ describe('KnowledgeReader', () => {
       failSearch = true
       const { w } = await mountAt()
       expect(w.get('[data-test="search-error"]').text()).toContain('Suche fehlgeschlagen')
+      expect(w.text()).not.toContain('Zuletzt hinzugefügt')
       failSearch = false
       await w.get('[data-test="search-error"] button').trigger('click')
       await flushPromises()
@@ -108,6 +114,13 @@ describe('KnowledgeReader', () => {
       await mountAt('/?realm=work')
       expect([...s.facets.realm]).toEqual(['work'])
       expect(s.facets.tag.size).toBe(0)
+    })
+
+    it('drops ?realm= once the choice of realms differs from it', async () => {
+      const { router } = await mountAt('/?realm=work')
+      expect(router.currentRoute.value.query.realm).toBe('work')
+      useKnowledgeSearch().toggleFacet('realm', 'home'); await flushPromises()
+      expect(router.currentRoute.value.query.realm).toBeUndefined()
     })
 
     it('Ctrl+K puts the cursor into the search field', async () => {
@@ -188,6 +201,71 @@ describe('KnowledgeReader', () => {
     })
   })
 
+  describe('slow load', () => {
+    const later = () => { let resolve!: (c: any) => void; const promise = new Promise<any>(r => { resolve = r }); return { promise, resolve } }
+
+    const ways: [string, (w: any, router: any) => Promise<unknown>][] = [
+      ['the close button', w => w.get('[data-test="reader-close"]').trigger('click')],
+      ['Escape', () => press('Escape')],
+      ['Back', async (_w, router) => { router.back() }],
+    ]
+    it.each(ways)('%s closes a cell that is still loading, for good', async (_name, leave) => {
+      const slow = later()
+      slowCell.z = slow.promise
+      const { w, router } = await mountAt('/')
+      await router.push('/?cell=z'); await flushPromises()
+      expect(w.find('[data-test="reader-skeleton"]').exists()).toBe(true)
+      await leave(w, router); await flushPromises()
+      expect(w.find('.cell-overlay').exists()).toBe(false)
+      expect(router.currentRoute.value.query.cell).toBeUndefined()
+      slow.resolve(cell('z')); await flushPromises()
+      expect(w.find('.cell-overlay').exists()).toBe(false)
+      expect(router.currentRoute.value.query.cell).toBeUndefined()
+    })
+
+    it('a cell cannot be edited while another one is on its way', async () => {
+      const slow = later()
+      slowCell.z = slow.promise
+      const { w } = await mountAt()
+      await w.findAll('.row')[0].trigger('click'); await flushPromises()
+      expect(w.get('[data-test="reader-edit"]').attributes('disabled')).toBeUndefined()
+      await w.get('[data-test="tunnel-open"]').trigger('click'); await flushPromises()
+      expect(w.get('[data-test="reader-edit"]').attributes('disabled')).toBeDefined()
+      slow.resolve(cell('z')); await flushPromises()
+      expect(w.get('.title').text()).toBe('Thema z')
+      expect(w.get('[data-test="reader-edit"]').attributes('disabled')).toBeUndefined()
+    })
+
+    it('a link that fails leaves the open cell, and the next hit still replaces the address', async () => {
+      const { w, router } = await mountAt()
+      await w.findAll('.row')[0].trigger('click'); await flushPromises()
+      slowCell.z = Promise.reject(new Error('gone')); slowCell.z.catch(() => {})
+      await w.get('[data-test="tunnel-open"]').trigger('click'); await flushPromises()
+      expect(router.currentRoute.value.query.cell).toBe('a')
+      const push = vi.spyOn(router, 'push')
+      await press('ArrowRight')
+      expect(router.currentRoute.value.query.cell).toBe('b')
+      expect(push).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('replaced versions', () => {
+    it('says that a version was replaced and does not offer to edit it', async () => {
+      slowCell.z = Promise.resolve(cell('z', { valid_until: '2026-01-05T00:00:00Z' }))
+      const { w } = await mountAt('/?cell=z')
+      expect(w.get('[data-test="cell-replaced"]').text()).toContain('Diese Fassung wurde ersetzt')
+      expect(w.get('[data-test="reader-edit"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('an end in the future is not a replacement', async () => {
+      slowCell.z = Promise.resolve(cell('z', { valid_until: '2999-01-05T00:00:00Z' }))
+      const { w } = await mountAt('/?cell=z')
+      expect(w.get('[data-test="cell-replaced"]').text()).toContain('05.01.2999')
+      expect(w.get('[data-test="cell-replaced"]').text()).not.toContain('ersetzt')
+      expect(w.get('[data-test="reader-edit"]').attributes('disabled')).toBeDefined()
+    })
+  })
+
   describe('unsaved draft', () => {
     /** The editor with a changed text; CodeMirror itself is covered by e2e. */
     async function edit() {
@@ -199,6 +277,7 @@ describe('KnowledgeReader', () => {
       await flushPromises()
       return r
     }
+    const save = (w: any) => w.get('[data-test="cell-editor-save"]').trigger('click')
     const asked = (w: any) => w.find('[data-test="discard-confirm"]').exists()
 
     const exits: [string, (r: Awaited<ReturnType<typeof edit>>) => Promise<unknown>][] = [
@@ -218,6 +297,47 @@ describe('KnowledgeReader', () => {
       await leave(r); await flushPromises()
       await r.w.get('[data-test="discard-confirm"]').trigger('click'); await flushPromises()
       expect(r.w.find('[data-test="reader-editing"]').exists()).toBe(false)
+    })
+
+    it('"Neue Zelle" asks first', async () => {
+      const { w } = await edit()
+      await w.get('[data-test="reader-new"]').trigger('click'); await flushPromises()
+      expect(w.find('[data-test="new-cell-dialog"]').exists()).toBe(false)
+      await w.get('[data-test="discard-confirm"]').trigger('click'); await flushPromises()
+      expect(w.find('[data-test="new-cell-dialog"]').exists()).toBe(true)
+    })
+
+    it('Back during a save waits for it, then closes and stays closed', async () => {
+      const { w, router } = await edit()
+      let done!: (r: any) => void
+      revise = () => new Promise(r => { done = r })
+      await save(w)
+      router.back(); await flushPromises()
+      expect(asked(w)).toBe(false)
+      done({ old_id: 'a', new_id: 'a2' }); await flushPromises()
+      expect(w.find('.cell-overlay').exists()).toBe(false)
+      expect(router.currentRoute.value.query.cell).toBeUndefined()
+      expect(useKnowledgeSearch().results.value[0].id).toBe('a2')
+    })
+
+    it('Back during a save that fails keeps the draft', async () => {
+      const { w, router } = await edit()
+      let fail!: (e: Error) => void
+      revise = () => new Promise((_, r) => { fail = r })
+      await save(w)
+      router.back(); await flushPromises()
+      fail(new Error('boom')); await flushPromises()
+      expect(w.find('[data-test="reader-editing"]').exists()).toBe(true)
+      expect(router.currentRoute.value.query.cell).toBe('a')
+      expect(w.get('[data-test="reader-save-error"]').text()).toContain('konnte nicht gespeichert werden')
+    })
+
+    it('a cell that was revised elsewhere: the draft stays and the message says what to do', async () => {
+      const { w } = await edit()
+      revise = async () => { throw new Error('Cell a not found or already revised') }
+      await save(w); await flushPromises()
+      expect(w.get('[data-test="reader-save-error"]').text()).toMatch(/Kopiere deinen Text.*aktuelle Fassung/)
+      expect(w.find('.cm-editor').exists()).toBe(true)
     })
 
     it('arrow keys do nothing while editing', async () => {
