@@ -88,6 +88,28 @@ describe('auth.init() re-checks the current route once the role resolves (E5)', 
     vi.restoreAllMocks()
   })
 
+  it('redirects even when wake_up answers before the first navigation is done', async () => {
+    vi.resetModules() // a router that has not navigated yet, as after a page load
+    const fresh = {
+      ...await import('../../src/router'), ...await import('../../src/stores/auth'), ...await import('pinia'),
+      ...await import('../../src/api/mockClient'),
+    }
+    fresh.setActivePinia(fresh.createPinia())
+    vi.spyOn(fresh.MockApiClient.prototype, 'call').mockResolvedValue({ role: 'writer', identity: 'me' })
+    let arrive!: () => void
+    const chunk = new Promise<void>(r => { arrive = r })
+    fresh.router.beforeResolve(() => chunk)
+    void fresh.router.push('/queen')
+    await new Promise(r => setTimeout(r, 0)) // past adminGuard, which does not know the role yet
+    const done = fresh.useAuthStore().init()
+    await new Promise(r => setTimeout(r, 20))
+    arrive()
+    await fresh.router.isReady()
+    await done
+    expect(fresh.router.currentRoute.value.name).toBe('search')
+    vi.restoreAllMocks()
+  })
+
   it('does not redirect when wake_up resolves an admin role', async () => {
     vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) => {
       if (tool === 'wake_up') return { role: 'admin', identity: 'me' }

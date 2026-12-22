@@ -31,6 +31,8 @@ export const useAuthStore = defineStore('auth', {
       // cycle (router.ts imports useAuthStore).
       if (this.role !== 'admin') {
         const { router } = await import('../router')
+        // wake_up can answer before the first navigation has set the current route.
+        await router.isReady().catch(() => {})
         if (router.currentRoute.value.meta.role === 'admin') {
           await router.replace({ name: 'search' })
         }
