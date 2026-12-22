@@ -51,6 +51,44 @@ describe.each(['dark', 'light'] as const)('text tokens in the %s theme', (theme)
   })
 })
 
+// Every text colour that sits on a tint, with the tint as written in the component and the
+// surfaces under it. '18% --x' stands for color-mix(in srgb, var(--x) 18%, transparent).
+const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: string[]][] = [
+  ['DocTable selected row', ['--text-0', '--text-1'], '--honey-dim', ['--bg-0']],
+  ['DocTable committed badge', ['--good-text'], 'rgba(34, 197, 94, 0.12)', ['--bg-0']],
+  ['DocTable pending badge', ['--honey-text'], 'rgba(229, 160, 0, 0.15)', ['--bg-0']],
+  ['DocTable rejected badge', ['--danger-text'], 'rgba(239, 68, 68, 0.12)', ['--bg-0']],
+  ['DocCard pending badge', ['--warn-text'], '18% --warn', ['--bg-1']],
+  ['DocCard rejected badge', ['--danger-text'], '18% --danger', ['--bg-1']],
+  ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0']],
+  ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
+  ['ScansPanel active view', ['--text-0', '--honey-text'], '--honey-dim', ['--bg-1']],
+  ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2']],
+  ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2']],
+  ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1']],
+  ['CellEditor added line', ['--good-text'], 'rgba(80, 200, 120, .14)', ['--bg-0', '--bg-1', '--bg-2']],
+  ['CellEditor removed line', ['--danger-text'], 'rgba(230, 90, 90, .14)', ['--bg-0', '--bg-1', '--bg-2']],
+]
+
+describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (theme) => {
+  const t = themes[theme]
+  function tintColor(tint: string): string {
+    const mixed = tint.match(/^(\d+)% (--[\w-]+)$/)
+    if (!mixed) return t[tint] ?? tint
+    const n = parseInt(t[mixed[2]].slice(1), 16)
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Number(mixed[1]) / 100})`
+  }
+
+  it.each(TINTED_TEXT)('%s', (_where, texts, tint, surfaces) => {
+    for (const surface of surfaces) {
+      const bg = flatten(tintColor(tint), t[surface])
+      for (const text of texts) {
+        expect(contrastRatio(t[text], bg), `${text} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+})
+
 describe('stylesheets', () => {
   it('style.css sets no font and no colour', () => {
     expect(styleCss).not.toMatch(/(^|[\s;{])(font[\w-]*|color|background[\w-]*)\s*:/)

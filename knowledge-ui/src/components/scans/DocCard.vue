@@ -166,4 +166,7 @@ function formatDate(iso: string): string {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
   color: var(--danger-text);
 }
+
+/* Half of 44px minus half of the 24px mark: the touch area ends at the card edge, which clips it. */
+@media (pointer:coarse) { .dc-check { top: 10px; right: 10px; } }
 </style>
