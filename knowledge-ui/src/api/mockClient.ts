@@ -51,7 +51,7 @@ export class MockApiClient implements ApiClient {
       wake_up: () => this.wakeUp(),
       list: (args: { realm?: string }) => this.listRealms(args),
       search: (args: { query?: string; limit?: number }) => this.search(args),
-      get_cell: (args: { cell_id: string }) => this.getCell(args),
+      get_cell: (args: { cell_id: string; include?: string[] }) => this.getCell(args),
       // entity_overview returns { cells, facts, tunnels }; the mock only needs to keep the
       // UI functional, so a facts-only shape (via quickFacts) is fine for all depths.
       entity_overview: (a: any) => ({ cells: [], facts: this.quickFacts(a), tunnels: [] }),
@@ -344,10 +344,15 @@ export class MockApiClient implements ApiClient {
     return { updated }
   }
 
-  private getCell(args: { cell_id: string }): Cell {
+  // Mirrors CellFieldSelection.forGetCell: `include` replaces the default field set, and the
+  // defaults leave out content, valid_from and valid_until.
+  private getCell(args: { cell_id: string; include?: string[] }): Partial<Cell> {
     const c = mockPalace.cells.find(x => x.id === args.cell_id)
     if (!c) throw new Error(`Cell not found: ${args.cell_id}`)
-    return c
+    const fields = new Set(['id', 'realm', 'signal', 'topic', ...(args.include
+      ?? ['summary', 'key_points', 'insight', 'tags', 'importance', 'status', 'created_at', 'attachments'])])
+    return Object.fromEntries(Object.entries({ ...c, attachments: c.attachments ?? [] })
+      .filter(([k]) => fields.has(k)))
   }
 
   // Insert a brand-new cell. Mirrors the real add_cell contract, which returns

@@ -27,7 +27,7 @@ describe('cell store addCell()', () => {
   it('passes the chosen layers through and the new cell is retrievable', async () => {
     const store = useCellStore()
     const res = await store.addCell({ content: 'body', realm: 'personal', summary: 'a summary' })
-    const c = await useApi().call<Cell>('get_cell', { cell_id: res.id })
+    const c = await useApi().call<Cell>('get_cell', { cell_id: res.id, include: ['content', 'summary'] })
     expect(c.content).toBe('body')
     expect(c.realm).toBe('personal')
     expect(c.summary).toBe('a summary')

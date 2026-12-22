@@ -4,6 +4,18 @@ import { useRealmsStore } from './realms'
 import type { Cell, Fact, Tunnel, SearchResult } from '../api/types'
 import type { ParsedNote } from '../composables/obsidianImport'
 
+// Every field the UI shows or edits. get_cell's default field set has neither content nor
+// validity dates, and an editor seeded without content overwrites the real text on save:
+// always read a cell through fetchCell().
+const CELL_FIELDS = [
+  'realm', 'signal', 'topic', 'content', 'summary', 'key_points', 'insight', 'tags', 'importance',
+  'status', 'created_at', 'valid_from', 'valid_until', 'attachments',
+] as const satisfies readonly (keyof Cell)[]
+
+function fetchCell(id: string): Promise<Cell> {
+  return useApi().call<Cell>('get_cell', { cell_id: id, include: [...CELL_FIELDS] })
+}
+
 type CellEntry = { cell: Cell; facts: Fact[]; tunnels: Tunnel[] }
 
 // Fill fields the cached row is missing (undefined) from a richer row, without
@@ -61,7 +73,7 @@ export const useCellStore = defineStore('cell', {
         if (!this.cache.has(id)) {
           const api = useApi()
           const [cell, tunnels] = await Promise.all([
-            api.call<Cell>('get_cell', { cell_id: id }),
+            fetchCell(id),
             api.call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 })
               .then(r => r.edges ?? [])
               .catch(() => [])
@@ -111,9 +123,8 @@ export const useCellStore = defineStore('cell', {
     async ensureAttachments(id: string) {
       const entry = this.cache.get(id)
       if (!entry) return
-      const c = entry.cell as Partial<Cell>
-      if (c.attachments !== undefined && c.content !== undefined && c.tags !== undefined) return
-      const full = await useApi().call<Cell>('get_cell', { cell_id: id }).catch(() => null)
+      if (CELL_FIELDS.every(f => entry.cell[f] !== undefined)) return
+      const full = await fetchCell(id).catch(() => null)
       const current = this.cache.get(id)
       if (full && current) {
         fillMissingFields(current.cell, full)
@@ -252,7 +263,7 @@ export const useCellStore = defineStore('cell', {
         ...(opts.summary !== undefined ? { new_summary: opts.summary } : {})
       })
       const prev = this.cache.get(oldId)
-      let newCell = await api.call<Cell>('get_cell', { cell_id: res.new_id }).catch(() => null)
+      let newCell = await fetchCell(res.new_id).catch(() => null)
       if (!newCell && prev) {
         newCell = { ...prev.cell, id: res.new_id, content: opts.content, summary: opts.summary ?? prev.cell.summary }
       }

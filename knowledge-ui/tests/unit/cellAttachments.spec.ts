@@ -33,7 +33,7 @@ describe('cell store ensureAttachments', () => {
 
     await store.ensureAttachments('c1')
 
-    expect(spy).toHaveBeenCalledWith('get_cell', { cell_id: 'c1' })
+    expect(spy).toHaveBeenCalledWith('get_cell', { cell_id: 'c1', include: expect.arrayContaining(['attachments', 'content']) })
     expect(store.current?.cell.attachments).toEqual([
       { id: 'a1', mime_type: 'application/pdf', original_filename: 'huk.pdf', size_bytes: 10 },
     ])

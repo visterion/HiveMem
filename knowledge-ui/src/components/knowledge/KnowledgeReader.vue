@@ -38,6 +38,8 @@ const creating = ref(false)
 const importing = ref(false)
 const saving = ref(false)
 const saveError = ref(false)
+// Search rows carry no attachments, and any row may be partial.
+watch(() => cellStore.currentId, id => { if (id) void cellStore.ensureAttachments(id) }, { immediate: true })
 watch(() => cell.value?.id, () => { tab.value = 'summary'; editing.value = false; saveError.value = false })
 
 // Deep link: /?cell=<id> restores the selected cell on a fresh page load.
@@ -189,7 +191,7 @@ function openDoc() { if (cellStore.currentId) reader.openReader(cellStore.curren
         <span v-if="cell.signal" class="chip">{{ cell.signal }}</span>
         <span class="chip honey">★ {{ cell.importance }}</span>
         <button v-if="hasDoc" class="chip honey doc" @click="openDoc">{{ t('reader.openReader') }}</button>
-        <button v-if="!editing" class="chip doc" data-test="reader-edit" @click="startEdit">📝 {{ t('editor.edit') }}</button>
+        <button v-if="!editing" class="chip doc" data-test="reader-edit" :disabled="cell.content === undefined" @click="startEdit">📝 {{ t('editor.edit') }}</button>
         <button v-if="!editing" class="chip doc" data-test="reader-new" @click="creating = true">＋ {{ t('editor.newCell') }}</button>
         <button v-if="!editing" class="chip doc" data-test="reader-export" @click="exportMarkdown">📤 {{ t('editor.exportMd') }}</button>
         <button v-if="!editing" class="chip doc" data-test="reader-import" @click="importing = true">📥 {{ t('editor.importVault') }}</button>
@@ -279,6 +281,7 @@ function openDoc() { if (cellStore.currentId) reader.openReader(cellStore.curren
   border:1px solid var(--line); display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .chip.honey { background:var(--honey-dim); color:var(--honey-text); border-color:var(--line-honey); }
 .chip.doc { cursor:pointer; }
+.chip.doc:disabled { opacity:.5; cursor:default; }
 .title { font-size:30px; line-height:1.18; margin:0 0 22px; }
 .tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); }
 .tab { padding:9px 13px 11px; font-size:13px; color:var(--text-2); position:relative; font-weight:500; background:none; border:none; cursor:pointer; }
