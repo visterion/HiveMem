@@ -1,5 +1,5 @@
-import { inject, onScopeDispose, ref, type Ref } from 'vue'
-import { routerKey } from 'vue-router'
+import { onScopeDispose, ref, type Ref } from 'vue'
+import { useLeaveGuard } from './useLeaveGuard'
 
 export interface DraftGuard {
   /** True while the user is being asked; render DiscardDraftDialog on it. */
@@ -13,7 +13,7 @@ export interface DraftGuard {
 /**
  * Protects unsaved text. The host calls confirmDiscard() before its own exits (close button,
  * Escape, backdrop, opening another cell); leaving the page (route path) and closing the tab
- * are covered here. Query-only navigations pass, because ?cell= only mirrors the selection.
+ * are covered here (useLeaveGuard).
  */
 export function useDraftGuard(isDirty: () => boolean): DraftGuard {
   const asking = ref(false)
@@ -33,20 +33,8 @@ export function useDraftGuard(isDirty: () => boolean): DraftGuard {
     return new Promise((resolve) => { pending = resolve })
   }
 
-  // Optional: components using this are also mounted without a router (unit tests).
-  const removeRouteGuard = inject(routerKey, null)?.beforeEach((to, from) =>
-    to.path === from.path ? true : confirmDiscard())
-
-  function onBeforeUnload(e: BeforeUnloadEvent) {
-    if (isDirty()) e.preventDefault()
-  }
-  window.addEventListener('beforeunload', onBeforeUnload)
-
-  onScopeDispose(() => {
-    window.removeEventListener('beforeunload', onBeforeUnload)
-    removeRouteGuard?.()
-    answer(true) // saved while the question was open: nothing left to protect
-  })
+  useLeaveGuard(isDirty, confirmDiscard)
+  onScopeDispose(() => answer(true)) // saved while the question was open: nothing left to protect
 
   return { asking, confirmDiscard, answer }
 }
