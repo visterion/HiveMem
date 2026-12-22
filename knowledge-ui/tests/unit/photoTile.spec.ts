@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { i18n } from '../../src/i18n'
 import PhotoTile from '../../src/components/media/PhotoTile.vue'
 
 const item = {
@@ -10,27 +11,34 @@ const item = {
   thumbnail_uri: null, content_uri: null,
 }
 
+function mountTile(overrides = {}) {
+  i18n.global.locale.value = 'de'
+  return mount(PhotoTile, { props: { item: { ...item, ...overrides } }, global: { plugins: [i18n] } })
+}
+
 describe('PhotoTile', () => {
   it('renders an img pointing at the attachment thumbnail endpoint', () => {
-    const w = mount(PhotoTile, { props: { item } })
+    const w = mountTile()
     const img = w.find('img')
     expect(img.exists()).toBe(true)
     expect(img.attributes('src')).toBe('/api/attachments/att-ph1/thumbnail')
   })
 
-  it('has a deterministic gradient background on the button', () => {
-    const w = mount(PhotoTile, { props: { item } })
-    expect(w.find('button.photo').attributes('style')).toContain('linear-gradient')
+  it('shows a placeholder icon instead of a broken image after a load error', async () => {
+    const w = mountTile()
+    expect(w.find('[data-test="photo-failed"]').exists()).toBe(false)
+    await w.find('img').trigger('error')
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.find('[data-test="photo-failed"]').exists()).toBe(true)
   })
 
-  it('hides the img after a load error (gradient remains)', async () => {
-    const w = mount(PhotoTile, { props: { item } })
-    await w.find('img').trigger('error')
-    expect(w.find('img').classes()).toContain('hidden')
+  it('has a name for screen readers', () => {
+    expect(mountTile().get('button').attributes('aria-label')).toBe('Foto 1')
+    expect(mountTile({ summary: null }).get('button').attributes('aria-label')).toBe('Foto')
   })
 
   it('emits open on click', async () => {
-    const w = mount(PhotoTile, { props: { item } })
+    const w = mountTile()
     await w.find('button.photo').trigger('click')
     expect(w.emitted('open')).toBeTruthy()
   })

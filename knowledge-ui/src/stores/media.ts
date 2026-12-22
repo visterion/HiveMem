@@ -63,6 +63,7 @@ export const useMediaStore = defineStore('media', {
     async loadMore() {
       if (!this.loaded || this.loading || !this.hasMore) return
       this.loading = true
+      this.error = null
       try {
         const rows = await useApi().call<MediaItem[]>('list_media', {
           sort: 'newest', limit: PAGE_SIZE, offset: this.photos.length,
@@ -92,12 +93,12 @@ export const useMediaStore = defineStore('media', {
     openLightbox(index: number) { this.lightboxIndex = index },
     closeLightbox() { this.lightboxIndex = null },
     next() {
-      if (this.lightboxIndex == null || this.photos.length === 0) return
-      this.lightboxIndex = (this.lightboxIndex + 1) % this.photos.length
+      if (this.lightboxIndex == null || this.lightboxIndex >= this.photos.length - 1) return
+      this.lightboxIndex++
     },
     prev() {
-      if (this.lightboxIndex == null || this.photos.length === 0) return
-      this.lightboxIndex = (this.lightboxIndex - 1 + this.photos.length) % this.photos.length
+      if (!this.lightboxIndex) return // closed or on the first photo
+      this.lightboxIndex--
     },
   },
 })

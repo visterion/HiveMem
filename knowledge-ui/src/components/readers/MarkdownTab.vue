@@ -14,7 +14,7 @@ const md = new MarkdownIt({
   breaks: false,
   highlight(str, lang) {
     if (lang && hljs.getLanguage(lang)) {
-      try { return hljs.highlight(str, { language: lang }).value } catch {}
+      try { return `<pre class="hl"><code class="hljs">${hljs.highlight(str, { language: lang }).value}</code></pre>` } catch {}
     }
     return ''
   }
@@ -58,10 +58,28 @@ const html = computed(() => md.render(props.content || ''))
 </template>
 
 <style scoped>
-.md { max-width:720px; margin:0 auto; font-family:Georgia,'Charter',serif; font-size:17px; line-height:1.65; color:#e8e8ea; padding:20px 0; }
-.md :deep(h1), .md :deep(h2) { border-bottom:1px solid #2a2a3a; padding-bottom:4px; }
-.md :deep(pre) { background:#0b0b15; padding:12px; border-radius:6px; overflow-x:auto; }
-.md :deep(blockquote) { border-left:3px solid #4dc4ff; padding-left:12px; color:#4dc4ff; font-style:italic; }
-.md :deep(code):not(pre code) { background:#1a1a2a; padding:2px 5px; border-radius:3px; font-size:0.9em; }
-.md :deep(hr.page-sep) { border:none; border-top:1px dashed #2a2a3a; margin:22px 0 8px; }
+.md { width:100%; max-width:720px; margin:0 auto; font-family:var(--font-sans); font-size:var(--fs-body); line-height:1.6;
+  color:var(--text-0); overflow-wrap:break-word; }
+.md :deep(:is(h1, h2, h3, h4)) { font-family:var(--font-display); line-height:1.25; margin:1.4em 0 .5em; }
+.md :deep(h1) { font-size:var(--fs-h2); }
+.md :deep(h2) { font-size:var(--fs-h3); }
+.md :deep(:is(h3, h4, h5, h6)) { font-size:var(--fs-body); }
+.md :deep(:is(h1, h2)) { border-bottom:1px solid var(--line-2); padding-bottom:6px; }
+.md :deep(> :first-child) { margin-top:0; }
+.md :deep(:is(p, ul, ol, pre, blockquote, table)) { margin:0 0 1em; }
+.md :deep(:is(ul, ol)) { padding-left:1.5em; }
+.md :deep(a) { color:var(--cyber-text); }
+.md :deep(pre) { background:var(--bg-3); border:1px solid var(--line); padding:12px 14px; border-radius:var(--radius-sm); overflow-x:auto; font-size:var(--fs-small); }
+/* highlight.js/github-dark needs a dark block in both themes */
+.md :deep(pre.hl) { background:#0b0b15; color:#e6edf3; }
+.md :deep(pre.hl code.hljs) { padding:0; background:none; }
+.md :deep(:is(code, pre)) { font-family:var(--font-mono); }
+.md :deep(blockquote) { border-left:3px solid var(--honey); margin-left:0; padding-left:14px; color:var(--text-1); }
+.md :deep(blockquote > :last-child) { margin-bottom:0; }
+.md :deep(code):not(pre code) { background:var(--bg-3); border:1px solid var(--line); padding:1px 5px; border-radius:4px; font-size:.9em; }
+.md :deep(table) { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; }
+.md :deep(:is(th, td)) { border:1px solid var(--line-2); padding:6px 10px; text-align:left; }
+.md :deep(img) { max-width:100%; }
+.md :deep(hr) { border:none; border-top:1px dashed var(--line-2); margin:22px 0 8px; }
+.md :deep(.katex-display) { overflow-x:auto; overflow-y:hidden; }
 </style>

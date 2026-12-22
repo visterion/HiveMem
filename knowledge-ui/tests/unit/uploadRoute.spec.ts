@@ -55,6 +55,54 @@ describe('UploadRoute', () => {
     expect(w.get('[data-test="upload-empty"]').isVisible()).toBe(true)
   })
 
+  function drop(files: File[]) {
+    const e = new Event('drop', { bubbles: true, cancelable: true }) as any
+    e.dataTransfer = { types: ['Files'], files }
+    return e as Event
+  }
+
+  it('picks files with the buttons on the page itself', async () => {
+    const w = mount(UploadRoute, g)
+    const enqueue = vi.spyOn(useUploadsStore(), 'enqueue').mockImplementation(() => {})
+    for (const [button, input] of [['upload-choose', 'upload-file'], ['upload-camera', 'upload-camera-input']]) {
+      const el = w.get(`[data-test="${input}"]`).element as HTMLInputElement
+      const click = vi.spyOn(el, 'click').mockImplementation(() => {})
+      await w.get(`[data-test="${button}"]`).trigger('click')
+      expect(click).toHaveBeenCalled()
+      const file = new File(['a'], 'a.pdf', { type: 'application/pdf' })
+      Object.defineProperty(el, 'files', { value: [file], configurable: true })
+      await w.get(`[data-test="${input}"]`).trigger('change')
+      expect(enqueue).toHaveBeenLastCalledWith([file])
+    }
+  })
+
+  it('uploads dropped PDFs and images and names what it skipped', async () => {
+    const w = mount(UploadRoute, { ...g, attachTo: document.body })
+    const enqueue = vi.spyOn(useUploadsStore(), 'enqueue').mockImplementation(() => {})
+    const pdf = new File(['a'], 'a.pdf', { type: 'application/pdf' })
+    const heic = new File(['a'], 'b.HEIC', { type: '' }) // several browsers know no type for HEIC
+    const zip = new File(['a'], 'c.zip', { type: 'application/zip' })
+    const e = drop([pdf, heic, zip])
+    w.get('[data-test="upload-drop"]').element.dispatchEvent(e)
+    await w.vm.$nextTick()
+    expect(e.defaultPrevented).toBe(true)
+    expect(enqueue).toHaveBeenCalledWith([pdf, heic])
+    expect(w.get('[data-test="upload-skipped"]').text()).toContain('c.zip')
+    w.unmount()
+  })
+
+  it('accepts a drop anywhere on the page, so a near miss does not open the file', async () => {
+    const w = mount(UploadRoute, g)
+    const enqueue = vi.spyOn(useUploadsStore(), 'enqueue').mockImplementation(() => {})
+    const e = drop([new File(['a'], 'a.png', { type: 'image/png' })])
+    window.dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(true)
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    w.unmount()
+    window.dispatchEvent(drop([new File(['a'], 'a.png', { type: 'image/png' })]))
+    expect(enqueue).toHaveBeenCalledTimes(1)
+  })
+
   it('renders a row per job with its status', async () => {
     const w = mount(UploadRoute, g)
     const s = useUploadsStore()
