@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { defineComponent } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Reader from '../../src/components/Reader.vue'
 import { i18n } from '../../src/i18n'
 import { useReaderStore } from '../../src/stores/reader'
 import { useCellStore } from '../../src/stores/cell'
+import { useEscapeLayer } from '../../src/composables/useEscapeLayer'
 
 vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: { workerSrc: '' },
@@ -79,5 +81,30 @@ describe('Reader', () => {
     expect(w.get('[data-test="reader-title"]').text()).toBe('A very long synthetic document title')
     expect(w.html()).not.toContain('mdi-pencil')
     w.unmount()
+  })
+
+  it('Escape closes the reader through history, not the layer below it', async () => {
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+    back.mockClear()
+    const cell = useCellStore()
+    cell.cache.set('c1', { cell: { id: 'c1', content: 'x', attachments: [] } as any, facts: [], tunnels: [] })
+    cell.currentId = 'c1'
+    const w = mount(Reader, { global: { plugins: [i18n], stubs: { teleport: true } } })
+    const below = vi.fn()
+    const lower = mount(defineComponent({ setup() { useEscapeLayer(below); return () => null } }))
+    const escape = () => document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+
+    useReaderStore().openReader('c1')
+    await flushPromises()
+    escape()
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(below).not.toHaveBeenCalled()
+
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    escape()
+    expect(below).toHaveBeenCalledTimes(1)
+    lower.unmount(); w.unmount(); back.mockRestore()
   })
 })
