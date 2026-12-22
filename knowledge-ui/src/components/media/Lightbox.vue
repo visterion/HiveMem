@@ -112,6 +112,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .lb-meta { flex:1; padding:26px; max-width:320px; }
 .osm-link { color:var(--honey-text); text-decoration:none; }
 .osm-link:hover { text-decoration:underline; }
+@media (pointer:coarse) {
+  .osm-link { display:inline-flex; align-items:center; min-width:var(--tap); min-height:var(--tap); }
+}
 
 @media (max-width: 700px) {
   /* Side-by-side stage (image | EXIF column) cannot fit a phone: stack it,
