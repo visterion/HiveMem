@@ -48,7 +48,7 @@ test.describe('cell editor (SP4)', () => {
     await expect(page.locator('[data-test="cell-editor-save"]')).toBeDisabled()
   })
 
-  test('cancel leaves the cell unchanged and exits edit mode', async ({ page }) => {
+  test('cancel asks, then leaves the cell unchanged and exits edit mode', async ({ page }) => {
     await gotoMock(page, '/')
     await openFirstCell(page)
     await page.locator('[data-test="reader-edit"]').click()
@@ -56,6 +56,7 @@ test.describe('cell editor (SP4)', () => {
     await cm.click()
     await page.keyboard.type('throwaway text')
     await page.locator('[data-test="cell-editor-cancel"]').click()
+    await page.locator('[data-test="discard-confirm"]').click()
     await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
     await expect(page.locator('[data-test="reader-edit"]')).toBeVisible()
   })
