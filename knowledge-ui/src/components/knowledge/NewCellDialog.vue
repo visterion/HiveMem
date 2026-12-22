@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCellStore } from '../../stores/cell'
 import CellEditor from './CellEditor.vue'
+import { useSignalLabel } from '../../composables/useSignalLabel'
 import DialogShell from './DialogShell.vue'
 import RealmField from './RealmField.vue'
 
@@ -12,6 +13,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const signalLabel = useSignalLabel()
 const cellStore = useCellStore()
 
 // Signal is a fixed enum on the backend.
@@ -76,13 +78,13 @@ async function onCreate(content: string) {
         <span class="nc-label">{{ t('editor.signal') }}</span>
         <select v-model="signal" class="nc-input" data-test="new-cell-signal">
           <option value="">{{ t('editor.signalNone') }}</option>
-          <option v-for="s in SIGNALS" :key="s" :value="s">{{ s }}</option>
+          <option v-for="s in SIGNALS" :key="s" :value="s">{{ signalLabel(s) }}</option>
         </select>
       </label>
       <label class="nc-field">
         <span class="nc-label">{{ t('editor.importance') }}</span>
         <select v-model.number="importance" class="nc-input" data-test="new-cell-importance">
-          <option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ '★'.repeat(n) }} {{ n }}</option>
+          <option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ t('inspector.importanceOf', { n }) }}</option>
         </select>
       </label>
     </div>

@@ -53,7 +53,7 @@ onBeforeUnmount(close)
 </template>
 <style scoped>
 .sortmenu { position:relative; flex:none; }
-.sort-btn { display:inline-flex; align-items:center; gap:7px; min-height:38px; white-space:nowrap; font-size:var(--fs-small); color:var(--text-1); padding:0 11px; border-radius:9px; border:1px solid var(--line-2); background:var(--bg-2); cursor:pointer; }
+.sort-btn { display:inline-flex; align-items:center; gap:7px; min-height:40px; white-space:nowrap; font-size:var(--fs-small); color:var(--text-1); padding:0 11px; border-radius:9px; border:1px solid var(--line-2); background:var(--bg-2); cursor:pointer; }
 .sort-btn:disabled { cursor:default; background:none; border-color:var(--line); color:var(--text-2); }
 .sort-btn:hover:not(:disabled) { color:var(--text-0); background:var(--bg-3); }
 .sort-btn svg { flex:none; }

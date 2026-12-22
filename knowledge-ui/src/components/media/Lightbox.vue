@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { MediaItem } from '../../api/types'
 import { useCanvasStore } from '../../stores/canvas'
+import { formatDay } from '../../composables/cellText'
 import HmIcon from '../shell/HmIcon.vue'
 
 const props = withDefaults(defineProps<{ item: MediaItem; hasPrev?: boolean; hasNext?: boolean }>(),
@@ -40,7 +41,7 @@ const details = computed(() => {
     { key: 'resolution', value: !!(i.width && i.height) && `${i.width} × ${i.height}` },
     { key: 'location', value: i.place_name || (!!osmHref.value && `${i.gps_lat}, ${i.gps_lon}`), href: osmHref.value },
     { key: 'size', value: !!i.size_bytes && `${(i.size_bytes / 1_048_576).toLocaleString(locale.value, { maximumFractionDigits: 1 })} MB` },
-    { key: i.taken_at ? 'takenAt' : 'addedAt', value: !!date && new Date(date).toLocaleDateString(locale.value) },
+    { key: i.taken_at ? 'takenAt' : 'addedAt', value: formatDay(date, locale.value) ?? false },
   ]
   return rows.filter(r => r.value)
 })
@@ -92,7 +93,7 @@ onBeforeUnmount(() => {
           @load="imgState = 'loaded'" @error="imgState = 'failed'"
         />
         <div v-if="imgState === 'loading'" class="lb-state" data-testid="lb-loading">
-          <v-progress-circular indeterminate :size="36" :aria-label="t('photos.loading')" />
+          <v-progress-circular indeterminate :size="36" :aria-label="t('common.loading')" />
         </div>
         <div v-else-if="imgState === 'failed'" class="lb-state" data-testid="lb-failed" role="status">
           <HmIcon name="photos" :size="40" />
@@ -116,12 +117,12 @@ onBeforeUnmount(() => {
             </dd>
           </template>
         </dl>
-        <button class="lb-graph" data-testid="lb-graph" @click="showInGraph">
-          <HmIcon name="graph" :size="18" /> {{ t('photos.showInGraph') }}
+        <button class="hm-btn lb-graph" data-testid="lb-graph" @click="showInGraph">
+          <HmIcon name="graph" :size="18" /> {{ t('inspector.showGraph') }}
         </button>
       </div>
     </div>
-    <button class="lb-close" data-testid="lb-close" :aria-label="t('photos.close')" @click.stop="emit('close')">
+    <button class="lb-close" data-testid="lb-close" :aria-label="t('common.close')" @click.stop="emit('close')">
       <HmIcon name="close" />
     </button>
   </div>
@@ -156,10 +157,6 @@ onBeforeUnmount(() => {
 .k { font-size:var(--fs-label); color:var(--text-2); }
 .v { margin:0; font-size:14px; overflow-wrap:anywhere; }
 .osm-link { color:var(--honey-text); }
-.lb-graph { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin-top:24px; padding:0 16px; cursor:pointer;
-  font:600 var(--fs-small)/1 var(--font-sans); color:var(--text-0); background:none; border:1px solid var(--line-2); border-radius:var(--radius-sm); }
-.lb-graph:hover { background:var(--bg-3); }
-.lb-graph:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 
 /* Phone and small tablet: edge to edge. */
 @media (max-width: 959px) {
@@ -175,4 +172,5 @@ onBeforeUnmount(() => {
   .lb-meta { width:auto; overflow:visible; padding:20px 16px calc(24px + env(safe-area-inset-bottom)); }
 }
 @media (pointer:coarse) { .osm-link { display:inline-flex; align-items:center; min-height:var(--tap); } }
+.lb-graph { margin-top:24px; }
 </style>

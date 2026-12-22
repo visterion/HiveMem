@@ -57,6 +57,6 @@ describe('ScanPanel (graph detail)', () => {
   it('takes all surfaces and text colours from the tokens', () => {
     const src = readFileSync(resolve(__dirname, '../../src/components/ScanPanel.vue'), 'utf8')
     const hex = [...src.matchAll(/#[0-9a-f]{3,8}\b/gi)].map(m => m[0])
-    expect(hex).toEqual(['#1a1206']) // text on the honey button, the same in both themes
+    expect(hex).toEqual([])
   })
 })

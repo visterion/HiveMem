@@ -70,7 +70,7 @@ describe('ScansResults', () => {
     const approvals = () => spy.mock.calls.filter(c => c[0] === 'approve_pending')
     await w.find('[data-test="bulk-approve"]').trigger('click')
     expect(w.find('.bulk-count').text()).toBe('1 freigeben?')
-    expect(w.findAll('.bulk-btn').at(-1)!.attributes('data-test')).toBe('bulk-cancel')
+    expect(w.findAll('.bulk-actions button').at(-1)!.attributes('data-test')).toBe('bulk-cancel')
     expect(approvals()).toHaveLength(0)
     await w.find('[data-test="bulk-cancel"]').trigger('click')
     expect(w.find('[data-test="bulk-approve"]').exists()).toBe(true)
@@ -96,7 +96,7 @@ describe('ScansResults', () => {
     await w.find('.bulk-actions.form').trigger('submit')
     await flushPromises()
     expect(useUiStore().toast?.kind).toBe('success')
-    expect(w.find('.empty.error').exists()).toBe(true)
+    expect(w.find('[data-test="load-retry"]').exists()).toBe(true)
     // the rows are gone, so no action on them and no count of them
     expect(w.find('.bulkbar').exists()).toBe(false)
     expect(w.find('.res-count').exists()).toBe(false)
@@ -217,7 +217,7 @@ describe('ScansResults', () => {
     const spy = failWith('facet_count', 'boom')
     const { w, s } = await mountLoaded()
     expect(w.find('.doccard').exists()).toBe(true)
-    expect(w.find('.empty.error').exists()).toBe(false)
+    expect(w.find('[data-test="load-retry"]').exists()).toBe(false)
     expect(w.find('.seg-ct').exists()).toBe(false)
     s.hasMore = true; await flushPromises()
     expect(w.find('.res-count').exists()).toBe(false)
@@ -235,7 +235,7 @@ describe('ScansResults', () => {
   it('says that nothing is pending instead of "no results"', async () => {
     const { w, s } = await mountLoaded()
     s.setStatusView('pending'); s.results = []; await flushPromises()
-    expect(w.find('.empty').text()).toContain('Nichts offen')
+    expect(w.find('[data-test="scans-empty"]').text()).toContain('Nichts offen')
   })
 
   it('filter chips are buttons that remove the filter', async () => {
@@ -322,14 +322,14 @@ describe('ScansResults', () => {
     const vuetify = createVuetify({ components, directives })
     const w = mount(ScansResults, { global: { plugins: [i18n, vuetify] } })
     await vi.advanceTimersByTimeAsync(500); await flushPromises()
-    expect(w.find('.empty.error').exists()).toBe(true)
-    expect(w.find('.retry-btn').exists()).toBe(true)
+    expect(w.find('[data-test="load-retry"]').exists()).toBe(true)
+    expect(w.find('[data-test="load-retry"]').exists()).toBe(true)
     // no "no results" text shown for the failed load
     expect(w.text()).not.toContain('Keine Dokumente gefunden')
 
-    await w.find('.retry-btn').trigger('click')
+    await w.find('[data-test="load-retry"]').trigger('click')
     await vi.advanceTimersByTimeAsync(500); await flushPromises()
-    expect(w.find('.empty.error').exists()).toBe(false)
+    expect(w.find('[data-test="load-retry"]').exists()).toBe(false)
     spy.mockRestore()
   })
 
@@ -389,7 +389,7 @@ describe('ScansResults', () => {
       const restore = setup(1)
       const { w, s } = await mountLoaded()
       expect(s.results).toHaveLength(100)
-      expect(w.find('.list-hint .retry-btn').exists()).toBe(true)
+      expect(w.find('.more-error [data-test="load-retry"]').exists()).toBe(true)
       restore()
     })
   })

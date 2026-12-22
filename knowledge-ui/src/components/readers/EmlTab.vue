@@ -48,7 +48,7 @@ const recipients = computed(() => (parsed.value?.to ?? []).map((r: any) => r.add
 <template>
   <article class="eml">
     <p v-if="err" class="eml-error" role="alert">{{ t('reader.eml.parseError') }}<small>{{ err }}</small></p>
-    <div v-else-if="!parsed" class="eml-loading"><v-progress-circular indeterminate :aria-label="t('reader.loading')" /></div>
+    <div v-else-if="!parsed" class="eml-loading"><v-progress-circular indeterminate :aria-label="t('common.loading')" /></div>
     <template v-else>
       <header>
         <h1>{{ parsed.subject || t('reader.eml.noSubject') }}</h1>

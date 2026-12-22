@@ -68,7 +68,7 @@ function onToastAction() {
       <AppShell v-if="auth.isAuthenticated" />
       <div v-else-if="authError" class="splash error">
         <span>{{ t('common.connectError') }}</span>
-        <v-btn variant="tonal" data-test="auth-retry" @click="initAuth(true)">{{ t('common.retry') }}</v-btn>
+        <button type="button" class="hm-btn" data-test="auth-retry" @click="initAuth(true)">{{ t('common.retry') }}</button>
       </div>
       <div v-else class="splash">{{ t('common.connecting') }}</div>
     </v-main>
@@ -90,6 +90,6 @@ function onToastAction() {
 </template>
 
 <style scoped>
-.splash { display:flex; align-items:center; justify-content:center; height:100vh; color:var(--honey-text); }
-.splash.error { flex-direction:column; gap:14px; color:var(--danger-text); }
+.splash { display:flex; align-items:center; justify-content:center; height:100dvh; color:var(--text-1); }
+.splash.error { flex-direction:column; gap:16px; padding:24px; text-align:center; color:var(--text-0); }
 </style>

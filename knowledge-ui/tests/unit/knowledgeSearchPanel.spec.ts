@@ -39,9 +39,9 @@ describe('knowledge SearchPanel', () => {
     expect(s.shown.value.every(c => c.realm === 'documents')).toBe(true)
     // the other realms stay on offer
     expect(w.text()).toContain('finance')
-    expect(w.get('.clear-btn').text()).toContain('(1)')
-    await w.get('.clear-btn').trigger('click')
-    expect(w.find('.clear-btn').exists()).toBe(false)
+    expect(w.get('[data-test="panel-reset"]').text()).toContain('(1)')
+    await w.get('[data-test="panel-reset"]').trigger('click')
+    expect(w.find('[data-test="panel-reset"]').exists()).toBe(false)
   })
 
   it('a chosen filter without hits can still be switched off', async () => {

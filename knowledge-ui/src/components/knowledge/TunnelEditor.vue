@@ -131,11 +131,11 @@ async function add() {
         </button>
       </li>
     </ul>
-    <button v-if="tunnels.length > FIRST && !showAll" type="button" class="tn-btn quiet" @click="showAll = true">
+    <button v-if="tunnels.length > FIRST && !showAll" type="button" class="hm-btn quiet tn-all" @click="showAll = true">
       {{ t('knowledge.allLinks', { n: tunnels.length }) }}
     </button>
 
-    <button v-if="!formOpen" type="button" class="tn-btn" data-test="tunnel-open-form" @click="openForm">
+    <button v-if="!formOpen" type="button" class="hm-btn" data-test="tunnel-open-form" @click="openForm">
       <HmIcon name="plus" :size="18" /> {{ t('knowledge.addLink') }}
     </button>
     <form v-else class="tn-form" @submit.prevent="add">
@@ -160,8 +160,8 @@ async function add() {
         <input v-model="note" class="tn-input" data-test="tunnel-note" />
       </label>
       <div class="tn-actions">
-        <button type="button" class="tn-btn" @click="closeForm">{{ t('knowledge.cancel') }}</button>
-        <button type="submit" class="tn-btn primary" data-test="tunnel-add" :disabled="!target || adding">{{ t('knowledge.linkSave') }}</button>
+        <button type="button" class="hm-btn" @click="closeForm">{{ t('common.cancel') }}</button>
+        <button type="submit" class="hm-btn primary" data-test="tunnel-add" :disabled="!target || adding">{{ t('knowledge.linkSave') }}</button>
       </div>
     </form>
   </section>
@@ -182,13 +182,7 @@ async function add() {
 .tn-row:disabled { cursor:default; }
 .tn-row:disabled .tn-to { color:var(--text-2); }
 .tn-note { grid-column:2; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
-.tn-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:36px; padding:0 16px; border:1px solid var(--line-2);
-  border-radius:var(--radius-sm); background:var(--bg-3); color:var(--text-0); font-size:var(--fs-small); font-weight:500; cursor:pointer; }
-.tn-btn > svg { margin-left:-4px; }
-.tn-btn.quiet { margin-right:8px; border-color:transparent; background:none; color:var(--honey-text); }
-.tn-btn.primary { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
-.tn-btn:hover:not(:disabled) { border-color:currentColor; }
-.tn-btn:disabled { opacity:.5; cursor:default; }
+.tn-all { margin:0 8px 0 -8px; }
 .tn-form { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:20px; border:1px solid var(--line-2); border-radius:var(--radius); }
 .tn-form .tn-none { grid-column:1 / -1; margin:0; }
 .tn-field { min-width:0; display:flex; flex-direction:column; gap:6px; }
@@ -203,12 +197,12 @@ async function add() {
 .tn-results small { font-size:var(--fs-label); color:var(--text-2); }
 .tn-results button:hover { background:var(--bg-3); }
 .tn-actions { display:flex; justify-content:flex-end; gap:8px; }
-:is(.tn-row, .tn-btn, .tn-results button):focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+:is(.tn-row, .tn-results button):focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
 @media (max-width: 599px) {
   .tn-row { grid-template-columns:1fr; }
   .tn-note { grid-column:1; }
   .tn-form { grid-template-columns:1fr; padding:16px; }
-  .tn-actions .tn-btn { flex:1; }
+  .tn-actions .hm-btn { flex:1; }
 }
-@media (pointer:coarse) { .tn-input, .tn-btn, .tn-results button { min-height:var(--tap); } }
+@media (pointer:coarse) { .tn-input, .tn-results button { min-height:var(--tap); } }
 </style>

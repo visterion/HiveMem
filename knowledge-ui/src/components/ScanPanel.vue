@@ -31,7 +31,7 @@ const links = computed(() => {
   })
 })
 function relation(name: string): string {
-  return te(`graph.relation.${name}`) ? t(`graph.relation.${name}`) : name.replace(/_/g, ' ')
+  return te(`knowledge.relations.${name}`) ? t(`knowledge.relations.${name}`) : name.replace(/_/g, ' ')
 }
 
 function openReader() { if (d.value) reader.openReader(d.value.cell.id) }
@@ -68,7 +68,7 @@ function close() {
       <div class="head-txt">
         <div class="meta">
           <span class="dot" :style="{ background: realmColorFor(d.cell.realm) }" />
-          <span class="realm">{{ d.cell.realm ?? t('timemachine.noRealm') }}</span>
+          <span class="realm">{{ d.cell.realm ?? t('knowledge.noRealm') }}</span>
         </div>
         <h2>{{ docName(d.cell) }}</h2>
       </div>
@@ -79,15 +79,15 @@ function close() {
     <div :key="d.cell.id" class="body">
       <p v-if="summary" class="lead">{{ summary }}</p>
       <section v-if="d.cell.key_points?.length">
-        <h3>{{ t('graph.keyPoints') }}</h3>
+        <h3>{{ t('knowledge.keyPoints') }}</h3>
         <ul class="points"><li v-for="k in d.cell.key_points" :key="k">{{ k }}</li></ul>
       </section>
       <section v-if="d.cell.insight">
-        <h3>{{ t('graph.insight') }}</h3>
+        <h3>{{ t('knowledge.insight') }}</h3>
         <p>{{ d.cell.insight }}</p>
       </section>
       <section v-if="links.length">
-        <h3>{{ t('graph.links') }} <span class="num">{{ links.length }}</span></h3>
+        <h3>{{ t('knowledge.links') }} <span class="num">{{ links.length }}</span></h3>
         <button v-for="l in links" :key="l.tunnel.id" class="tunnel" @click="jumpTo(l.target)">
           <span class="rel"><span class="dot" :style="{ background: colorForRelation(l.tunnel.relation) }" />{{ relation(l.tunnel.relation) }}</span>
           <span class="to">{{ l.title }}</span>
@@ -101,11 +101,11 @@ function close() {
         </dl>
       </section>
       <section v-if="d.cell.content">
-        <h3>{{ t('graph.text') }}</h3>
+        <h3>{{ t('knowledge.text') }}</h3>
         <div class="content">{{ d.cell.content }}</div>
       </section>
     </div>
-    <footer><button class="open" data-test="scan-panel-open" @click="openReader">{{ t('graph.open') }}</button></footer>
+    <footer><button class="hm-btn primary open" data-test="scan-panel-open" @click="openReader">{{ t('graph.open') }}</button></footer>
   </aside>
 </template>
 
@@ -147,11 +147,8 @@ dd { flex:1 1 120px; margin:0; overflow-wrap:anywhere; }
 .content { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-small); color:var(--text-1); }
 
 footer { flex:none; padding:12px 18px; border-top:1px solid var(--line); }
-.open { width:100%; min-height:40px; border:none; border-radius:11px; background:var(--honey); color:#1a1206;
-  font-size:var(--fs-body); font-weight:600; cursor:pointer; }
-.open:hover { background:var(--honey-bright); }
 button:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
-.open:focus-visible { outline-color:var(--text-0); }
+.open { width:100%; }
 
 .skeleton-line { border-radius:6px; background:linear-gradient(90deg,var(--bg-3) 25%,var(--raise) 50%,var(--bg-3) 75%);
   background-size:200% 100%; animation:skeleton-shimmer 1.4s ease-in-out infinite; }
@@ -171,6 +168,6 @@ button:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
   .body { padding:10px 16px 14px; }
   footer { padding:6px 16px; }
 }
-@media (pointer:coarse) { .open, .tunnel { min-height:var(--tap); } }
+@media (pointer:coarse) { .tunnel { min-height:var(--tap); } }
 @media (prefers-reduced-motion:reduce) { .scan, .skeleton-line { animation:none; } }
 </style>

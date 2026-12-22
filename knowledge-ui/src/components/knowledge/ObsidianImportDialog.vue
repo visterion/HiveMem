@@ -134,10 +134,10 @@ async function runImport() {
     </div>
 
     <template #footer>
-      <button type="button" :class="['oi-btn', { primary: done }]" data-test="obsidian-cancel" :disabled="importing" @click="requestClose">
-        {{ done ? t('editor.importFinish') : t('editor.cancel') }}
+      <button type="button" :class="['hm-btn', { primary: done }]" data-test="obsidian-cancel" :disabled="importing" @click="requestClose">
+        {{ done ? t('editor.importFinish') : t('common.cancel') }}
       </button>
-      <button v-if="!done" type="button" class="oi-btn primary" data-test="obsidian-run" :disabled="!plan || importing" @click="runImport">
+      <button v-if="!done" type="button" class="hm-btn primary" data-test="obsidian-run" :disabled="!plan || importing" @click="runImport">
         {{ importing ? t('editor.importing') : t('editor.importRun') }}
       </button>
     </template>
@@ -168,12 +168,5 @@ async function runImport() {
 .oi-result { display: flex; flex-direction: column; gap: 8px; }
 .oi-done { display: flex; gap: 12px; margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--text-0); }
 .oi-check { flex: none; margin-top: 1px; color: var(--good-text); }
-.oi-btn { min-height: 40px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-3);
-  color: var(--text-0); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
-.oi-btn:hover:not(:disabled) { border-color: currentColor; }
-.oi-btn:focus-visible { outline: 2px solid var(--honey); outline-offset: 2px; }
-.oi-btn:disabled { opacity: .5; cursor: default; }
-.oi-btn.primary { min-width: 112px; background: var(--honey-dim); color: var(--honey-text); border-color: var(--line-honey); }
-@media (max-width: 599px) { .oi-btn { flex: 1 1 0; } }
-@media (pointer:coarse) { .oi-btn { min-height: var(--tap); } }
+@media (max-width: 599px) { .hm-btn { flex: 1 1 0; } }
 </style>

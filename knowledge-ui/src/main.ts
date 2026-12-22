@@ -8,6 +8,7 @@ import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
 import './style.css'
 import './styles/tokens.css'
+import './styles/controls.css'
 
 const app = createApp(App)
 const pinia = createPinia()

@@ -130,14 +130,14 @@ onBeforeUnmount(() => {
           <span class="add">+{{ diff.added }}</span>
           <span class="del">−{{ diff.removed }}</span>
         </span>
-        <button type="button" class="ce-btn quiet" data-test="cell-editor-toggle-diff" :aria-expanded="showDiff" @click="showDiff = !showDiff">
+        <button type="button" class="hm-btn quiet" data-test="cell-editor-toggle-diff" :aria-expanded="showDiff" @click="showDiff = !showDiff">
           {{ showDiff ? t('editor.hideDiff') : t('editor.showDiff') }}
         </button>
       </div>
       <div class="ce-actions">
-        <button type="button" class="ce-btn" data-test="cell-editor-cancel" :disabled="saving" @click="requestCancel">{{ t('editor.cancel') }}</button>
-        <button type="button" class="ce-btn primary" data-test="cell-editor-save" :disabled="!canSave" @click="doSave">
-          {{ saving ? t('editor.saving') : isNew ? t('editor.create') : t('editor.save') }}
+        <button type="button" class="hm-btn" data-test="cell-editor-cancel" :disabled="saving" @click="requestCancel">{{ t('common.cancel') }}</button>
+        <button type="button" class="hm-btn primary" data-test="cell-editor-save" :disabled="!canSave" @click="doSave">
+          {{ saving ? t('editor.saving') : isNew ? t('editor.create') : t('common.save') }}
         </button>
       </div>
     </div>
@@ -171,13 +171,6 @@ onBeforeUnmount(() => {
 .ce-stat .add { color: var(--good-text); }
 .ce-stat .del { color: var(--danger-text); }
 .ce-actions { display: flex; gap: 8px; margin-left: auto; }
-.ce-btn { min-height: 40px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-3);
-  color: var(--text-0); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
-.ce-btn:hover:not(:disabled) { border-color: currentColor; }
-.ce-btn:focus-visible { outline: 2px solid var(--honey); outline-offset: 2px; }
-.ce-btn:disabled { opacity: .5; cursor: default; }
-.ce-btn.quiet { background: none; border-color: transparent; color: var(--text-1); padding-inline: 8px; }
-.ce-btn.primary { min-width: 112px; background: var(--honey-dim); color: var(--honey-text); border-color: var(--line-honey); }
 @media (max-width: 599px), (max-height: 500px) {
   /* The page scrolls, not a box inside it. */
   .ce-cm :deep(.cm-editor) { max-height: none; }
@@ -186,11 +179,10 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 599px) {
   .ce-actions { flex: 1 0 100%; }
-  .ce-actions .ce-btn { flex: 1 1 0; }
+  .ce-actions .hm-btn { flex: 1 1 0; }
   .ce-changes { flex: 1 0 100%; justify-content: space-between; }
 }
 @media (pointer:coarse) {
-  .ce-btn { min-height: var(--tap); }
   .ce-cm :deep(.cm-editor) { font-size: 16px; }
 }
 </style>

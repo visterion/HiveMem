@@ -16,13 +16,13 @@ const realms = computed(() => {
   for (const c of canvas.cells) counts.set(c.realm ?? NO_REALM, (counts.get(c.realm ?? NO_REALM) ?? 0) + 1)
   return [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => ({
     id,
-    name: id === NO_REALM ? t('timemachine.noRealm') : id,
+    name: id === NO_REALM ? t('knowledge.noRealm') : id,
     color: colorForRealm(id === NO_REALM ? null : id),
   }))
 })
 const RELATIONS = ['related_to', 'builds_on', 'refines', 'contradicts']
 const relations = computed(() => RELATIONS.map(id => ({
-  id, name: te(`graph.relation.${id}`) ? t(`graph.relation.${id}`) : id, color: colorForRelation(id),
+  id, name: te(`knowledge.relations.${id}`) ? t(`knowledge.relations.${id}`) : id, color: colorForRelation(id),
 })))
 </script>
 
@@ -33,7 +33,7 @@ const relations = computed(() => RELATIONS.map(id => ({
       <ul :aria-label="t('graph.legendRealms')">
         <li v-for="r in realms" :key="r.id"><span class="dot" :style="{ background: r.color }" /><span class="nm">{{ r.name }}</span></li>
       </ul>
-      <ul :aria-label="t('graph.links')">
+      <ul :aria-label="t('knowledge.links')">
         <li v-for="r in relations" :key="r.id"><span class="line" :style="{ background: r.color }" /><span class="nm">{{ r.name }}</span></li>
       </ul>
       <p>{{ t('graph.legendSize') }}</p>

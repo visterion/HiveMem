@@ -200,7 +200,7 @@ describe('PhotosRoute', () => {
     await flushPromises()
     expect(w.find('[data-test="photos-loading"]').exists()).toBe(false)
     const spy = vi.spyOn(media, 'load').mockResolvedValue()
-    await w.get('[data-test="photos-retry"]').trigger('click')
+    await w.get('[data-test="load-retry"]').trigger('click')
     expect(spy).toHaveBeenCalled()
     w.unmount()
   })
@@ -211,7 +211,7 @@ describe('PhotosRoute', () => {
     for (let i = 0; i < 40 && !media.loaded; i++) await new Promise(r => setTimeout(r, 20))
     media.photos = []
     await flushPromises()
-    expect(w.find('.empty-hint').exists()).toBe(true)
-    expect(w.find('.empty-hint').text().length).toBeGreaterThan(0)
+    expect(w.find('.state-title').text()).toBe(i18n.global.t('photos.empty'))
+    expect(w.find('.state-text').text().length).toBeGreaterThan(0)
   })
 })

@@ -7,9 +7,10 @@ import { useHistoryClose } from '../composables/useHistoryClose'
 import { useLayout } from '../composables/useLayout'
 import PhotoTile from '../components/media/PhotoTile.vue'
 import Lightbox from '../components/media/Lightbox.vue'
-import HmIcon from '../components/shell/HmIcon.vue'
+import LoadError from '../components/shell/LoadError.vue'
+import StateMessage from '../components/shell/StateMessage.vue'
 
-const { t, locale } = useI18n()
+const { t, n, locale } = useI18n()
 const media = useMediaStore()
 const { isMobile } = useLayout()
 
@@ -75,7 +76,7 @@ const packedGroups = computed(() =>
   })),
 )
 const countText = computed(() =>
-  t('photos.count', { n: `${media.photos.length}${media.hasMore ? '+' : ''}` }, media.photos.length))
+  t('photos.count', { n: `${n(media.photos.length)}${media.hasMore ? '+' : ''}` }, media.photos.length))
 
 const lightboxIndex = computed(() => media.lightboxIndex ?? 0)
 // An open lightbox is a history entry, so browser back (and Escape) closes it instead of
@@ -96,15 +97,11 @@ const isEmpty = computed(() => media.loaded && media.photos.length === 0 && !med
   <div class="page">
     <div class="photos-wrap">
       <header class="photos-head">
-        <h1>{{ t('nav.photos') }}</h1>
-        <span v-if="media.photos.length" class="photos-count" data-test="photo-count">{{ countText }}</span>
+        <h1 class="page-title">{{ t('nav.photos') }}</h1>
+        <p v-if="media.photos.length" class="page-sub" data-test="photo-count">{{ countText }}</p>
       </header>
 
-      <div v-if="isEmpty" class="empty">
-        <HmIcon name="photos" :size="36" />
-        <p>{{ t('photos.empty') }}</p>
-        <p class="empty-hint">{{ t('photos.emptyHint') }}</p>
-      </div>
+      <StateMessage v-if="isEmpty" icon="photos" :title="t('photos.empty')" :text="t('photos.emptyHint')" />
 
       <div ref="gridEl" class="photo-grid">
         <section v-for="group in packedGroups" :key="group.key" class="photo-group">
@@ -121,13 +118,8 @@ const isEmpty = computed(() => media.loaded && media.photos.length === 0 && !med
         </section>
       </div>
 
-      <div v-if="media.error" class="notice" role="alert">
-        <p>{{ t('photos.loadError') }}</p>
-        <button data-test="photos-retry" @click="retry">{{ t('photos.retry') }}</button>
-      </div>
-      <div v-else-if="!isEmpty && (media.loading || !media.loaded)" class="notice" data-test="photos-loading">
-        <v-progress-circular indeterminate :size="32" :aria-label="t('photos.loading')" />
-      </div>
+      <LoadError v-if="media.error" :title="t('photos.loadError')" @retry="retry" />
+      <StateMessage v-else-if="!isEmpty && (media.loading || !media.loaded)" role="status" :text="t('common.loading')" data-test="photos-loading" />
     </div>
 
     <div ref="sentinelEl" class="scroll-sentinel" />
@@ -140,29 +132,17 @@ const isEmpty = computed(() => media.loaded && media.photos.length === 0 && !med
 
 <style scoped>
 .page { height:100%; min-height:0; overflow-x:hidden; overflow-y:auto; }
-.photos-wrap { padding:24px 32px 48px; }
-.photos-head { display:flex; align-items:baseline; gap:12px; margin-bottom:20px; }
-h1 { margin:0; font-family:var(--font-display); font-size:20px; font-weight:600; line-height:1.3; letter-spacing:-.01em; color:var(--text-0); }
-.photos-count { font-size:var(--fs-small); color:var(--text-2); }
+.photos-wrap { padding:32px 40px 56px; }
+.photos-head { margin-bottom:24px; }
 .photo-group { margin-bottom:28px; }
 .photo-date { margin:0 0 10px; font-family:var(--font-display); font-size:var(--fs-body); font-weight:600; color:var(--text-1); }
 .photo-rows { display:flex; flex-direction:column; gap:4px; }
 .photo-row { display:flex; gap:4px; }
 .photo-slot { flex:none; }
-.empty, .notice { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:200px;
-  color:var(--text-2); text-align:center; }
-.empty p, .notice p { margin:0; }
-.empty p:first-of-type { color:var(--text-0); font-weight:600; }
-.empty-hint { max-width:44ch; font-size:var(--fs-small); }
-.notice { min-height:120px; color:var(--text-1); }
-.notice button { min-height:40px; padding:0 16px; cursor:pointer; font:600 var(--fs-small)/1 var(--font-sans); color:var(--text-0);
-  background:var(--bg-2); border:1px solid var(--line-2); border-radius:var(--radius-sm); }
-.notice button:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 .scroll-sentinel { height:1px; }
 @media (max-width: 959px) {
-  .photos-wrap { padding:16px 12px 24px; }
+  .photos-wrap { padding:16px 16px 32px; }
   .photos-head { margin-bottom:16px; }
   .photo-group { margin-bottom:20px; }
 }
-@media (pointer:coarse) { .notice button { min-height:var(--tap); } }
 </style>

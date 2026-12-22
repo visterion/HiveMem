@@ -4,6 +4,7 @@ import ScanPanel from '../components/ScanPanel.vue'
 import ForceGraphBridge from '../components/graph/ForceGraphBridge.vue'
 import GraphLegend from '../components/graph/GraphLegend.vue'
 import LoadError from '../components/shell/LoadError.vue'
+import StateMessage from '../components/shell/StateMessage.vue'
 import { useCanvasStore } from '../stores/canvas'
 import { useCellStore } from '../stores/cell'
 import { useKeybindings } from '../composables/keybindings'
@@ -31,12 +32,10 @@ useKeybindings()
 <template>
   <div class="graph-stage">
     <div class="graph-main">
-      <LoadError v-if="canvas.loadError" @retry="load" />
+      <LoadError v-if="canvas.loadError" fill @retry="load" />
       <template v-else>
         <ForceGraphBridge v-if="canvas.loaded" />
-        <div v-if="!canvas.cells.length" class="splash">
-          {{ canvas.loaded && !canvas.loading ? t('graph.empty') : t('common.loading') }}
-        </div>
+        <StateMessage v-if="!canvas.cells.length" class="splash" fill v-bind="canvas.loaded && !canvas.loading ? { title: t('search.emptyTitle') } : { text: t('common.loading') }" />
         <template v-else>
           <GraphLegend />
           <div v-if="canvas.loading" class="progress" role="status">{{ t('graph.loadingCount', { n: n(canvas.cells.length) }) }}</div>
@@ -52,7 +51,7 @@ useKeybindings()
    covering the graph, so the selected node stays in view. */
 .graph-stage { position:absolute; inset:0; display:flex; overflow:hidden; }
 .graph-main { flex:1; min-width:0; min-height:0; position:relative; }
-.splash { position:absolute; inset:0; display:grid; place-items:center; color:var(--text-1); pointer-events:none; }
+.splash { position:absolute; inset:0; pointer-events:none; }
 .progress { position:absolute; top:12px; left:50%; transform:translateX(-50%); padding:6px 14px; border-radius:999px;
   border:1px solid var(--line-2); background:var(--bg-1); font-size:var(--fs-small); color:var(--text-1); pointer-events:none; }
 @media (max-width: 959px) and (min-height: 501px) { .graph-stage { flex-direction:column; } }

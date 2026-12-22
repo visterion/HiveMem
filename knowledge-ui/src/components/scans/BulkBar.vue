@@ -94,20 +94,20 @@ function submitValue() {
     <span class="bulk-count" aria-live="polite">{{ heading }}</span>
 
     <div v-if="mode === 'idle'" class="bulk-actions">
-      <button class="bulk-btn" data-test="bulk-tag" @click="open('tag')">{{ t('scans.tag') }}</button>
-      <button v-if="movable" class="bulk-btn" data-test="bulk-realm" @click="open('realm')">{{ t('scans.realm') }}</button>
+      <button class="hm-btn" data-test="bulk-tag" @click="open('tag')">{{ t('scans.tag') }}</button>
+      <button v-if="movable" class="hm-btn" data-test="bulk-realm" @click="open('realm')">{{ t('scans.realm') }}</button>
       <template v-if="decidable">
-        <button class="bulk-btn" data-test="bulk-reject" @click="open('reject')">{{ t('scans.reject') }}</button>
-        <button class="bulk-btn primary" data-test="bulk-approve" @click="open('approve')">{{ t('scans.approve') }}</button>
+        <button class="hm-btn" data-test="bulk-reject" @click="open('reject')">{{ t('scans.reject') }}</button>
+        <button class="hm-btn primary" data-test="bulk-approve" @click="open('approve')">{{ t('scans.approve') }}</button>
       </template>
     </div>
 
     <!-- Cancel sits where the approve button was, so a double tap cannot confirm. -->
     <div v-else-if="mode === 'approve' || mode === 'reject'" class="bulk-actions">
-      <button :class="['bulk-btn', mode === 'approve' ? 'primary' : 'danger']" data-test="bulk-confirm" :disabled="busy" @click="decide">
+      <button :class="['hm-btn', mode === 'approve' ? 'primary' : 'danger']" data-test="bulk-confirm" :disabled="busy" @click="decide">
         {{ t(mode === 'approve' ? 'scans.yesApprove' : 'scans.yesReject') }}
       </button>
-      <button class="bulk-btn bulk-cancel" data-test="bulk-cancel" @click="mode = 'idle'">{{ t('scans.cancel') }}</button>
+      <button class="hm-btn bulk-cancel" data-test="bulk-cancel" @click="mode = 'idle'">{{ t('common.cancel') }}</button>
     </div>
 
     <form v-else class="bulk-actions form" @submit.prevent="submitValue">
@@ -116,10 +116,10 @@ function submitValue() {
         :placeholder="t(mode === 'tag' ? 'scans.bulkTagPrompt' : 'scans.bulkRealmPrompt')"
         :aria-label="t(mode === 'tag' ? 'scans.bulkTagPrompt' : 'scans.bulkRealmPrompt')"
       />
-      <button type="submit" class="bulk-btn primary" :disabled="busy || !value.trim()">
+      <button type="submit" class="hm-btn primary" :disabled="busy || !value.trim()">
         {{ t(mode === 'tag' ? 'scans.apply' : 'scans.move') }}
       </button>
-      <button type="button" class="bulk-btn bulk-cancel" @click="mode = 'idle'">{{ t('scans.cancel') }}</button>
+      <button type="button" class="hm-btn bulk-cancel" @click="mode = 'idle'">{{ t('common.cancel') }}</button>
     </form>
 
     <button class="bulk-close" :title="t('scans.clearSelection')" :aria-label="t('scans.clearSelection')" @click="store.clearSelection()">
@@ -153,26 +153,10 @@ function submitValue() {
 .bulk-actions { grid-area: actions; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .bulk-actions.form { grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; }
 
-.bulk-btn {
-  min-height: 38px;
-  padding: 0 10px;
-  font-size: var(--fs-small);
-  font-weight: 600;
-  white-space: nowrap;
-  border-radius: 9px;
-  border: 1px solid var(--line-2);
-  background: var(--bg-3);
-  color: var(--text-0);
-  cursor: pointer;
-}
-.bulk-btn:hover:not(:disabled) { border-color: var(--text-3); }
-.bulk-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.bulk-btn.primary { background: var(--honey); border-color: var(--honey); color: #1a1206; }
-.bulk-btn.danger { background: none; border-color: var(--danger); color: var(--danger-text); }
 
 .bulk-input {
   min-width: 0;
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 12px;
   font-family: inherit;
   font-size: var(--fs-small);
@@ -183,8 +167,8 @@ function submitValue() {
 }
 .bulk-close {
   grid-area: close;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
   border: none;
@@ -194,7 +178,7 @@ function submitValue() {
   cursor: pointer;
 }
 .bulk-close:hover { background: var(--bg-3); color: var(--text-0); }
-.bulkbar :is(button, input):focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.bulkbar :is(.bulk-close, .bulk-input):focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
 
 /* `scans-stage` is the container. */
 @container (max-width: 699px) {
@@ -207,12 +191,12 @@ function submitValue() {
   }
   .bulk-count { font-size: var(--fs-body); }
   .bulk-close { margin-right: -8px; }
-  .bulk-btn { padding: 0 6px; }
+  .bulk-actions .hm-btn { padding: 0 6px; }
   .bulk-actions.form { grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
   .bulk-input { grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
-  .bulk-btn, .bulk-input { min-height: var(--tap); }
+  .bulk-input { min-height: var(--tap); }
   .bulk-close { width: var(--tap); height: var(--tap); }
 }
 </style>

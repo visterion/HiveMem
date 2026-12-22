@@ -13,8 +13,10 @@ import SortMenu from './SortMenu.vue'
 import BulkBar from './BulkBar.vue'
 import { tagLabel } from './docDisplay'
 import HmIcon from '../shell/HmIcon.vue'
+import LoadError from '../shell/LoadError.vue'
+import StateMessage from '../shell/StateMessage.vue'
 
-const { t } = useI18n()
+const { t, n: num } = useI18n()
 const store = useScansStore()
 const ui = useUiStore()
 const { isMobile } = useLayout()
@@ -205,16 +207,16 @@ onMounted(async () => {
           :aria-pressed="store.statusView === v"
           @click="onStatus(v)"
         >
-          {{ t('scans.' + v) }}<span v-if="statusCount(v) !== null" class="seg-ct">{{ statusCount(v) }}</span>
+          {{ t('scans.' + v) }}<span v-if="statusCount(v) !== null" class="seg-ct">{{ num(statusCount(v)!) }}</span>
         </button>
       </div>
 
       <div class="res-bar">
         <span v-if="store.totalKnown && !failed" class="res-count">
           <template v-if="store.hasMore && store.filtered.length === store.results.length && store.totalDocs > store.results.length">
-            {{ t('scans.itemsOfTotal', { loaded: store.results.length, total: store.totalDocs }) }}
+            {{ t('scans.itemsOfTotal', { loaded: num(store.results.length), total: num(store.totalDocs) }) }}
           </template>
-          <template v-else>{{ t('scans.count', { n: store.filtered.length }, store.filtered.length) }}</template>
+          <template v-else>{{ t('scans.count', { n: num(store.filtered.length) }, store.filtered.length) }}</template>
         </span>
         <button
           v-for="c in chips" :key="c.key + '-' + c.val"
@@ -223,14 +225,10 @@ onMounted(async () => {
         >
           <span class="fchip-pill"><span class="fchip-lbl">{{ c.label }}</span><HmIcon name="close" :size="12" /></span>
         </button>
-        <button v-if="store.activeCount > 0" class="fchip clear" :aria-label="t('scans.resetFilters')" @click="onClearFacets">{{ t('scans.reset') }}</button>
+        <button v-if="store.activeCount > 0" class="fchip clear" :aria-label="t('search.reset')" @click="onClearFacets">{{ t('scans.reset') }}</button>
       </div>
 
-      <div v-if="failed" class="empty error">
-        <HmIcon name="scans" :size="44" />
-        <span class="empty-title">{{ t('scans.loadError') }}</span>
-        <button class="retry-btn" @click="doReload">{{ t('common.retry') }}</button>
-      </div>
+      <LoadError v-if="failed" :title="t('scans.loadError')" @retry="doReload" />
 
       <div v-else-if="store.reloading && store.results.length === 0" class="docgrid" data-test="scans-loading">
         <div v-for="i in 8" :key="i" class="skeleton" />
@@ -239,15 +237,15 @@ onMounted(async () => {
       <!-- Gated on loadState: a failed load must not show "no results" —
            that's misleading when the real problem is a network/backend error (E5).
            Gated on hasMore: a later page can still hold a match. -->
-      <div v-else-if="store.filtered.length === 0 && !store.loading && !store.hasMore && store.loadState === 'ok'" class="empty">
-        <HmIcon name="document" :size="44" />
-        <span class="empty-title">{{ emptyText.title }}</span>
-        <span v-if="emptyText.sub">{{ emptyText.sub }}</span>
-        <button v-if="store.query.trim() && store.statusView !== 'all'" class="retry-btn" @click="searchAllStates">
+      <StateMessage
+        v-else-if="store.filtered.length === 0 && !store.loading && !store.hasMore && store.loadState === 'ok'"
+        data-test="scans-empty" icon="document" :title="emptyText.title" :text="emptyText.sub"
+      >
+        <button v-if="store.query.trim() && store.statusView !== 'all'" class="hm-btn" @click="searchAllStates">
           {{ t('scans.searchAllStates') }}
         </button>
-        <button v-else-if="store.activeCount > 0" class="retry-btn" @click="onClearFacets">{{ t('scans.resetFilters') }}</button>
-      </div>
+        <button v-else-if="store.activeCount > 0" class="hm-btn" @click="onClearFacets">{{ t('search.reset') }}</button>
+      </StateMessage>
 
       <!-- While reloading these are the old rows: not to be opened or selected any more. -->
       <div
@@ -281,9 +279,7 @@ onMounted(async () => {
 
       <div v-if="store.searchTruncated" class="list-hint">{{ t('scans.searchTruncated') }}</div>
       <div v-if="store.loading && !store.reloading" class="list-hint" role="status">{{ t('scans.loadingMore') }}</div>
-      <div v-if="moreError" class="list-hint">
-        {{ t('scans.loadError') }} <button class="retry-btn" @click="retryMore">{{ t('common.retry') }}</button>
-      </div>
+      <LoadError v-if="moreError" bar class="more-error" :title="t('scans.loadError')" @retry="retryMore" />
       <div ref="sentinelEl" class="scroll-sentinel" />
     </div>
 
@@ -322,7 +318,7 @@ onMounted(async () => {
   gap: 8px;
   flex: 1;
   min-width: 0;
-  min-height: 38px;
+  min-height: 40px;
   background: var(--bg-2);
   border: 1px solid var(--line-2);
   border-radius: 9px;
@@ -346,7 +342,7 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 11px;
   border: 1px solid var(--line-2);
   border-radius: 9px;
@@ -381,7 +377,7 @@ onMounted(async () => {
   display: grid;
   place-items: center;
   width: 40px;
-  min-height: 36px;
+  min-height: 38px;
   background: none;
   border: none;
   color: var(--text-2);
@@ -432,7 +428,7 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
 .seg-btn.on .seg-ct { color: var(--text-1); }
 
 .res-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; }
-.res-count { font-size: 13px; color: var(--text-2); white-space: nowrap; margin-right: 4px; }
+.res-count { font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; margin-right: 4px; }
 
 .fchip {
   max-width: 100%;
@@ -444,7 +440,7 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
   border-radius: 9px;
   background: none;
   color: var(--text-0);
-  font-size: 13px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 .fchip-pill {
@@ -476,33 +472,10 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
   .skeleton { height: 112px; }
 }
 
-/* ── Empty, error, end of list ── */
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 56px 20px;
-  color: var(--text-1);
-  font-size: var(--fs-small);
-  text-align: center;
-}
-.empty > svg { color: var(--text-3); opacity: 0.6; margin-bottom: 4px; }
-.empty-title { font-size: var(--fs-h3); font-weight: 600; color: var(--text-0); }
-.empty.error .empty-title { color: var(--danger-text); }
-.retry-btn {
-  min-height: 36px;
-  margin-top: 8px;
-  padding: 0 16px;
-  font-size: var(--fs-small);
-  color: var(--text-0);
-  background: var(--bg-3);
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  cursor: pointer;
-}
+/* ── End of list ── */
+.more-error { margin: 16px 0; }
 .scroll-sentinel { height: 1px; }
-.list-hint { text-align: center; font-size: 13px; color: var(--text-2); padding: 16px 0; }
+.list-hint { text-align: center; font-size: var(--fs-small); color: var(--text-2); padding: 16px 0; }
 
 @container (max-width: 599px) {
   /* The search field takes its own line; filter, sort and view share the second. */
@@ -516,7 +489,7 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
 @container (max-width: 359px) { .seg-ct { display: none; } }
 
 @media (pointer: coarse) {
-  .searchbar, .filter-btn, .toggle-btn, .seg-btn, .fchip, .retry-btn { min-height: var(--tap); }
+  .searchbar, .filter-btn, .toggle-btn, .seg-btn, .fchip { min-height: var(--tap); }
   .toggle-btn { width: var(--tap); }
   .fchip-pill { min-height: 36px; }
 }

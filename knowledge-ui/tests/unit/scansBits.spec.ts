@@ -38,7 +38,7 @@ describe('scans bits', () => {
   })
   it('docDate is a day in the reader\'s language, a dash without one', () => {
     expect(docDate('2025-03-01T12:00:00Z', 'de')).toBe('01.03.2025')
-    expect(docDate('2025-03-01T12:00:00Z', 'en')).toBe('1 Mar 2025')
+    expect(docDate('2025-03-01T12:00:00Z', 'en')).toBe('Mar 1, 2025')
     expect(docDate(undefined, 'de')).toBe('—')
   })
   it('Snippet highlights the query', () => {

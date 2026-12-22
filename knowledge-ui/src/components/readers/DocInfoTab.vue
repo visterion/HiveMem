@@ -8,11 +8,12 @@ import { useReaderStore } from '../../stores/reader'
 import type { DocumentRow } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { docName } from '../../api/cellLabel'
+import { formatDay } from '../../composables/cellText'
 import MarkdownTab from './MarkdownTab.vue'
 import HmIcon from '../shell/HmIcon.vue'
 import { isDocumentCell, splitPages } from './attachmentTabs'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const cellStore = useCellStore()
 const scans = useScansStore()
 const ui = useUiStore()
@@ -86,10 +87,7 @@ async function startTagEdit() {
 const confidencePct = computed(() =>
   row.value?.confidence != null ? Math.round(row.value.confidence * 100) : null)
 
-const dateFormatted = computed(() => {
-  const d = row.value?.created_at || cell.value?.created_at || ''
-  return d ? d.slice(0, 10).split('-').reverse().join('.') : '—'
-})
+const dateFormatted = computed(() => formatDay(row.value?.created_at || cell.value?.created_at, locale.value) ?? '—')
 
 // Only for cells that are not documents (those show plain text, see isDocument).
 // OCR pipelines emit literal `[page=N]` markers to mark page breaks in the raw
@@ -200,7 +198,7 @@ async function approve() {
       </div>
     </header>
 
-    <button v-if="status === 'pending'" class="btn primary" data-test="di-approve" @click="approve">
+    <button v-if="status === 'pending'" class="hm-btn primary di-approve" data-test="di-approve" @click="approve">
       <HmIcon name="check" :size="18" /> {{ t('scans.approve') }}
     </button>
 
@@ -247,14 +245,14 @@ async function approve() {
     <section ref="tagSection" class="di-section di-tag-section" data-test="di-tags" tabindex="-1" @keydown.esc="onTagEscape">
       <div class="di-h-row">
         <h2 class="di-h">{{ t('reader.tags') }}</h2>
-        <button v-if="!editingTags && cell.tags" class="btn text" data-test="di-tags-edit" :aria-label="t('reader.editTags')" @click="startTagEdit">
+        <button v-if="!editingTags && cell.tags" class="hm-btn quiet" data-test="di-tags-edit" :aria-label="t('reader.editTags')" @click="startTagEdit">
           {{ t('reader.edit') }}
         </button>
-        <button v-else-if="editingTags" class="btn text" data-test="di-tags-done" @click="stopTagEdit(); focusTagSection()">{{ t('reader.done') }}</button>
+        <button v-else-if="editingTags" class="hm-btn quiet" data-test="di-tags-done" @click="stopTagEdit(); focusTagSection()">{{ t('reader.done') }}</button>
       </div>
       <div v-if="lastRemoval" class="di-undo">
         <span>{{ t('reader.tagRemoved', { tag: lastRemoval.tag }) }}</span>
-        <button class="btn" data-test="di-tag-undo" @click="undoInline">{{ t('reader.undo') }}</button>
+        <button class="hm-btn" data-test="di-tag-undo" @click="undoInline">{{ t('reader.undo') }}</button>
       </div>
       <div v-if="tags.length" class="di-tags">
         <span v-for="tag in tags" :key="tag" data-test="di-tag" :class="['chip', { editing: editingTags }]">
@@ -276,13 +274,13 @@ async function approve() {
           :placeholder="t('reader.newTag')" :aria-label="t('reader.newTag')"
           autocapitalize="off" autocomplete="off"
         >
-        <button type="submit" class="btn" :disabled="!newTags.trim()">{{ t('reader.addTag') }}</button>
+        <button type="submit" class="hm-btn" :disabled="!newTags.trim()">{{ t('reader.addTag') }}</button>
       </form>
     </section>
 
     <section v-if="cell.content" class="di-section" data-test="di-text">
       <template v-if="isDocument">
-        <button class="btn di-text-toggle" data-test="di-text-toggle" :aria-expanded="textOpen" @click="textOpen = !textOpen">
+        <button class="hm-btn di-text-toggle" data-test="di-text-toggle" :aria-expanded="textOpen" @click="textOpen = !textOpen">
           <HmIcon name="chevdown" :size="18" :class="{ flip: textOpen }" />
           {{ t(textOpen ? 'reader.hideFullText' : 'reader.showFullText') }}
         </button>
@@ -313,18 +311,12 @@ async function approve() {
 .chip.rejected { color:var(--danger-text); border-color:var(--danger); }
 .chip.editing { padding:0 0 0 12px; color:var(--text-0); }
 
-.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; align-self:flex-start; min-height:40px; padding:0 16px; cursor:pointer;
-  font:600 var(--fs-small)/1 var(--font-sans); color:var(--text-0); background:var(--bg-2); border:1px solid var(--line-2); border-radius:var(--radius-sm); }
-.btn:hover:not(:disabled) { background:var(--bg-3); }
-.btn:disabled { color:var(--text-2); cursor:default; }
-.btn.primary { background:var(--honey); border-color:transparent; color:#1a1206; }
-.btn.primary:hover { background:var(--honey-bright); }
-.btn.text { background:none; border-color:transparent; color:var(--honey-text); padding:0 12px; margin-right:-12px; }
-.btn.text:hover { background:var(--honey-dim); }
-:is(.btn, .di-tag-del, .di-tag-form input):focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
+:is(.di-tag-del, .di-tag-form input):focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 
+.di-approve, .di-text-toggle { align-self:flex-start; }
+.di-h-row .quiet { margin-right:-8px; }
 .di-section { display:flex; flex-direction:column; gap:10px; min-width:0; }
-.di-h { font-size:var(--fs-label); letter-spacing:.08em; text-transform:uppercase; color:var(--text-2); margin:0; font-weight:600; }
+.di-h { margin:0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.3; color:var(--text-0); }
 .di-h-row { display:flex; align-items:center; justify-content:space-between; }
 .di-prose { font-size:var(--fs-body); line-height:1.6; margin:0; }
 .di-kps { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
@@ -342,7 +334,7 @@ async function approve() {
 .di-tag-section:focus { outline:none; }
 .di-tag-section:focus-visible { outline:2px solid var(--honey-text); outline-offset:8px; border-radius:var(--radius-sm); }
 .di-undo { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
-.di-undo .btn { flex:none; align-self:center; }
+.di-undo .hm-btn { flex:none; align-self:center; }
 .di-tag-del { display:grid; place-items:center; width:32px; height:32px; background:none; border:none; border-radius:7px; cursor:pointer; color:var(--text-2); }
 .di-tag-del:hover { color:var(--danger-text); }
 .di-tag-form { display:flex; gap:8px; }
@@ -359,7 +351,7 @@ async function approve() {
 
 @media (max-width: 959px) { .dinfo { padding:20px 0 40px; gap:24px; } }
 @media (pointer:coarse) {
-  .btn, .di-tag-form input { min-height:var(--tap); }
+  .di-tag-form input { min-height:var(--tap); }
   .di-tag-del { width:var(--tap); height:var(--tap); }
 }
 </style>

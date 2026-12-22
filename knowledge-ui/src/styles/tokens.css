@@ -24,7 +24,7 @@
   --shadow-1:0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 28px -12px rgba(0,0,0,0.7);
   --shadow-2:0 24px 60px -24px rgba(0,0,0,0.85);
   --radius:14px; --radius-sm:9px;
-  --rail-w:88px; --nav-h:60px; --panel-w:366px; --inspector-w:392px;
+  --rail-w:88px; --nav-h:60px; --panel-w:280px; --inspector-w:392px;
   --r-legal:#F4B740; --r-medical:#3FB6A8; --r-private:#E8638C; --r-work:#6E78F0;
   --r-docs:#4FB3F0; --r-eng:#9BCB3C; --r-code:#A781F2; --r-finance:#46C08A;
 }
@@ -39,8 +39,8 @@
 }
 
 /* density + hive motif (tweaks) */
-:root[data-density="compact"] { --panel-w:320px; }
-:root[data-density="comfy"]   { --panel-w:400px; }
+:root[data-density="compact"] { --panel-w:240px; }
+:root[data-density="comfy"]   { --panel-w:340px; }
 .hexfield { opacity:.5; }
 :root[data-hive="subtil"] .hexfield { display:none; }
 :root[data-hive="stark"] .hexfield { opacity:1; }
@@ -80,9 +80,6 @@ input, select, textarea { color-scheme:dark; }
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cpath d='M24 0V14L48 28V56L24 70V84M24 14L0 28V56L24 70' fill='none' stroke='%23ffffff' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
   background-size:48px 84px; background-repeat:repeat; /* Vuetify's reset turns repeat off */
 }
-.fade-in { animation:fadeIn .35s ease both; }
-@keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-
 @media (max-width: 959px) {
   .app {
     grid-template-columns: 1fr;
@@ -98,19 +95,7 @@ input, select, textarea { color-scheme:dark; }
   :where(
     button, select, textarea, [role="button"],
     input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])
-  ):where(:not(.tap-dense, .v-input *)) { min-height:var(--tap); min-width:var(--tap); }
-
-  /* For a small control inside a chip, card or table row: the drawing keeps its size,
-     an invisible 44px area centred on it takes the tap.
-     `contain` ties ::after to the control whatever its own position is: `position:relative`
-     here would lose against a component's `all:unset` (the area then fills the page) or,
-     if forced, break a control that is itself position:absolute.
-     The parent must not clip it, and the next control needs 44px centre to centre. */
-  .tap-dense { contain:layout !important; }
-  .tap-dense::after {
-    content:''; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%);
-    width:var(--tap); height:var(--tap);
-  }
+  ):where(:not(.v-input *)) { min-height:var(--tap); min-width:var(--tap); }
 
   /* iOS zooms the page when a focused field has smaller text. */
   input, select, textarea, .cm-content { font-size:16px !important; }

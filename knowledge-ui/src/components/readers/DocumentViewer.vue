@@ -248,7 +248,7 @@ watch(page, n => {
     >
       <div v-if="error" class="dv-error" data-test="dv-error">
         <p>{{ $t('reader.viewer.loadError') }}</p>
-        <a class="dv-download" :href="url" :download="filename || ''">{{ $t('reader.viewer.download') }}</a>
+        <a class="hm-btn dv-download" :href="url" :download="filename || ''">{{ $t('reader.viewer.download') }}</a>
       </div>
 
       <img
@@ -269,7 +269,7 @@ watch(page, n => {
         :style="{ transform: canvasTransform }"
       ></canvas>
       <div v-if="loading && !error" class="dv-loading" data-test="dv-loading">
-        <v-progress-circular indeterminate :size="36" :aria-label="$t('reader.loading')" />
+        <v-progress-circular indeterminate :size="36" :aria-label="$t('common.loading')" />
       </div>
     </div>
   </div>
@@ -290,9 +290,5 @@ watch(page, n => {
    must NOT be clamped to the surface — once zoomed in its CSS box exceeds it. */
 .dv-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--honey-text); pointer-events: none; }
 .dv-error { color: var(--text-1); text-align: center; padding: 24px; }
-.dv-download {
-  display: inline-flex; align-items: center; min-height: 44px; margin-top: 16px; padding: 0 20px;
-  font-size: var(--fs-small); font-weight: 600; text-decoration: none; color: var(--text-0);
-  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
-}
+.dv-download { margin-top: 16px; }
 </style>

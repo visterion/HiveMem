@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import StateMessage from '../components/shell/StateMessage.vue'
 import { useCanvasStore } from '../stores/canvas'
 import { useCellStore } from '../stores/cell'
 import { useReaderStore } from '../stores/reader'
@@ -88,10 +89,8 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
 
 <template>
   <div class="page">
-    <LoadError v-if="canvas.loadError" @retry="load" />
-    <div v-else-if="!sorted.length" class="tm-empty">
-      {{ canvas.loaded && !canvas.loading ? t('timemachine.empty') : t('common.loading') }}
-    </div>
+    <LoadError v-if="canvas.loadError" fill @retry="load" />
+    <StateMessage v-else-if="!sorted.length" fill v-bind="canvas.loaded && !canvas.loading ? { title: t('search.emptyTitle') } : { text: t('common.loading') }" />
     <div v-else class="tm-wrap">
       <h1>{{ t('timemachine.title', { date: longDate }) }}</h1>
       <p class="tm-lead">{{ t('timemachine.lead') }}</p>
@@ -101,10 +100,10 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
           <label class="tm-date">
             <span>{{ t('timemachine.day') }}</span>
             <input type="date" data-test="tm-date" required :value="field"
-                   :min="dayToIso(range.min)" :max="dayToIso(range.max)" 
+                   :min="dayToIso(range.min)" :max="dayToIso(range.max)"
                    @input="onDateInput" @change="onDateInput" @blur="onDateDone" @keydown.enter="onDateDone" />
           </label>
-          <button v-if="day !== now" class="tm-today" data-test="tm-today" @click="setDay(now)">{{ t('timemachine.today') }}</button>
+          <button v-if="day !== now" class="hm-btn tonal" data-test="tm-today" @click="setDay(now)">{{ t('timemachine.today') }}</button>
           <div class="tm-count" data-test="tm-count">{{ t('timemachine.count', { n: n(known.length) }, known.length) }}</div>
         </div>
         <div v-if="range.max > range.min" class="tm-slider">
@@ -127,7 +126,7 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
             <button class="tm-card" data-test="tm-card" @click="openCell(c.id)">
               <span class="tm-meta">
                 <span class="tm-dot" :style="{ background: realmColorFor(c.realm) }" />
-                <span class="tm-realm">{{ c.realm ?? t('timemachine.noRealm') }}</span>
+                <span class="tm-realm">{{ c.realm ?? t('knowledge.noRealm') }}</span>
                 <span class="tm-when">{{ cellDate(c.valid_from) }}</span>
               </span>
               <!-- the title is only the summary cut at 80 characters: show one of them -->
@@ -151,10 +150,8 @@ h2 { margin:28px 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--
 .tm-control { padding:16px; background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); }
 .tm-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .tm-date { display:flex; align-items:center; gap:10px; font-size:var(--fs-small); color:var(--text-1); }
-.tm-date input { min-height:38px; padding:0 10px; border-radius:var(--radius-sm); border:1px solid var(--line-2);
+.tm-date input { min-height:40px; padding:0 10px; border-radius:var(--radius-sm); border:1px solid var(--line-2);
   background:var(--bg-3); color:var(--text-0); font:inherit; }
-.tm-today { min-height:38px; padding:0 14px; border-radius:var(--radius-sm); border:1px solid var(--line-honey);
-  background:var(--honey-dim); color:var(--honey-text); font-size:var(--fs-small); font-weight:600; cursor:pointer; }
 .tm-count { margin-left:auto; font-size:var(--fs-body); font-weight:600; font-variant-numeric:tabular-nums; }
 
 /* 44px high for the finger; the visible track is drawn 6px thick inside. */
@@ -184,16 +181,15 @@ h2 { margin:28px 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--
 .tm-when { flex:none; margin-left:auto; font-variant-numeric:tabular-nums; }
 .tm-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:var(--fs-body); overflow-wrap:anywhere; }
 .tm-none { margin:28px 0; color:var(--text-1); }
-.tm-empty { display:grid; place-items:center; height:100%; padding:24px; color:var(--text-1); }
 
 button:focus-visible, input:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
 .tm-card:focus-visible { outline-offset:-2px; }
 @media (max-width: 959px) {
-  .tm-wrap { padding:20px 16px 32px; }
+  .tm-wrap { padding:16px 16px 32px; }
   /* Title and count keep their lines for every date, or the slider would move under the finger. */
   h1 { font-size:min(var(--fs-h2), 5vw); }
   .tm-count { flex-basis:100%; margin-left:0; }
   .tm-lead { margin:4px 0 16px; font-size:var(--fs-small); }
 }
-@media (pointer:coarse) { .tm-date input, .tm-today { min-height:var(--tap); } }
+@media (pointer:coarse) { .tm-date input { min-height:var(--tap); } }
 </style>

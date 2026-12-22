@@ -36,7 +36,7 @@ function toggleMock() {
 <template>
   <div class="page">
     <div class="set-wrap">
-      <h1>{{ t('settings.title') }}</h1>
+      <h1 class="page-title">{{ t('nav.settings') }}</h1>
 
       <section class="set-section" aria-labelledby="set-account">
         <h2 id="set-account">{{ t('settings.account') }}</h2>
@@ -46,7 +46,7 @@ function toggleMock() {
               <div class="set-nm">{{ t('settings.signedInAs', { name: auth.identity ?? '—' }) }}</div>
               <div class="set-sub">{{ t('settings.role', { role: auth.role ?? '—' }) }}</div>
             </div>
-            <button class="set-btn" data-test="logout" @click="auth.logout()">{{ t('settings.logout') }}</button>
+            <button class="hm-btn" data-test="logout" @click="auth.logout()">{{ t('settings.logout') }}</button>
           </div>
         </div>
       </section>
@@ -102,7 +102,7 @@ function toggleMock() {
               <div class="set-nm">{{ t('settings.import') }}</div>
               <div class="set-sub">{{ t('settings.importSub') }}</div>
             </div>
-            <button class="set-btn" data-test="settings-import" @click="importing = true">{{ t('settings.importOpen') }}</button>
+            <button class="hm-btn" data-test="settings-import" @click="importing = true">{{ t('settings.importOpen') }}</button>
           </div>
         </div>
       </section>
@@ -128,8 +128,7 @@ function toggleMock() {
 <style scoped>
 .page { height:100%; overflow-y:auto; }
 .set-wrap { max-width:720px; margin:0 auto; padding:32px 24px 48px; }
-h1 { margin:0 0 24px; font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.2; letter-spacing:-.02em; }
-.set-section { margin-bottom:28px; }
+.set-section { margin-top:28px; }
 h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--text-2); }
 .set-card { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); }
 .set-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 20px; min-height:64px; padding:12px 16px; }
@@ -138,9 +137,6 @@ h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--tex
 .set-nm { font-size:var(--fs-body); font-weight:500; overflow-wrap:anywhere; }
 .set-sub { margin-top:2px; font-size:var(--fs-small); color:var(--text-2); }
 
-.set-btn { flex:none; min-height:36px; padding:0 16px; border-radius:var(--radius-sm); border:1px solid var(--line-2);
-  background:var(--bg-3); color:var(--text-0); font-size:var(--fs-small); font-weight:600; cursor:pointer; }
-.set-btn:hover { border-color:var(--text-3); }
 
 .seg { flex:none; display:inline-flex; gap:2px; padding:2px; border-radius:11px; background:var(--bg-3); border:1px solid var(--line); }
 .seg button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:0 14px;
@@ -161,9 +157,8 @@ h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--tex
 
 button:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
 @media (max-width: 959px) {
-  .set-wrap { padding:20px 16px 32px; }
-  /* the top bar already shows the page name */
-  h1 { display:none; }
+  .page-title + .set-section { margin-top:0; }
+  .set-wrap { padding:16px 16px 32px; }
 }
-@media (pointer:coarse) { .set-btn, .seg button, .swatch { min-height:var(--tap); min-width:var(--tap); } }
+@media (pointer:coarse) { .seg button, .swatch { min-height:var(--tap); min-width:var(--tap); } }
 </style>

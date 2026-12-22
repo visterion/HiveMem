@@ -98,7 +98,7 @@ describe('QueenRoute (restyled)', () => {
     const w = await mountReady()
     const before = w.findAll('.prop-card').length
     expect(before).toBeGreaterThanOrEqual(1)
-    await w.find('.prop-card .prop-actions .btn').trigger('click')
+    await w.find('.prop-card [data-act="accept"]').trigger('click')
     for (let i = 0; i < 60 && w.findAll('.prop-card').length === before; i++) {
       await new Promise(r => setTimeout(r, 25)); await flushPromises()
     }
@@ -208,12 +208,12 @@ describe('QueenRoute (restyled)', () => {
     const { w, store } = await mountSeeded(many(1))
     let settle: () => void = () => {}
     const approve = vi.spyOn(store, 'approve').mockReturnValue(new Promise<void>(r => { settle = r }))
-    const btn = w.find('.prop-actions .btn')
+    const btn = w.find('.prop-card [data-act="accept"]')
     await btn.trigger('click')
     await btn.trigger('click')
     expect(approve).toHaveBeenCalledTimes(1)
     settle(); await flushPromises()
-    expect(w.find('.prop-actions .btn').attributes('disabled')).toBeUndefined()
+    expect(w.find('.prop-card [data-act="accept"]').attributes('disabled')).toBeUndefined()
   })
 
   it('does not claim "no proposals" when they could not be loaded', async () => {
@@ -464,7 +464,7 @@ describe('QueenRoute (restyled)', () => {
       const section = w.find('.q-ingest')
       expect(section.exists()).toBe(true)
       expect(section.find('.notice').exists()).toBe(true)
-      expect(section.text()).toContain('nicht verfügbar')
+      expect(section.text()).toContain('abgeschaltet')
       expect(section.findAll('.ingest-row').length).toBe(0)
       expect(section.text()).not.toContain('Nichts zu prüfen')
     })

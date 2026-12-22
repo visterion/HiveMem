@@ -4,15 +4,17 @@ import { useI18n } from 'vue-i18n'
 import { useQueenStore } from '../stores/queen'
 import { useUiStore } from '../stores/ui'
 import { fmtCost, fmtDateTime, fmtDuration } from '../composables/queenFormat'
-import HmIcon from '../components/shell/HmIcon.vue'
+import { useSignalLabel } from '../composables/useSignalLabel'
 import ProposalCard from '../components/queen/ProposalCard.vue'
-import LoadFailed from '../components/queen/LoadFailed.vue'
+import LoadError from '../components/shell/LoadError.vue'
+import StateMessage from '../components/shell/StateMessage.vue'
 import DialogShell from '../components/knowledge/DialogShell.vue'
 import IngestPanel from '../components/queen/IngestPanel.vue'
 
 const store = useQueenStore()
 const ui = useUiStore()
-const { t, te, locale } = useI18n()
+const { t, te, n, locale } = useI18n()
+const signalLabel = useSignalLabel()
 const detailOpen = ref(false)
 const panel = ref<HTMLElement | null>(null)
 let timer: number | null = null
@@ -161,7 +163,7 @@ async function acceptAll() {
     const count = await store.approveAll()
     // Pluralised on the backend's own count: "1 Vorschläge angenommen." is reachable, since the
     // button renders from a single pending row upward.
-    ui.pushToast('success', t('queen.acceptAllDone', { count }, count))
+    ui.pushToast('success', t('queen.acceptAllDone', { count: n(count) }, count))
   } catch {
     ui.pushToast('error', t('common.actionFailed'))
   } finally {
@@ -218,32 +220,29 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 <template>
   <div class="page">
     <div class="queen-wrap">
-      <header class="q-head">
-        <span class="q-hex"><HmIcon name="queen" :size="24" /></span>
-        <h1>{{ t('queen.title') }}</h1>
-      </header>
+      <h1 class="page-title">{{ t('nav.queen') }}</h1>
 
       <div class="tabs" role="tablist" :aria-label="t('queen.tabs.label')">
         <button v-for="k in TABS" :id="`queen-tab-${k}`" :key="k" type="button" role="tab" class="tab"
                 :data-test="`tab-${k}`" :aria-selected="tab === k" aria-controls="queen-panel"
                 :tabindex="tab === k ? 0 : -1" @click="selectTab(k)" @keydown="onTabKey">
           {{ t(`queen.tabs.${k}`) }}
-          <span v-if="ready && tabCount[k] !== null" class="tab-n">{{ tabCount[k]!.toLocaleString(locale) }}</span>
+          <span v-if="ready && tabCount[k] !== null" class="tab-n">{{ n(tabCount[k]!) }}</span>
         </button>
       </div>
 
       <div id="queen-panel" ref="panel" role="tabpanel" tabindex="-1" :aria-labelledby="`queen-tab-${tab}`">
         <template v-if="tab === 'proposals'">
-          <LoadFailed v-if="ready && store.pendingFailed" :busy="retrying" @retry="retryLoad" />
+          <LoadError bar v-if="ready && store.pendingFailed" :busy="retrying" @retry="retryLoad" />
           <template v-if="store.pending.length">
             <div class="prop-bar">
               <p class="prop-count">
-                {{ hiddenCount ? t('queen.shown', { shown: visible.length, total: store.pending.length })
-                  : t('queen.waiting', { count: store.pending.length }, store.pending.length) }}
+                {{ hiddenCount ? t('queen.shown', { shown: n(visible.length), total: n(store.pending.length) })
+                  : t('queen.waiting', { count: n(store.pending.length) }, store.pending.length) }}
               </p>
-              <button v-if="!confirmingAcceptAll" ref="armBtn" type="button" data-test="accept-all" class="btn accept-all"
+              <button v-if="!confirmingAcceptAll" ref="armBtn" type="button" data-test="accept-all" class="hm-btn accept-all"
                       :disabled="acceptAllBusy" @click="armAcceptAll">
-                {{ t('queen.acceptAll', { count: store.pending.length }) }}
+                {{ t('queen.acceptAll', { count: n(store.pending.length) }) }}
               </button>
               <!-- Invariant: the confirm button must never occupy the spot the arm button just
                    vacated, or the second click of a double-click commits everything irreversibly.
@@ -255,43 +254,40 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
                    margin-left:auto instead splits the free space between them and puts Confirm
                    back on the right edge. Pinned by queenRoute.spec.ts and queen.spec.ts (e2e). -->
               <div v-else ref="pair" class="accept-all-pair">
-                <button type="button" data-test="accept-all-confirm" class="btn primary" :disabled="acceptAllBusy"
+                <button type="button" data-test="accept-all-confirm" class="hm-btn primary" :disabled="acceptAllBusy"
                         @click="acceptAll">
-                  {{ t('queen.acceptAllConfirm', { count: store.pending.length }) }}
+                  {{ t('queen.acceptAllConfirm', { count: n(store.pending.length) }) }}
                 </button>
-                <button ref="cancelBtn" type="button" data-test="accept-all-cancel" class="btn" :disabled="acceptAllBusy"
+                <button ref="cancelBtn" type="button" data-test="accept-all-cancel" class="hm-btn" :disabled="acceptAllBusy"
                         :style="{ minWidth: armWidth + 'px' }" @click="confirmingAcceptAll = false">
-                  {{ t('queen.acceptAllCancel') }}
+                  {{ t('common.cancel') }}
                 </button>
               </div>
             </div>
             <p v-if="confirmingAcceptAll && hiddenCount" class="accept-all-hint" role="status">
-              {{ t('queen.acceptAllHint', { count: hiddenCount }, hiddenCount) }}
+              {{ t('queen.acceptAllHint', { count: n(hiddenCount) }, hiddenCount) }}
             </p>
             <!-- A held Enter key would decide one proposal after the other. -->
             <ul class="card prop-list" @keydown.enter="e => { if (e.repeat) e.preventDefault() }">
               <ProposalCard v-for="p in visible" :key="p.id" :proposal="p"
                             :busy="acceptAllBusy || deciding.has(p.id)" @decide="ok => decide(p.id, ok)" />
             </ul>
-            <button v-if="hiddenCount" type="button" data-test="show-more" class="btn show-more" @click="limit += PAGE">
+            <button v-if="hiddenCount" type="button" data-test="show-more" class="hm-btn show-more" @click="limit += PAGE">
               {{ t('queen.showMore', { count: Math.min(PAGE, hiddenCount) }) }}
             </button>
           </template>
-          <p v-else-if="!ready" class="card state" role="status">{{ t('common.loading') }}</p>
-          <div v-else-if="!store.pendingFailed" class="card state">
-            <strong>{{ t('queen.noProposals') }}</strong>
-            <span>{{ t('queen.noProposalsSub') }}</span>
-          </div>
+          <StateMessage v-else-if="!ready" class="card" role="status" :text="t('common.loading')" />
+          <StateMessage v-else-if="!store.pendingFailed" class="card" :title="t('queen.noProposals')" :text="t('queen.noProposalsSub')" />
         </template>
 
         <template v-else-if="tab === 'ingest'">
-          <LoadFailed v-if="store.ingestFailed" :busy="retrying" @retry="retryLoad" />
+          <LoadError bar v-if="store.ingestFailed" :busy="retrying" @retry="retryLoad" />
           <IngestPanel v-if="store.ingestQueue" :queue="store.ingestQueue" @retry="onRetry" />
-          <p v-else-if="!store.ingestFailed" class="card state" role="status">{{ t('common.loading') }}</p>
+          <StateMessage v-else-if="!store.ingestFailed" class="card" role="status" :text="t('common.loading')" />
         </template>
 
         <template v-else-if="tab === 'runs'">
-          <LoadFailed v-if="store.runsFailed" :busy="retrying" @retry="retryLoad" />
+          <LoadError bar v-if="store.runsFailed" :busy="retrying" @retry="retryLoad" />
           <div v-if="store.unavailable" class="notice">{{ t('queen.unavailable') }}</div>
           <template v-else-if="store.runs.length">
             <p v-if="store.costAvailable" class="runs-cost">{{ t('queen.runsCost', { cost: fmtCost(sumCost, locale) }) }}</p>
@@ -310,11 +306,11 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               </button>
             </div>
           </template>
-          <p v-else-if="!store.runsFailed" class="card state">{{ ready ? t('queen.noRuns') : t('common.loading') }}</p>
+          <StateMessage v-else-if="!store.runsFailed" class="card" v-bind="ready ? { title: t('queen.noRuns') } : { text: t('common.loading') }" />
         </template>
 
         <template v-else>
-          <LoadFailed v-if="archivistFailed" :busy="retrying" @retry="retryLoad" />
+          <LoadError bar v-if="archivistFailed" :busy="retrying" @retry="retryLoad" />
           <ul v-if="store.archivistLog.length" class="card alog">
             <li v-for="(e, i) in store.archivistLog" :key="i" class="alog-row">
               <div class="alog-head">
@@ -328,13 +324,13 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
                   </template>
                   <template v-else>{{ e.cell_id.slice(0, 8) }}</template>
                 </RouterLink>
-                <span v-if="e.new_signal" class="alog-badge">{{ e.new_signal }}</span>
+                <span v-if="e.new_signal" class="alog-badge">{{ signalLabel(e.new_signal) }}</span>
                 <span class="alog-time">{{ fmtDateTime(e.at, locale) }}</span>
               </div>
               <p v-if="e.reason" class="alog-reason">{{ e.reason }}</p>
             </li>
           </ul>
-          <p v-else-if="!archivistFailed" class="card state">{{ ready ? t('queen.archivistEmpty') : t('common.loading') }}</p>
+          <StateMessage v-else-if="!archivistFailed" class="card" v-bind="ready ? { title: t('queen.archivistEmpty') } : { text: t('common.loading') }" />
         </template>
       </div>
     </div>
@@ -360,9 +356,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 <style scoped>
 .page { overflow-y:auto; height:100%; position:relative; }
 .queen-wrap { padding:32px 40px 56px; max-width:1100px; margin:0 auto; }
-.q-head { display:flex; align-items:center; gap:12px; }
-.q-head h1 { margin:0; font-family:var(--font-display); font-size:var(--fs-h1); line-height:1.2; font-weight:600; letter-spacing:-.02em; color:var(--text-0); }
-.q-hex { width:44px; height:44px; display:grid; place-items:center; border-radius:12px; background:var(--honey-dim); color:var(--honey-text); flex:none; }
 
 .tabs { display:flex; gap:4px; margin:20px 0 24px; border-bottom:1px solid var(--line-2); overflow-x:auto; scrollbar-width:none; }
 .tabs::-webkit-scrollbar { display:none; }
@@ -377,16 +370,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 
 .card { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow-1); }
 .notice { margin-bottom:16px; padding:16px 20px; border-radius:var(--radius); background:var(--bg-2); border:1px solid var(--line); color:var(--text-1); }
-.state { display:flex; flex-direction:column; gap:4px; margin:0; padding:32px 20px; text-align:center; color:var(--text-2); font-size:var(--fs-small); }
-.state strong { font-size:var(--fs-body); color:var(--text-0); font-weight:600; }
 
-.btn { min-height:40px; padding:0 16px; border-radius:10px; font-size:var(--fs-small); font-weight:600; background:var(--bg-2);
-  color:var(--text-0); border:1px solid var(--line-2); cursor:pointer; transition:background .14s; }
-.btn:hover:not(:disabled) { background:var(--bg-3); }
-.btn.primary { background:var(--honey); color:#1a1206; border-color:transparent; }
-.btn.primary:hover:not(:disabled) { background:var(--honey-bright); }
-.btn:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
-.btn:disabled { opacity:.55; cursor:not-allowed; }
 
 /* flex-start: when the pair wraps to two lines, Cancel has to stay at the height of the arm button. */
 #queen-panel { outline:none; }
@@ -428,12 +412,12 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .q-events li { display:flex; flex-wrap:wrap; gap:0 12px; }
 .q-events .q-time { color:var(--text-2); }
 
-@media (max-width: 959px) { .queen-wrap { padding:20px 16px 32px; } }
+@media (max-width: 959px) {
+  .queen-wrap { padding:16px 16px 32px; }
+  .tabs { margin-top:0; }
+}
 @media (max-width: 699px) {
-  .q-head { gap:10px; }
-  .q-hex { width:36px; height:36px; border-radius:10px; }
-  .q-head h1 { font-size:var(--fs-h2); }
-  .tabs { margin:12px -16px 16px; padding:0 8px; }
+  .tabs { margin:0 -16px 16px; padding:0 8px; }
   .tab { padding:0 10px; }
   .qhead { display:none; }
   .qrow-btn { display:flex; flex-wrap:wrap; gap:4px 16px; padding:12px 16px; }
@@ -442,8 +426,5 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
   .alog-row { padding:12px 16px; }
   .alog-time { margin-left:0; }
 }
-@media (pointer:coarse) {
-  .btn { min-height:var(--tap); }
-  .alog-cell { min-height:var(--tap); }
-}
+@media (pointer:coarse) { .alog-cell { min-height:var(--tap); } }
 </style>

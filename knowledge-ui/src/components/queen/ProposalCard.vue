@@ -26,7 +26,7 @@ const ends = computed(() => {
 })
 const relationLabel = computed(() => {
   const r = tunnel.value?.relation ?? ''
-  return te(`queen.relation.${r}`) ? t(`queen.relation.${r}`) : r
+  return te(`knowledge.relations.${r}`) ? t(`knowledge.relations.${r}`) : r
 })
 const kindLabel = computed(() => {
   const k = props.proposal.type
@@ -68,10 +68,10 @@ useResizeObserver(detail, () => {
     </div>
     <!-- aria-disabled, not disabled: a disabled button drops the focus. The page ignores the click. -->
     <div class="prop-actions">
-      <button type="button" class="btn accept" data-act="accept" :aria-disabled="busy" @click="emit('decide', true)">
+      <button type="button" class="hm-btn tonal" data-act="accept" :aria-disabled="busy" @click="emit('decide', true)">
         <HmIcon name="check" :size="16" /> {{ t('queen.accept') }}
       </button>
-      <button type="button" class="btn" data-act="reject" :aria-disabled="busy" @click="emit('decide', false)">
+      <button type="button" class="hm-btn" data-act="reject" :aria-disabled="busy" @click="emit('decide', false)">
         <HmIcon name="close" :size="16" /> {{ t('queen.reject') }}
       </button>
     </div>
@@ -97,20 +97,12 @@ useResizeObserver(detail, () => {
 .prop-detail.open { -webkit-line-clamp:unset; display:block; }
 .prop-more { padding:2px 0; background:none; border:none; color:var(--honey-text); font-size:var(--fs-small); font-weight:500; text-align:left; cursor:pointer; }
 .prop-actions { display:flex; gap:8px; flex:none; }
-.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:0 14px; border-radius:10px;
-  font-size:var(--fs-small); font-weight:600; background:none; color:var(--text-1); border:1px solid var(--line-2); cursor:pointer; transition:background .14s; }
-.btn:hover { background:var(--bg-3); color:var(--text-0); }
-.btn.accept { color:var(--honey-text); background:var(--honey-dim); border-color:var(--line-honey); }
-.btn.accept:hover { border-color:var(--honey); }
-.btn:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
-.btn[aria-disabled="true"] { opacity:.55; cursor:default; }
 @media (max-width: 699px) {
   .prop-card { flex-direction:column; align-items:stretch; gap:12px; padding:12px 16px 16px; }
-  .prop-actions .btn { flex:1; }
+  .prop-actions .hm-btn { flex:1; }
   .prop-detail { margin-top:4px; }
 }
 @media (pointer:coarse) {
-  .btn { min-height:var(--tap); }
   .prop-title { row-gap:0; }
   .prop-end.link { min-height:var(--tap); min-width:var(--tap); }
 }

@@ -61,7 +61,7 @@ onBeforeUnmount(() => {
         <h2 :id="titleId" class="ds-title">{{ title }}</h2>
         <button
           v-if="!alert" type="button" class="ds-close" :data-test="closeTest" :disabled="closeDisabled"
-          :aria-label="t('editor.close')" :title="t('editor.close')" @click="emit('close')"
+          :aria-label="t('common.close')" :title="t('common.close')" @click="emit('close')"
         >
           <HmIcon name="close" :size="20" />
         </button>

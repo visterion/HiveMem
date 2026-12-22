@@ -18,12 +18,12 @@ async function openScanList(page: Page) {
 }
 
 /** Problems with the hit area of every visible control that draws smaller than it taps:
- *  .tap-dense enlarges a small control invisibly, .dc-check is a real 44px button around a small ring. */
+ *  .dc-check is a real 44px button around a small ring. */
 function hitAreaProblems(page: Page): Promise<{ checked: number; problems: string[] }> {
   return page.evaluate((tap) => {
     const problems: string[] = []
     let checked = 0
-    for (const el of document.querySelectorAll('.tap-dense, .dc-check')) {
+    for (const el of document.querySelectorAll('.dc-check')) {
       const r = el.getBoundingClientRect()
       if (!r.width || r.bottom > innerHeight - tap || r.top < 0) continue
       checked++

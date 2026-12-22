@@ -96,7 +96,7 @@ function renderReact() {
     focusedId: canvas.focusedId,
     hoveredId: canvas.hoveredId,
     colors: themeColors(),
-    noRealmLabel: t('timemachine.noRealm'),
+    noRealmLabel: t('knowledge.noRealm'),
     onSettled,
     forceGraphRef: fgRef,
     onNodeHover: id => canvas.setHover(id),

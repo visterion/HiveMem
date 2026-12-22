@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import LoadError from '../components/shell/LoadError.vue'
+import StateMessage from '../components/shell/StateMessage.vue'
 import SphereCanvas from '../components/canvas/SphereCanvas.vue'
 import { useCanvasStore } from '../stores/canvas'
 import { useKeybindings } from '../composables/keybindings'
@@ -19,12 +20,11 @@ useKeybindings()
 </script>
 <template>
   <div class="hive-stage">
-    <LoadError v-if="canvas.loadError" @retry="load" />
+    <LoadError v-if="canvas.loadError" fill @retry="load" />
     <SphereCanvas v-else-if="canvas.loaded && canvas.realms.length && !waiting" />
-    <div v-else class="splash">{{ canvas.loaded && !canvas.loading ? t('graph.empty') : t('common.loading') }}</div>
+    <StateMessage v-else fill v-bind="canvas.loaded && !canvas.loading ? { title: t('search.emptyTitle') } : { text: t('common.loading') }" />
   </div>
 </template>
 <style scoped>
 .hive-stage { position:absolute; inset:0; }
-.splash { display:grid; place-items:center; height:100%; color:var(--text-1); }
 </style>

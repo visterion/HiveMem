@@ -55,7 +55,7 @@ async function showGraph() {
       <summary>{{ t('inspector.whyHit') }}<HmIcon name="chevdown" :size="16" /></summary>
       <div data-test="signal-bars"><SignalBars :scores="scores" /></div>
     </details>
-    <button type="button" class="cd-btn" data-test="show-graph" @click="showGraph">
+    <button type="button" class="hm-btn" data-test="show-graph" @click="showGraph">
       <HmIcon name="graph" :size="18" /> {{ t('inspector.showGraph') }}
     </button>
   </div>
@@ -73,10 +73,4 @@ async function showGraph() {
 .cd-why summary:focus-visible { outline:2px solid var(--honey); outline-offset:2px; border-radius:6px; }
 .cd-why[open] summary svg { transform:rotate(180deg); }
 .cd-why > div { padding:4px 0 16px; }
-.cd-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px; padding:8px 16px;
-  border-radius:var(--radius-sm); border:1px solid var(--line-2); background:var(--bg-3); color:var(--text-0);
-  font-size:var(--fs-small); font-weight:500; cursor:pointer; }
-.cd-btn:hover { border-color:currentColor; }
-.cd-btn:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
-@media (pointer:coarse) { .cd-btn { min-height:var(--tap); } }
 </style>

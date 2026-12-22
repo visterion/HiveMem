@@ -5,10 +5,10 @@ describe('shell i18n keys', () => {
   const keys = [
     'nav.search','nav.hive','nav.graph','nav.realms','nav.photos','nav.scans',
     'nav.timemachine','nav.queen','nav.settings','nav.upload',
-    'nav.more','nav.main','nav.filter','nav.sub.realms',
+    'nav.more','nav.main','nav.sub.realms',
     'tweaks.appearance','tweaks.theme','tweaks.language','tweaks.accent','tweaks.density',
-    'settings.title','settings.import','settings.mockOn',
-    'common.comingSoon',
+    'settings.import','settings.mockOn',
+    
     'upload.title',
   ]
   it('resolves all shell keys in de and en (no key fallthrough)', () => {

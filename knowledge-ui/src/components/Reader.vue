@@ -83,7 +83,7 @@ watch(() => reader.open && cellStore.currentId, (id) => {
         <EmlTab v-else-if="kindOf(reader.activeTab) === 'eml'" :url="urlOf(reader.activeTab)" />
         <div v-else-if="kindOf(reader.activeTab) === 'other'" class="download-fallback">
           <p>{{ filenameOf(reader.activeTab) }}</p>
-          <a class="download-btn" :href="urlOf(reader.activeTab)" download>{{ t('reader.download') }}</a>
+          <a class="hm-btn primary download-btn" :href="urlOf(reader.activeTab)" download>{{ t('reader.download') }}</a>
         </div>
       </main>
     </div>
@@ -103,9 +103,8 @@ header { display:flex; align-items:center; gap:4px; padding:2px 16px 2px 4px; ba
    positioned .dv (inset:0). Without it, .dv resolves to the fixed .reader-shell and paints
    over the header, hiding the back button + tabs. */
 .reader-body { position:relative; flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding:0 20px env(safe-area-inset-bottom); }
+.download-btn { margin-top:16px; }
 .download-fallback { padding:64px 0; text-align:center; overflow-wrap:anywhere; }
-.download-btn { display:inline-flex; align-items:center; min-height:44px; margin-top:16px; padding:0 20px; font-weight:600; text-decoration:none;
-  color:#1a1206; background:var(--honey); border-radius:var(--radius-sm); }
 @media (max-width: 959px) {
   .reader-title { display:none; }
   .reader-body { padding-inline:16px; }

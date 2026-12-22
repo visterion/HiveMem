@@ -162,7 +162,7 @@ test('queen: a failed scan or run request says so and can be retried', async ({ 
     await expect(page.locator('#queen-panel')).not.toContainText(/deaktiviert/)
   }
   backend.failing.clear()
-  await page.locator('[data-test="retry-load"]').click()
+  await page.locator('[data-test="load-retry"]').click()
   await expect(page.locator('.qrow-btn')).toHaveCount(1)
   await expect(page.locator('#queen-panel [role="alert"]')).toHaveCount(0)
 })

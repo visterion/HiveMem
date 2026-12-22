@@ -5,7 +5,7 @@ import HmIcon from '../shell/HmIcon.vue'
 interface Opt { value: string; count: number }
 const props = defineProps<{ title: string; field: string; options: Opt[]; selected: Set<string>; labels?: Record<string,string>; max?: number }>()
 const emit = defineEmits<{ (e:'toggle', field:string, value:string): void }>()
-const { t } = useI18n()
+const { t, n } = useI18n()
 const open = ref(true); const showAll = ref(false)
 const opts = computed(() => props.options.filter(o => o.count > 0 || props.selected.has(o.value)).slice().sort((a,b)=>b.count-a.count))
 const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.value.slice(0, props.max))
@@ -17,7 +17,7 @@ const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.v
       <button v-for="o in shown" :key="o.value" :class="['facet-row', { on: selected.has(o.value) }]" :aria-pressed="selected.has(o.value)" @click="emit('toggle', field, o.value)">
         <span class="facet-box"><HmIcon v-if="selected.has(o.value)" name="check" :size="13" /></span>
         <span class="facet-lbl">{{ labels?.[o.value] ?? o.value }}</span>
-        <span class="facet-ct">{{ o.count }}</span>
+        <span class="facet-ct">{{ n(o.count) }}</span>
       </button>
       <button v-if="max && opts.length > max" class="facet-more" @click="showAll=!showAll">{{ showAll ? t('scans.less') : t('scans.more', { n: opts.length - max }) }}</button>
     </template>
@@ -36,7 +36,7 @@ const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.v
 .facet-box { width:18px; height:18px; border-radius:5px; border:1.5px solid var(--text-3); display:grid; place-items:center; flex:none; color:#1a1206; }
 .facet-row.on .facet-box { background:var(--honey); border-color:var(--honey); }
 .facet-lbl { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
-.facet-ct { margin-left:auto; font-family:var(--font-mono); font-size:var(--fs-label); font-weight:400; color:var(--text-2); flex:none; padding-left:8px; }
+.facet-ct { margin-left:auto; font-size:var(--fs-label); font-weight:400; font-variant-numeric:tabular-nums; color:var(--text-2); flex:none; padding-left:8px; }
 .facet-more { font-size:var(--fs-small); color:var(--honey-text); padding:6px 8px; width:100%; }
 @media (pointer:coarse) { .facet button { min-height:var(--tap); } }
 </style>

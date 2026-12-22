@@ -1,0 +1,34 @@
+/* Parts that every view shares, so that they look and measure the same everywhere. */
+
+/* Buttons. primary: the one step that completes the task at hand. tonal: an offer that repeats
+   or always stands there. No variant: everything else. quiet: words only. */
+.hm-btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; flex:none; min-height:40px; padding:0 16px;
+  border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-3); color:var(--text-0);
+  font:600 var(--fs-small)/1.2 var(--font-sans); text-align:center; text-decoration:none; cursor:pointer;
+  transition:background .14s, border-color .14s;
+}
+.hm-btn > svg { flex:none; }
+.hm-btn:hover:not(:disabled) { border-color:var(--text-3); }
+.hm-btn.primary { border-color:var(--honey); background:var(--honey); color:#1a1206; }
+.hm-btn.primary:hover { border-color:var(--honey-bright); background:var(--honey-bright); }
+.hm-btn.tonal { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
+.hm-btn.tonal:hover { border-color:var(--honey); }
+.hm-btn.danger { border-color:var(--danger); background:none; color:var(--danger-text); }
+.hm-btn.quiet { padding:0 8px; border-color:transparent; background:none; color:var(--honey-text); }
+.hm-btn.quiet:hover { background:var(--bg-3); }
+.hm-btn:is(:disabled, [aria-disabled="true"]) { opacity:.5; cursor:default; }
+.hm-btn:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
+
+/* Name of the page. The top bar shows it on small screens, so there it is for screen readers only. */
+.page-title {
+  margin:0; font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.2;
+  letter-spacing:-.02em; color:var(--text-0);
+}
+.page-sub { margin:4px 0 0; font-size:var(--fs-body); color:var(--text-2); }
+
+@media (max-width: 959px) {
+  .page-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .page-sub { margin-top:0; font-size:var(--fs-small); }
+}
+@media (pointer:coarse) { .hm-btn { min-height:var(--tap); } }

@@ -10,6 +10,8 @@ import { cellTitle, formatDay, highlight, rowSnippet } from '../../composables/c
 import { NO_REALM, realmColorFor } from '../../composables/realmMeta'
 import type { SearchMatch, SearchResult } from '../../api/types'
 import HmIcon from '../shell/HmIcon.vue'
+import LoadError from '../shell/LoadError.vue'
+import StateMessage from '../shell/StateMessage.vue'
 import SortMenu from '../scans/SortMenu.vue'
 
 // Search field, filters in use and the list of hits; without a query the newest cells.
@@ -22,7 +24,7 @@ const {
 const cellStore = useCellStore()
 const ui = useUiStore()
 const docked = useFiltersDocked()
-const { t, locale } = useI18n()
+const { t, n, locale } = useI18n()
 const signalLabel = useSignalLabel()
 
 const field = ref<HTMLInputElement | null>(null)
@@ -44,7 +46,7 @@ const shortcut = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘ K' : computed
 
 // ── Heading, sorting, filters in use ─────────────────────────────────────────
 const heading = computed(() => isHome.value ? t('search.recent')
-  : t('search.hits', { n: `${shown.value.length}${limitReached.value ? '+' : ''}` }, shown.value.length))
+  : t('search.hits', { n: `${n(shown.value.length)}${limitReached.value ? '+' : ''}` }, shown.value.length))
 const sortOptions = computed<[string, string][]>(() => [
   ...(shownQuery.value ? [['relevance', t('knowledge.sortRelevance')] as [string, string]] : []),
   ['newest', t('scans.newestFirst')],
@@ -142,7 +144,7 @@ defineExpose({
           @click="toggleFacet('realm', r.value)"
         >
           <span class="dot" :style="{ background: realmColorFor(r.value === NO_REALM ? null : r.value) }" />
-          {{ facetLabel('realm', r.value) }}<small>{{ r.count }}</small>
+          {{ facetLabel('realm', r.value) }}<small>{{ n(r.count) }}</small>
         </button>
       </div>
 
@@ -163,22 +165,18 @@ defineExpose({
         </button>
       </div>
 
-      <div v-else-if="error" class="sr-state" data-test="search-error" role="alert">
-        <h3>{{ t('search.searchError') }}</h3>
-        <button type="button" class="sr-btn" @click="run()">{{ t('common.retry') }}</button>
-      </div>
+      <LoadError v-else-if="error" :title="t('search.searchError')" data-test="search-error" @retry="run()" />
       <div v-else-if="loading" class="sr-skeleton" data-test="search-skeleton" aria-hidden="true"><div v-for="n in 6" :key="n" /></div>
-      <div v-else-if="archiveEmpty" class="sr-state" data-test="archive-empty">
-        <h3>{{ t('search.emptyTitle') }}</h3>
-        <p>{{ t('search.emptyText') }}</p>
-        <button type="button" class="sr-btn" @click="emit('create')">{{ t('knowledge.newCell') }}</button>
-      </div>
-      <div v-else class="sr-state" data-test="no-hits">
-        <h3>{{ shownQuery ? t('search.noHits', { q: shownQuery }) : t('search.noHitsFiltered') }}</h3>
-        <p>{{ t(activeFilters ? 'search.noHitsFilteredHint' : 'search.noHitsHint') }}</p>
-        <button v-if="activeFilters" type="button" class="sr-btn" @click="clearFacets()">{{ t('knowledge.clearFilters') }}</button>
-        <button v-else type="button" class="sr-btn" @click="clearQuery">{{ t('search.clear') }}</button>
-      </div>
+      <StateMessage v-else-if="archiveEmpty" data-test="archive-empty" :title="t('search.emptyTitle')" :text="t('search.emptyText')">
+        <button type="button" class="hm-btn primary" @click="emit('create')">{{ t('knowledge.newCell') }}</button>
+      </StateMessage>
+      <StateMessage
+        v-else data-test="no-hits" :title="shownQuery ? t('search.noHits', { q: shownQuery }) : t('search.noHitsFiltered')"
+        :text="t(activeFilters ? 'search.noHitsFilteredHint' : 'search.noHitsHint')"
+      >
+        <button v-if="activeFilters" type="button" class="hm-btn" @click="clearFacets()">{{ t('search.reset') }}</button>
+        <button v-else type="button" class="hm-btn" @click="clearQuery">{{ t('search.clear') }}</button>
+      </StateMessage>
     </div>
   </section>
 </template>
@@ -205,8 +203,9 @@ defineExpose({
 
 .sr-tools { display:flex; align-items:center; gap:8px; min-height:44px; margin-top:4px; }
 .sr-count { margin:0 auto 0 0; white-space:nowrap; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
-.sr-filter { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:0 12px; border:1px solid var(--line-2); border-radius:9px;
-  background:var(--bg-3); color:var(--text-0); font-size:var(--fs-small); cursor:pointer; }
+.sr-filter { display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:0 12px; border:1px solid var(--line-2); border-radius:9px;
+  background:var(--bg-2); color:var(--text-1); font-size:var(--fs-small); cursor:pointer; }
+.sr-filter:hover { color:var(--text-0); background:var(--bg-3); }
 .sr-filter.on { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
 .sr-filter b { min-width:20px; padding:0 5px; border-radius:10px; background:var(--honey); color:#1a1206; font-size:var(--fs-label); line-height:20px; text-align:center; }
 
@@ -233,17 +232,11 @@ defineExpose({
 .row-meta { display:flex; flex-wrap:wrap; align-items:center; column-gap:14px; margin-top:2px; font-size:var(--fs-label); color:var(--text-2); }
 .row-realm { display:inline-flex; align-items:center; gap:7px; }
 
-.sr-state { padding:56px 16px; text-align:center; }
-.sr-state h3 { margin:0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); overflow-wrap:anywhere; }
-.sr-state p { margin:8px 0 0; color:var(--text-1); }
-.sr-btn { margin-top:20px; min-height:44px; padding:0 20px; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-3);
-  color:var(--text-0); font-size:var(--fs-body); font-weight:500; cursor:pointer; }
-.sr-btn:hover { border-color:currentColor; }
 .sr-skeleton { display:flex; flex-direction:column; gap:12px; margin-top:16px; }
 .sr-skeleton div { height:78px; border-radius:10px; background:var(--bg-3); animation:sr-pulse 1.4s ease-in-out infinite; }
 @keyframes sr-pulse { 50% { opacity:.45; } }
 
-:is(.sr-clear, .sr-new, .sr-filter, .sr-chip, .sr-btn):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+:is(.sr-clear, .sr-new, .sr-filter, .sr-chip):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
 .sr-chip:focus-visible, .row:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
 
 @media (pointer:coarse) { .sr-filter, .sr-chip { min-height:var(--tap); } }

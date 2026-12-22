@@ -48,18 +48,26 @@ describe('ScansPanel', () => {
     expect(s.facets.correspondent.size).toBeGreaterThan(0)
   })
 
-  it('saveView button calls store.saveView when prompted with a name', async () => {
+  it('saves a view under the name typed into its dialog', async () => {
     const s = useScansStore()
     const saveSpy = vi.spyOn(s, 'saveView').mockResolvedValue()
-    vi.stubGlobal('prompt', () => 'Meine Ansicht')
     const w = mount(ScansPanel, { global: { plugins: [i18n] } })
     expect(w.find('.sv-save-btn').exists()).toBe(false) // nothing to save yet
     s.facets.tag.add('contract')
     await flushPromises()
     await w.find('.sv-save-btn').trigger('click')
+    const inDialog = (test: string) => document.querySelector<HTMLElement>(`[data-test="save-view-dialog"] [data-test="${test}"]`)!
+    expect((inDialog('view-save') as HTMLButtonElement).disabled).toBe(true)
+    const name = inDialog('view-name') as HTMLInputElement
+    name.value = ' Meine Ansicht '
+    name.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect((inDialog('view-save') as HTMLButtonElement).disabled).toBe(false)
+    name.form!.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
     expect(saveSpy).toHaveBeenCalledWith('Meine Ansicht', { status: ['committed'], tag: ['contract'] })
-    vi.unstubAllGlobals()
+    expect(document.querySelector('[data-test="save-view-dialog"]')).toBeNull()
+    w.unmount()
   })
 
   it('deleteView button calls store.deleteView with the view id', async () => {
@@ -105,12 +113,14 @@ describe('ScansPanel', () => {
   })
 
   it('the drawer footer shows how many documents are left and closes the drawer', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
     const s = useScansStore(); const ui = useUiStore()
     s.facetCounts = { status: [{ value: 'committed', count: 42 }] } as any
     ui.setDrawer(true)
     const w = mount(ScansPanel, { global: { plugins: [i18n] } })
-    expect(w.find('.pf-show').text()).toBe('42 anzeigen')
-    await w.find('.pf-show').trigger('click')
+    expect(w.find('[data-test="panel-show"]').text()).toBe('42 Dokumente anzeigen')
+    await w.find('[data-test="panel-show"]').trigger('click')
     expect(ui.mobileDrawerOpen).toBe(false)
+    vi.unstubAllGlobals()
   })
 })

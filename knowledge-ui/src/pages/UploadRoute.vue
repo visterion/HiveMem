@@ -73,9 +73,9 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
 
 <template>
   <div class="upload-page">
-    <header class="up-head">
-      <h1>{{ t('upload.title') }}</h1>
-      <p class="up-note">{{ t('upload.inbox') }}</p>
+    <header>
+      <h1 class="page-title">{{ t('nav.upload') }}</h1>
+      <p class="page-sub">{{ t('upload.inbox') }}</p>
     </header>
 
     <input ref="fileInput" data-test="upload-file" type="file" hidden
@@ -93,8 +93,8 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
         </template>
       </p>
       <div class="up-actions">
-        <button class="up-btn primary" data-test="upload-choose" @click="fileInput?.click()">{{ t('upload.chooseFiles') }}</button>
-        <button class="up-btn up-camera" data-test="upload-camera" @click="cameraInput?.click()">{{ t('upload.takePhoto') }}</button>
+        <button class="hm-btn primary" data-test="upload-choose" @click="fileInput?.click()">{{ t('upload.chooseFiles') }}</button>
+        <button class="hm-btn up-camera" data-test="upload-camera" @click="cameraInput?.click()">{{ t('upload.takePhoto') }}</button>
       </div>
       <p class="up-note">{{ t('upload.types') }}</p>
     </section>
@@ -106,7 +106,7 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
 
     <div v-if="uploads.authError" class="up-banner" data-test="upload-relogin">
       <span>{{ t('common.connectError') }}</span>
-      <v-btn size="small" color="primary" @click="relogin">{{ t('upload.reLogin') }}</v-btn>
+      <button type="button" class="hm-btn primary" @click="relogin">{{ t('upload.reLogin') }}</button>
     </div>
 
     <p v-if="!uploads.jobs.length" class="up-empty" data-test="upload-empty">{{ t('upload.empty') }}</p>
@@ -120,39 +120,33 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
         <v-progress-linear v-if="job.status === 'uploading'" :model-value="job.progress * 100" height="4" />
         <div v-if="job.status === 'done' && job.result" class="up-job-actions">
           <span v-if="job.result.deduplicated" class="up-dedupe">{{ t('upload.deduped') }}</span>
-          <v-btn variant="text" size="small" @click="openCell(job.result.cellId)">{{ t('upload.openCell') }}</v-btn>
+          <button type="button" class="hm-btn quiet" @click="openCell(job.result.cellId)">{{ t('upload.openCell') }}</button>
         </div>
         <div v-else-if="job.status === 'error'" class="up-job-actions">
           <span class="up-err">{{ job.errorKey ? t(job.errorKey) : job.error }}</span>
-          <v-btn v-if="job.retryable" variant="text" size="small" @click="uploads.retry(job.id)">{{ t('upload.retry') }}</v-btn>
+          <button v-if="job.retryable" type="button" class="hm-btn quiet" @click="uploads.retry(job.id)">{{ t('common.retry') }}</button>
         </div>
       </li>
     </ul>
 
     <div v-if="uploads.jobs.some(j => j.status === 'done')" class="up-foot">
-      <v-btn variant="text" size="small" @click="uploads.clearDone()">{{ t('upload.clearDone') }}</v-btn>
+      <button type="button" class="hm-btn quiet" @click="uploads.clearDone()">{{ t('upload.clearDone') }}</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.upload-page { max-width:720px; margin:0 auto; padding:32px 24px 96px; }
-.up-head h1 { margin:0 0 4px; font-family:var(--font-display); font-size:20px; font-weight:600; line-height:1.3; }
+.upload-page { max-width:720px; margin:0 auto; padding:32px 24px 56px; }
 .up-note { margin:0; color:var(--text-2); font-size:var(--fs-small); }
 .up-keep { margin-top:16px; }
 
-.up-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; min-height:240px; margin-top:20px; padding:24px;
-  text-align:center; color:var(--text-2); background:var(--bg-2); border:2px dashed var(--line-2); border-radius:14px;
+.up-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; min-height:240px; margin-top:24px; padding:24px;
+  text-align:center; color:var(--text-2); background:var(--bg-2); border:2px dashed var(--line-2); border-radius:var(--radius);
   transition:border-color .15s, background .15s; }
 .up-drop.dragging { border-color:var(--honey); background:var(--honey-dim); color:var(--honey-text); }
 .up-drop-hint { margin:0; font-size:var(--fs-body); font-weight:600; color:var(--text-0); }
 .up-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; }
-.up-btn { min-height:48px; padding:0 24px; cursor:pointer; font:600 var(--fs-body)/1 var(--font-sans); color:var(--text-0);
-  background:var(--bg-3); border:1px solid var(--line-2); border-radius:var(--radius-sm); }
-.up-btn.primary { color:#1a1206; background:var(--honey); border-color:transparent; }
-.up-btn.primary:hover { background:var(--honey-bright); }
-.up-btn:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
-.up-camera, .up-hint-touch { display:none; }
+.hm-btn.up-camera, .up-hint-touch { display:none; }
 .up-skipped { margin:12px 0 0; font-size:var(--fs-small); color:var(--danger-text); overflow-wrap:anywhere; }
 
 .up-banner { display:flex; align-items:center; gap:12px; justify-content:space-between;
@@ -166,14 +160,14 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
 .up-status.done { color:var(--good-text); }
 .up-status.error { color:var(--danger-text); }
 .up-job-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.up-job-actions .v-btn { margin-right:-12px; color:var(--honey-text); }
-.up-job-actions .v-btn:first-child { margin:0 0 0 -12px; }
+.up-job-actions .hm-btn { margin-right:-8px; }
+.up-job-actions .hm-btn:first-child { margin:0 0 0 -8px; }
 .up-err, .up-dedupe { font-size:var(--fs-small); color:var(--text-1); }
 .up-foot { margin-top:8px; }
 
-@media (max-width: 959px) { .upload-page { padding:16px 16px 96px; } }
+@media (max-width: 959px) { .upload-page { padding:16px 16px 32px; } }
 @media (pointer:coarse) {
-  .up-camera { display:inline-block; }
+  .hm-btn.up-camera { display:inline-flex; }
   .up-hint-touch { display:inline; }
   .up-hint-mouse { display:none; }
   .up-actions { width:100%; max-width:320px; flex-direction:column; }
