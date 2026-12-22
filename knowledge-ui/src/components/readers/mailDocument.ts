@@ -23,13 +23,15 @@ function escapeHtml(s: string): string {
  * Builds the srcdoc of the sandboxed mail iframe.
  * HTML mails are written for a light page (often with fixed dark text colours), so they get light
  * paper in both themes; plain text follows the theme.
+ * The referrer meta comes first: WebKit does not apply the iframe's referrerpolicy to requests
+ * from inside a srcdoc document, so remote images would learn the app's address.
  */
 export function mailDocument(mail: { html?: string | null; text?: string | null }, theme: Theme): string {
   const c = MAIL_COLORS[mail.html ? 'light' : theme]
   const body = mail.html
     ? String(mail.html)
     : `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;margin:0">${escapeHtml(String(mail.text ?? ''))}</pre>`
-  return `<!doctype html><html><head><meta charset="utf-8">`
+  return `<!doctype html><html><head><meta name="referrer" content="no-referrer"><meta charset="utf-8">`
     + `<meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank">`
     + `<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif;font-size:15px;line-height:1.55;`
     + `color:${c.text};background:${c.background};overflow-wrap:break-word}`

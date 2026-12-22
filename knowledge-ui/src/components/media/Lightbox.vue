@@ -47,7 +47,9 @@ const details = computed(() => {
 
 function showInGraph() {
   canvas.setFocus(props.item.cell_id)
-  router.push({ name: 'graph' })
+  // Takes the place of the history entry that PhotosRoute added for the lightbox,
+  // so one step back leads to the photos.
+  router.replace({ name: 'graph' })
 }
 
 const root = ref<HTMLElement>()
@@ -65,8 +67,8 @@ function trapTab(e: KeyboardEvent) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
-  else if (e.key === 'ArrowRight' && props.hasNext) emit('next')
+  // Escape belongs to the host: PhotosRoute closes through the browser history.
+  if (e.key === 'ArrowRight' && props.hasNext) emit('next')
   else if (e.key === 'ArrowLeft' && props.hasPrev) emit('prev')
   else if (e.key === 'Tab') trapTab(e)
 }

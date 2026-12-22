@@ -17,8 +17,9 @@ const dragging = ref(false)
 const skipped = ref<string[]>([])
 
 function add(files: File[]) {
-  skipped.value = []
-  if (files.length) uploads.enqueue(files)
+  const ok = files.filter(isSupported)
+  skipped.value = files.filter(f => !isSupported(f)).map(f => f.name)
+  if (ok.length) uploads.enqueue(ok)
 }
 
 function onPick(e: Event) {
@@ -27,7 +28,7 @@ function onPick(e: Event) {
   input.value = '' // allow re-picking the same file
 }
 
-// `accept` guards the file inputs only, a drop brings anything. Some browsers know no MIME
+// `accept` is only a hint of the file dialog, and a drop brings anything. Some browsers know no MIME
 // type for HEIC photos, hence the extension.
 function isSupported(f: File): boolean {
   return f.type === 'application/pdf' || f.type.startsWith('image/')
@@ -49,9 +50,7 @@ function onDrop(e: DragEvent) {
   if (!hasFiles(e)) return
   e.preventDefault()
   dragging.value = false
-  const files = Array.from(e.dataTransfer?.files ?? [])
-  add(files.filter(isSupported))
-  skipped.value = files.filter(f => !isSupported(f)).map(f => f.name)
+  add(Array.from(e.dataTransfer?.files ?? []))
 }
 onMounted(() => {
   window.addEventListener('dragover', onDragOver)

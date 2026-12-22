@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, watch } from 'vue'
+import { ref, computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCellStore } from '../../stores/cell'
 import { useScansStore } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
 import { useReaderStore } from '../../stores/reader'
-import type { Cell } from '../../api/types'
+import type { DocumentRow } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { docName } from '../../api/cellLabel'
 import MarkdownTab from './MarkdownTab.vue'
@@ -23,15 +23,22 @@ const cell = computed(() => cellStore.current?.cell ?? null)
 // The scan-specific metadata (correspondent, confidence, page count, pending state)
 // lives on the document-list row, not on the cell. Look it up by id; absent for
 // non-scan cells (e.g. a knowledge cell opened in the same reader).
-const row = computed(() =>
-  cell.value ? (scans.results.find(d => d.id === cell.value!.id) ?? null) : null)
+// The row is kept while its cell is open: an edit reloads the list, and the document may no
+// longer match the active filter. Search rows lack some fields, which must not erase known ones.
+const row = shallowRef<Partial<DocumentRow> | null>(null)
+watch(() => [cell.value?.id, scans.results.find(d => d.id === cell.value?.id)] as const, ([id, found]) => {
+  const kept = row.value?.id === id ? row.value : null
+  row.value = found ? { ...kept, ...definedFields(found) } : kept
+}, { immediate: true })
+function definedFields(r: object): Partial<DocumentRow> {
+  return Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined))
+}
+function setStatus(id: string, status: string) {
+  if (row.value?.id === id) row.value = { ...row.value, status }
+}
 
-// Local, optimistic copies so tag edits and approval reflect immediately without a
-// full reload round-trip blocking the UI.
-const tags = ref<string[]>([])
-const status = ref<string | null>(null)
-watch(cell, c => { tags.value = [...(c?.tags ?? [])] }, { immediate: true })
-watch(row, r => { status.value = r?.status ?? null }, { immediate: true })
+const tags = computed(() => cell.value?.tags ?? [])
+const status = computed(() => row.value?.status ?? null)
 
 const KNOWN_STATUS = ['committed', 'pending', 'rejected']
 const statusLabel = computed(() =>
@@ -43,11 +50,32 @@ const textOpen = ref(false)
 const editingTags = ref(false)
 const newTags = ref('')
 const tagInput = ref<HTMLInputElement>()
+const tagSection = ref<HTMLElement>()
+interface Removal { id: string; tag: string; at: number }
+/** The latest removal, offered for undo inside the section: the toast is hard to reach by keyboard. */
+const lastRemoval = ref<Removal | null>(null)
 watch(() => cell.value?.id, () => {
   textOpen.value = false
+  stopTagEdit()
+})
+
+function stopTagEdit() {
   editingTags.value = false
   newTags.value = ''
-})
+  lastRemoval.value = null
+}
+
+/** For when the focused control disappears: keeps Tab and Escape working in this section. */
+function focusTagSection() { tagSection.value?.focus({ preventScroll: true }) }
+
+function onTagEscape(e: KeyboardEvent) {
+  if (!editingTags.value) return
+  // Without this the same key press would also close the reader.
+  e.stopPropagation()
+  e.preventDefault()
+  stopTagEdit()
+  focusTagSection()
+}
 
 async function startTagEdit() {
   editingTags.value = true
@@ -72,56 +100,89 @@ const textContent = computed(() =>
   (cell.value?.content ?? '').replace(/\[page=(\d+)\]/g,
     (_, n) => `\n\n---\n\n**${t('reader.pageMarker', { n })}**\n\n`))
 
-/** Shows `next` at once, saves it, and goes back if saving fails. */
-async function saveTags(target: Cell, next: string[], add: string[], remove: string[]): Promise<boolean> {
-  const show = (list: string[]) => { if (cell.value?.id === target.id) tags.value = list }
-  const prev = target.tags ?? []
-  show(next)
-  target.tags = next // the cached cell, so the change is still there after a tab switch
+/**
+ * Applies a change to the current tags at once and saves it; `revert` takes back only this
+ * change if saving fails, since others may have happened meanwhile. Works on the cached cell,
+ * which stays the same after a tab switch or when another document is open.
+ */
+async function saveTags(
+  id: string, change: { add?: string[]; remove?: string[] },
+  apply: (list: string[]) => string[], revert: (list: string[]) => string[],
+): Promise<boolean> {
+  const update = (f: (list: string[]) => string[]) => {
+    const target = cellStore.cache.get(id)?.cell
+    if (target) target.tags = f(target.tags ?? [])
+  }
+  update(apply)
   try {
-    await scans.editTags(target.id, add, remove)
-    return true
+    await useApi().call('manage_tags', { cell_ids: [id], ...change })
   } catch {
-    target.tags = prev
-    show(prev)
+    update(revert)
     ui.pushToast('error', t('common.actionFailed'))
     return false
   }
+  void scans.reload().catch(() => {}) // the change is saved, whatever happens to the list
+  return true
+}
+
+const without = (list: string[], gone: string[]) => list.filter(x => !gone.includes(x))
+const withTagAt = (list: string[], tag: string, at: number) => {
+  const rest = without(list, [tag])
+  rest.splice(at, 0, tag)
+  return rest
 }
 
 async function addTag() {
   if (!cell.value) return
+  const { id } = cell.value
   const typed = newTags.value
   const add = typed.split(',').map(s => s.trim()).filter(Boolean)
   if (!add.length) return
+  const fresh = without([...new Set(add)], tags.value)
   newTags.value = ''
-  if (!await saveTags(cell.value, [...new Set([...tags.value, ...add])], add, [])) newTags.value = typed
+  const ok = await saveTags(id, { add },
+    list => [...new Set([...list, ...add])],
+    list => without(list, fresh))
+  if (!ok && cell.value?.id === id && !newTags.value) newTags.value = typed
 }
 
 async function removeTag(tag: string) {
-  const target = cell.value
-  if (!target) return
-  const at = tags.value.indexOf(tag)
-  if (!await saveTags(target, tags.value.filter(x => x !== tag), [], [tag])) return
-  ui.pushToast('info', t('reader.tagRemoved', { tag }), {
-    label: t('reader.undo'),
-    run: () => {
-      const back = (target.tags ?? []).filter(x => x !== tag)
-      back.splice(at, 0, tag)
-      void saveTags(target, back, [tag], [])
-    },
-  })
+  if (!cell.value) return
+  const removal: Removal = { id: cell.value.id, tag, at: tags.value.indexOf(tag) }
+  const saved = saveTags(removal.id, { remove: [tag] },
+    list => without(list, [tag]),
+    list => withTagAt(list, tag, removal.at))
+  focusTagSection()
+  if (!await saved) return
+  if (cell.value?.id === removal.id && editingTags.value) lastRemoval.value = removal
+  ui.pushToast('info', t('reader.tagRemoved', { tag }), { label: t('reader.undo'), run: () => undo(removal) })
+  removalToast = ui.toast?.id ?? null
+}
+
+let removalToast: number | null = null
+function undo(removal: Removal) {
+  if (lastRemoval.value === removal) lastRemoval.value = null
+  void saveTags(removal.id, { add: [removal.tag] },
+    list => withTagAt(list, removal.tag, removal.at),
+    list => without(list, [removal.tag]))
+}
+function undoInline() {
+  if (!lastRemoval.value) return
+  if (ui.toast?.id === removalToast) ui.toast = null // it offers the same undo
+  undo(lastRemoval.value)
+  focusTagSection()
 }
 
 async function approve() {
   if (!cell.value) return
+  const { id } = cell.value
   const prev = status.value
-  status.value = 'committed'
+  setStatus(id, 'committed')
   try {
-    await useApi().call('approve_pending', { ids: [cell.value.id], decision: 'committed' })
+    await useApi().call('approve_pending', { ids: [id], decision: 'committed' })
   } catch {
     // Roll back so the approve button reappears and the user can retry.
-    status.value = prev
+    if (prev) setStatus(id, prev)
     ui.pushToast('error', t('common.actionFailed'))
     return
   }
@@ -183,16 +244,20 @@ async function approve() {
       </dl>
     </section>
 
-    <section class="di-section" data-test="di-tags">
+    <section ref="tagSection" class="di-section di-tag-section" data-test="di-tags" tabindex="-1" @keydown.esc="onTagEscape">
       <div class="di-h-row">
         <h2 class="di-h">{{ t('reader.tags') }}</h2>
-        <button v-if="!editingTags" class="btn text" data-test="di-tags-edit" :aria-label="t('reader.editTags')" @click="startTagEdit">
+        <button v-if="!editingTags && cell.tags" class="btn text" data-test="di-tags-edit" :aria-label="t('reader.editTags')" @click="startTagEdit">
           {{ t('reader.edit') }}
         </button>
-        <button v-else class="btn text" data-test="di-tags-done" @click="editingTags = false">{{ t('reader.done') }}</button>
+        <button v-else-if="editingTags" class="btn text" data-test="di-tags-done" @click="stopTagEdit(); focusTagSection()">{{ t('reader.done') }}</button>
+      </div>
+      <div v-if="lastRemoval" class="di-undo">
+        <span>{{ t('reader.tagRemoved', { tag: lastRemoval.tag }) }}</span>
+        <button class="btn" data-test="di-tag-undo" @click="undoInline">{{ t('reader.undo') }}</button>
       </div>
       <div v-if="tags.length" class="di-tags">
-        <span v-for="tag in tags" :key="tag" :class="['chip', { editing: editingTags }]">
+        <span v-for="tag in tags" :key="tag" data-test="di-tag" :class="['chip', { editing: editingTags }]">
           {{ tag }}
           <button
             v-if="editingTags"
@@ -205,13 +270,11 @@ async function approve() {
         </span>
       </div>
       <p v-else class="di-none">{{ t('reader.noTags') }}</p>
-      <!-- Escape leaves the tag editor only; without .stop it would also close the reader. -->
       <form v-if="editingTags" class="di-tag-form" data-test="di-tag-form" @submit.prevent="addTag">
         <input
           ref="tagInput" v-model="newTags" type="text" data-test="di-tag-input"
           :placeholder="t('reader.newTag')" :aria-label="t('reader.newTag')"
           autocapitalize="off" autocomplete="off"
-          @keydown.esc.stop.prevent="editingTags = false"
         >
         <button type="submit" class="btn" :disabled="!newTags.trim()">{{ t('reader.addTag') }}</button>
       </form>
@@ -276,6 +339,10 @@ async function approve() {
 .conf-track { width:96px; height:5px; border-radius:3px; background:var(--line-2); overflow:hidden; }
 .conf-fill { display:block; height:100%; background:var(--honey); }
 
+.di-tag-section:focus { outline:none; }
+.di-tag-section:focus-visible { outline:2px solid var(--honey-text); outline-offset:8px; border-radius:var(--radius-sm); }
+.di-undo { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
+.di-undo .btn { flex:none; align-self:center; }
 .di-tag-del { display:grid; place-items:center; width:32px; height:32px; background:none; border:none; border-radius:7px; cursor:pointer; color:var(--text-2); }
 .di-tag-del:hover { color:var(--danger-text); }
 .di-tag-form { display:flex; gap:8px; }

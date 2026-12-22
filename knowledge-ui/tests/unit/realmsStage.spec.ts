@@ -19,8 +19,8 @@ function makeRouter() {
 function seed() {
   const s = useRealmsStore()
   s.realms = [
-    { id: 'work', count: 80, priv: 'cloud', desc: 'Projekte', color: 'var(--r-work)' },
-    { id: 'private', count: 40, priv: 'local', desc: 'Familie', color: 'var(--r-private)' },
+    { id: 'work', count: 80, color: 'var(--r-work)' },
+    { id: 'private', count: 40, color: 'var(--r-private)' },
   ]
   s.loaded = true
   return s
@@ -55,5 +55,52 @@ describe('RealmsStage', () => {
 
     await w.findAll('.realm-card')[0].trigger('click')
     expect(spy).toHaveBeenCalledWith({ path: '/', query: { realm: 'work' } })
+  })
+
+  it('states the size of the store and no privacy promise', async () => {
+    seed()
+    const router = makeRouter(); router.push('/realms'); await router.isReady()
+    const w = mount(RealmsStage, { global: { plugins: [router, i18n] } })
+    await flushPromises()
+
+    expect(w.find('h1').text()).toBe('Realms')
+    expect(w.find('.realms-sub').text()).toBe('2 Bereiche, 120 Zellen')
+    expect(w.text()).not.toMatch(/lokal|cloud|maschine|routing/i)
+  })
+
+  it('shows the description in the UI language, and none for an unknown realm', async () => {
+    const s = seed()
+    s.realms = [...s.realms, { id: 'gardening', count: 1, color: '#123456' }]
+    i18n.global.locale.value = 'en'
+    const router = makeRouter(); router.push('/realms'); await router.isReady()
+    const w = mount(RealmsStage, { global: { plugins: [router, i18n] } })
+    await flushPromises()
+
+    const cards = w.findAll('.realm-card')
+    expect(cards[0].find('.rc-desc').text()).toBe('Projects, meetings, tasks')
+    expect(cards[2].find('.rc-desc').exists()).toBe(false)
+  })
+
+  it('shows the cells without a realm as "Ohne Realm"', async () => {
+    const s = seed()
+    s.realms = [{ id: 'none', count: 1, color: 'var(--text-2)' }]
+    const router = makeRouter(); router.push('/realms'); await router.isReady()
+    const w = mount(RealmsStage, { global: { plugins: [router, i18n] } })
+    await flushPromises()
+    expect(w.find('.rc-name').text()).toBe('Ohne Realm')
+  })
+
+  it('offers a retry when the realms could not be loaded', async () => {
+    const s = useRealmsStore()
+    const load = vi.spyOn(s, 'loadRealms').mockResolvedValue(undefined)
+    s.failed = true
+    const router = makeRouter(); router.push('/realms'); await router.isReady()
+    const w = mount(RealmsStage, { global: { plugins: [router, i18n] } })
+    await flushPromises()
+
+    expect(w.find('[role="alert"]').text()).toContain('Daten konnten nicht geladen werden.')
+    load.mockClear()
+    await w.find('[role="alert"] button').trigger('click')
+    expect(load).toHaveBeenCalledTimes(1)
   })
 })

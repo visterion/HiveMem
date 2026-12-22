@@ -2,22 +2,6 @@ import { defineStore } from 'pinia'
 import { useApi } from '../api/useApi'
 import type { QueenRun, QueenRunList, QueenRunDetail, PendingApproval, ArchivistLogEntry, IngestQueue } from '../api/types'
 
-// Same shape ConsumptionQueueToolHandler.unavailable() returns when the consumption pipeline is
-// disabled: empty collections, zero counters, unavailable:true. Reused here as the fallback when
-// the consumption_queue call itself throws (backend restart, network blip, ...), so a runtime
-// failure on the ingest queue renders as its own "unavailable" section instead of taking the
-// whole refresh() down with it.
-function unavailableIngestQueue(): IngestQueue {
-  return {
-    failedFiles: [],
-    degradedBatches: [],
-    stalledRows: [],
-    reconciliation: { orphansRestaged: 0, rowsWithoutFile: 0, misplacedFailed: 0 },
-    stateCounts: {},
-    unavailable: true,
-  }
-}
-
 /** Marker for a section whose call rejected, so refresh() can tell "loaded nothing" from
  *  "could not load" without letting the first failure abandon the other two sections. */
 const FAILED = Symbol('failed')
@@ -33,6 +17,10 @@ export const useQueenStore = defineStore('queen', {
     unavailable: false,
     selectedRun: null as QueenRunDetail | null,
     pending: [] as PendingApproval[],
+    // The last pending_approvals call failed: an empty list then means "unknown", not "none".
+    pendingFailed: false,
+    runsFailed: false,
+    ingestFailed: false,
     archivistLog: [] as ArchivistLogEntry[],
     ingestQueue: null as IngestQueue | null,
     loading: false,
@@ -40,39 +28,46 @@ export const useQueenStore = defineStore('queen', {
     // slower earlier queen_run_detail response can't overwrite a later selection
     // (mirrors cell.ts/scans.ts's loadSeq guard).
     selectSeq: 0,
+    refreshSeq: 0, // last refresh() started
+    appliedSeq: 0, // last refresh() whose answer was used
+    decisionSeq: 0, // decisions the backend has confirmed
   }),
   actions: {
     async refresh() {
       this.loading = true
       try {
         const api = useApi()
+        const seq = ++this.refreshSeq
+        const decisions = this.decisionSeq
         // Every section is tolerated individually, in BOTH directions: a Vistierie outage
         // (queen_runs) must not blank the ingest queue, and a consumption_queue error must not
-        // blank the runs. Awaiting one call before assigning another's result — which is what
-        // the previous `await Promise.all([...]); this.ingestQueue = await ingestPromise` did —
-        // makes the isolation one-way and leaves ingestQueue null, so QueenRoute renders no
-        // ingest section at all, not even the "unavailable" notice.
+        // blank the runs.
         const [list, pending, ingest] = await Promise.all([
           tolerate(api.call<QueenRunList>('queen_runs')),
           tolerate(api.call<PendingApproval[]>('pending_approvals')),
           tolerate(api.call<IngestQueue>('consumption_queue')),
         ])
+        // Answers can arrive out of order; an older poll must not overwrite a newer one.
+        if (seq < this.appliedSeq) return
+        this.appliedSeq = seq
+        // A section that failed keeps what was loaded before and says so. `unavailable` stays
+        // reserved for the backend reporting that the Queen or the pipeline is switched off.
+        this.runsFailed = list === FAILED
         if (list !== FAILED) {
           this.runs = list.items
           this.total = list.total
           this.costAvailable = list.costAvailable
           this.unavailable = !!list.unavailable
-        } else {
-          // Same visible outcome the backend produces for a Vistierie outage.
-          this.runs = []
-          this.total = 0
-          this.costAvailable = false
-          this.unavailable = true
         }
-        if (pending !== FAILED) this.pending = pending.filter(p => p.created_by === 'queen')
-        this.ingestQueue = ingest === FAILED ? unavailableIngestQueue() : ingest
+        this.pendingFailed = pending === FAILED
+        // Asked before a decision, answered after it: this list may still hold the decided rows.
+        if (pending !== FAILED && decisions === this.decisionSeq) {
+          this.pending = pending.filter(p => p.created_by === 'queen')
+        }
+        this.ingestFailed = ingest === FAILED
+        if (ingest !== FAILED) this.ingestQueue = ingest
         // The per-section state above is already assigned and rendered; the throw only drives
-        // QueenRoute's generic "could not load" notice, which must still appear.
+        // QueenRoute's toast on the first load.
         if (list === FAILED || pending === FAILED) throw new Error('queen refresh partially failed')
       } finally {
         this.loading = false
@@ -91,6 +86,7 @@ export const useQueenStore = defineStore('queen', {
     async approve(id: string, approved: boolean) {
       // Backend `approve_pending` expects a UUID list + a decision enum, not {id, approved}.
       await useApi().call('approve_pending', { ids: [id], decision: approved ? 'committed' : 'rejected' })
+      this.decisionSeq++
       this.pending = this.pending.filter(p => p.id !== id)
     },
     /**
@@ -108,6 +104,8 @@ export const useQueenStore = defineStore('queen', {
       if (ids.length === 0) return 0
       const res = await useApi().call<{ decision: string; count: number }>(
         'approve_pending', { ids, decision: 'committed' })
+      this.decisionSeq++
+      this.pending = this.pending.filter(p => !ids.includes(p.id))
       // The commit succeeded; a refresh that fails afterwards must not be reported as a
       // failed commit, so its rejection is swallowed (same reasoning as retryIngest).
       await this.refresh().catch(() => {})

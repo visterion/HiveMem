@@ -74,6 +74,7 @@ function onToastAction() {
     </v-main>
     <v-snackbar
       v-if="ui.toast"
+      :key="ui.toast.id"
       :color="ui.toast.kind"
       :model-value="!!ui.toast"
       timeout="8000"
