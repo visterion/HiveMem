@@ -156,11 +156,12 @@ describe('scans store — pagination, stale responses, status facet', () => {
 
   it('openDocument falls back to a plain load when only the rich fetch fails (M55)', async () => {
     const orig = MockApiClient.prototype.call
+    let failed = false
     vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(function (
       this: MockApiClient, tool: string, args?: Record<string, unknown>,
     ) {
-      // Only the rich, include-based get_cell fails; the plain fallback works.
-      if (tool === 'get_cell' && args?.include) return Promise.reject(new Error('boom'))
+      // Only the first get_cell (the rich fetch) fails; the store's own load works.
+      if (tool === 'get_cell' && !failed) { failed = true; return Promise.reject(new Error('boom')) }
       return orig.call(this, tool, args)
     })
     const s = useScansStore()

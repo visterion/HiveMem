@@ -33,9 +33,8 @@ describe('KnowledgeReader search hit match display', () => {
     })]
     const w = mount(KnowledgeReader, { global: { plugins: [i18n] } })
 
-    const row = w.get('[data-test="row-match"]')
-    expect(row.get('[data-test="row-match-page"]').text()).toBe('Seite 12')
-    expect(row.text()).toContain('Zusammenlegung und Teilung der Bausparsumme…')
+    expect(w.get('[data-test="row-match-page"]').text()).toBe('Seite 12')
+    expect(w.get('[data-test="row-match"]').text()).toContain('Zusammenlegung und Teilung der Bausparsumme…')
   })
 
   it('shows a page range for page_from/page_to', () => {
@@ -55,7 +54,7 @@ describe('KnowledgeReader search hit match display', () => {
     })]
     const w = mount(KnowledgeReader, { global: { plugins: [i18n] } })
 
-    const row = w.get('[data-test="row-match"]')
+    const row = w.get('.row')
     expect(row.find('[data-test="row-match-page"]').exists()).toBe(false)
     expect(row.text()).toContain('Fundstueck ohne Marker im Rohtext')
     expect(row.text()).not.toContain('null')

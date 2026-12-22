@@ -9,10 +9,9 @@ async function gotoMock(page: Page, path: string) {
 test.describe('new cell (SP4)', () => {
   test.use({ viewport: { width: 1280, height: 800 } })
 
-  test('create a cell from the blank-state New button', async ({ page }) => {
+  test('create a cell from the start page', async ({ page }) => {
     await gotoMock(page, '/')
 
-    // empty reader state offers a New button
     await page.locator('[data-test="reader-new"]').first().click()
     await expect(page.locator('[data-test="new-cell-dialog"]')).toBeVisible()
 
@@ -32,11 +31,12 @@ test.describe('new cell (SP4)', () => {
     await expect(save).toBeEnabled()
     await save.click()
 
-    // dialog closes and the new cell is shown in the reader with our content + realm
+    // dialog closes and the new cell is shown in the reader with our topic, content and realm
     await expect(page.locator('[data-test="new-cell-dialog"]')).toHaveCount(0)
     await expect(page.locator('.reader')).toBeVisible()
-    await expect(page.locator('.reader .title')).toContainText('NEW_CELL_CONTENT_99')
-    await expect(page.locator('.reader .chips')).toContainText('engineering')
+    await expect(page.locator('.reader .title')).toHaveText('my new topic')
+    await expect(page.locator('.reader [data-test="cell-text"]')).toContainText('NEW_CELL_CONTENT_99')
+    await expect(page.locator('[data-test="detail-realm"]')).toContainText('engineering')
   })
 
   test('signal defaults to none and create is blocked until content is typed', async ({ page }) => {

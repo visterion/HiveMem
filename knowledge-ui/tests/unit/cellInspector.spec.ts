@@ -1,5 +1,5 @@
-import { describe, expect, it, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent, h } from 'vue'
@@ -23,22 +23,54 @@ function seed() {
 }
 
 describe('CellInspector', () => {
-  beforeEach(() => { setActivePinia(createPinia()); i18n.global.locale.value = 'de' })
+  const screen = (wide: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }))
+  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => { screen(true); setActivePinia(createPinia()); i18n.global.locale.value = 'de' })
 
   it('renders nothing when no cell is selected', () => {
     const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
     expect(w.find('.inspector').exists()).toBe(false)
   })
 
-  it('renders 6 signal bars and clears the store on close', async () => {
-    const s = seed()
+  it('shows six filled bars behind a closed question', () => {
+    seed()
     const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
-    expect(w.findAll('.sig').length).toBe(6)
-    await w.find('[data-test="insp-close"]').trigger('click')
-    expect(s.currentId).toBeNull()
+    expect(w.get('[data-test="why-hit"]').attributes('open')).toBeUndefined()
+    const bars = w.findAll('.sig')
+    expect(bars).toHaveLength(6)
+    expect(bars[0].get('.fill').attributes('style')).toContain('width: 80%')
   })
 
-  it('hides SIGNALE section when no scores are present', () => {
+  it('tells a missing date from an open end and never claims today', async () => {
+    const s = seed()
+    const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
+    const value = (key: string) => w.get(`[data-test="detail-${key}"] dd`).text()
+    expect(value('from')).toBe('01.01.2024')
+    expect(value('until')).toBe('unbegrenzt')
+    Object.assign(s.cache.get('c1')!.cell, { valid_from: null, valid_until: undefined })
+    await w.vm.$nextTick()
+    expect(value('from')).toBe('unbekannt')
+    expect(value('until')).toBe('—')
+  })
+
+  it('stays away on smaller screens, where it covered the text', () => {
+    seed()
+    screen(false)
+    const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
+    expect(w.find('.inspector').exists()).toBe(false)
+  })
+
+  it('"Im Graph zeigen" keeps the selection, and forgets that wish if the page is not left', async () => {
+    const s = seed()
+    const w = mount(CellInspector, { global: { plugins: [router, i18n] } })
+    const stay = router.beforeEach(() => { expect(s.preserveOnce).toBe(true); return false })
+    await w.get('[data-test="show-graph"]').trigger('click')
+    await flushPromises()
+    stay()
+    expect(s.preserveOnce).toBe(false)
+  })
+
+  it('hides the score section when no scores are present', () => {
     const s = seed()
     s.selectedScores = null
     const w = mount(CellInspector, { global: { plugins: [router, i18n] } })

@@ -1,8 +1,22 @@
 import { defineStore } from 'pinia'
 import { useApi } from '../api/useApi'
 import { useRealmsStore } from './realms'
+import { useUiStore } from './ui'
+import { i18n } from '../i18n'
 import type { Cell, Fact, Tunnel, SearchResult } from '../api/types'
 import type { ParsedNote } from '../composables/obsidianImport'
+
+// Every field the UI shows or edits. get_cell's default field set has neither content nor
+// validity dates, and an editor seeded without content overwrites the real text on save:
+// always read a cell through fetchCell().
+const CELL_FIELDS = [
+  'realm', 'signal', 'topic', 'content', 'summary', 'key_points', 'insight', 'tags', 'importance',
+  'status', 'created_at', 'valid_from', 'valid_until', 'attachments',
+] as const satisfies readonly (keyof Cell)[]
+
+function fetchCell(id: string): Promise<Cell> {
+  return useApi().call<Cell>('get_cell', { cell_id: id, include: [...CELL_FIELDS] })
+}
 
 type CellEntry = { cell: Cell; facts: Fact[]; tunnels: Tunnel[] }
 
@@ -31,6 +45,13 @@ async function fetchFacts(cell: Cell): Promise<Fact[]> {
     .catch(() => [])
 }
 
+const fetchTunnels = (id: string): Promise<Tunnel[]> =>
+  useApi().call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 }).then(r => r.edges ?? [])
+
+/** The server's tunnels plus those the user added while it answered. */
+const mergeTunnels = (fetched: Tunnel[], known: Tunnel[]): Tunnel[] =>
+  [...fetched, ...known.filter(a => !fetched.some(b => b.id === a.id))]
+
 export const useCellStore = defineStore('cell', {
   state: () => ({
     cache: new Map<string, CellEntry>(),
@@ -43,7 +64,11 @@ export const useCellStore = defineStore('cell', {
     // Consumed exactly once by router.ts's afterEach: set by CellInspector's "Im Graph
     // zeigen" right before it pushes search -> graph, so that one route-name change
     // does NOT clear the selection (the whole point of the button is to keep it).
-    preserveOnce: false
+    preserveOnce: false,
+    // A cached cell is on screen and its current row is on the way.
+    refreshing: false,
+    // The cell with an open editor. No load may take it off the screen or change it.
+    editingId: null as string | null
   }),
   getters: {
     current(s): CellEntry | null {
@@ -56,52 +81,69 @@ export const useCellStore = defineStore('cell', {
       // A plain load is not a search hit — clear a stale score breakdown so the
       // inspector doesn't show the previous result's scores for this cell (L-F9).
       this.selectedScores = null
+      this.refreshing = false
+      if (this.cache.has(id)) {
+        this.loading = false
+        this.touch(id)
+        this.select(id)
+        await this.refresh(id, seq)
+        return
+      }
       this.loading = true
       try {
-        if (!this.cache.has(id)) {
-          const api = useApi()
-          const [cell, tunnels] = await Promise.all([
-            api.call<Cell>('get_cell', { cell_id: id }),
-            api.call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 })
-              .then(r => r.edges ?? [])
-              .catch(() => [])
-          ])
-          const facts = await fetchFacts(cell)
-          this.store(id, { cell, facts, tunnels })
-        } else {
-          this.touch(id)
-        }
-        if (seq === this.loadSeq) this.currentId = id
+        const [cell, tunnels] = await Promise.all([fetchCell(id), fetchTunnels(id).catch(() => [])])
+        const facts = await fetchFacts(cell)
+        this.store(id, { cell, facts, tunnels })
+        if (seq === this.loadSeq) this.select(id)
       } finally {
         if (seq === this.loadSeq) this.loading = false
       }
     },
-    // Open a cell using an already-fetched (rich) row — e.g. a search result that
-    // carries content/summary. Avoids a second get_cell that would drop those fields,
-    // so the panel shows a real label and the OCR/parsed content immediately.
-    async open(cell: Cell) {
-      const seq = ++this.loadSeq
-      this.selectedScores = (cell && 'score_total' in cell) ? (cell as unknown as SearchResult) : null
-      this.loading = true
-      try {
-        const id = cell.id
-        const cached = this.cache.get(id)
-        if (!cached) {
-          const tunnels = await useApi().call<{ edges: Tunnel[] }>('traverse', { cell_id: id, max_depth: 1 })
-            .then(r => r.edges ?? [])
-            .catch(() => [])
-          const facts = await fetchFacts(cell)
-          this.store(id, { cell, facts, tunnels })
-        } else {
-          // Upgrade an earlier (possibly partial) cached row with any richer fields
-          // this row carries — cache.has must never freeze a partial row (C3).
-          fillMissingFields(cached.cell, cell)
-          this.touch(id)
-        }
-        if (seq === this.loadSeq) this.currentId = id
-      } finally {
-        if (seq === this.loadSeq) this.loading = false
+    select(id: string) {
+      if (!this.editingId || this.editingId === id) this.currentId = id
+    },
+    // The cached row may be out of date: revised, retagged or reclassified elsewhere.
+    async refresh(id: string, seq: number) {
+      const tagsBefore = this.cache.get(id)?.cell.tags
+      this.refreshing = true
+      const [cell, tunnels] = await Promise.all([fetchCell(id).catch(() => null), fetchTunnels(id).catch(() => null)])
+      if (seq === this.loadSeq) this.refreshing = false
+      const entry = this.cache.get(id)
+      if (!entry || this.editingId === id) return
+      if (cell) {
+        // Tags the user changed meanwhile are newer than this answer.
+        const tags = entry.cell.tags === tagsBefore ? cell.tags : entry.cell.tags
+        entry.cell = { ...entry.cell, ...cell, tags }
       }
+      if (tunnels) entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
+    },
+    // Open a cell using an already-fetched (rich) row — e.g. a search result. The row is shown
+    // at once; its tunnels and facts follow.
+    async open(cell: Cell) {
+      ++this.loadSeq // a load() still under way must not take the selection back
+      this.loading = false
+      this.refreshing = false
+      this.selectedScores = (cell && 'score_total' in cell) ? (cell as unknown as SearchResult) : null
+      const id = cell.id
+      const cached = this.cache.get(id)
+      if (cached) {
+        // Upgrade an earlier (possibly partial) cached row with any richer fields
+        // this row carries — cache.has must never freeze a partial row (C3).
+        fillMissingFields(cached.cell, cell)
+        this.touch(id)
+        this.currentId = id
+        return
+      }
+      this.store(id, { cell, facts: [], tunnels: [] })
+      this.currentId = id
+      const [tunnels, facts] = await Promise.all([
+        fetchTunnels(id).catch(() => []),
+        fetchFacts(cell),
+      ])
+      const entry = this.cache.get(id)
+      if (!entry) return
+      entry.tunnels = mergeTunnels(tunnels, entry.tunnels)
+      entry.facts = facts
     },
     // Search rows are partial: no attachments, and possibly no content/tags (their
     // `include` replaces the server's default field set). When the reader needs the
@@ -111,9 +153,8 @@ export const useCellStore = defineStore('cell', {
     async ensureAttachments(id: string) {
       const entry = this.cache.get(id)
       if (!entry) return
-      const c = entry.cell as Partial<Cell>
-      if (c.attachments !== undefined && c.content !== undefined && c.tags !== undefined) return
-      const full = await useApi().call<Cell>('get_cell', { cell_id: id }).catch(() => null)
+      if (CELL_FIELDS.every(f => entry.cell[f] !== undefined)) return
+      const full = await fetchCell(id).catch(() => null)
       const current = this.cache.get(id)
       if (full && current) {
         fillMissingFields(current.cell, full)
@@ -237,7 +278,8 @@ export const useCellStore = defineStore('cell', {
       // Realm counts changed (possibly a brand-new realm) — drop the cached list.
       useRealmsStore().invalidate()
       this.cache.delete(res.id)
-      await this.load(res.id)
+      // The cell exists now. Rejecting because it cannot be shown would invite a second try.
+      await this.load(res.id).catch(() => useUiStore().pushToast('error', i18n.global.t('knowledge.createdNotShown')))
       return res
     },
     // Append-only edit: revise_cell closes the current version and inserts a new one,
@@ -252,14 +294,16 @@ export const useCellStore = defineStore('cell', {
         ...(opts.summary !== undefined ? { new_summary: opts.summary } : {})
       })
       const prev = this.cache.get(oldId)
-      let newCell = await api.call<Cell>('get_cell', { cell_id: res.new_id }).catch(() => null)
+      let newCell = await fetchCell(res.new_id).catch(() => null)
       if (!newCell && prev) {
         newCell = { ...prev.cell, id: res.new_id, content: opts.content, summary: opts.summary ?? prev.cell.summary }
       }
       if (newCell) {
         this.store(res.new_id, { cell: newCell, facts: prev?.facts ?? [], tunnels: prev?.tunnels ?? [] })
-        this.currentId = res.new_id
+        // Not if the cell was closed or left while the save was under way.
+        if (this.currentId === oldId) this.currentId = res.new_id
       }
+      if (prev) prev.cell.valid_until = new Date().toISOString()
       return res
     },
     // Move a cache hit to the back of the Map's insertion order so the size-capped
@@ -285,6 +329,13 @@ export const useCellStore = defineStore('cell', {
         }
       }
     },
-    clear() { this.currentId = null; this.selectedScores = null }
+    clear() {
+      ++this.loadSeq // whatever is still loading must not come back
+      this.loading = false
+      this.refreshing = false
+      this.editingId = null
+      this.currentId = null
+      this.selectedScores = null
+    }
   }
 })

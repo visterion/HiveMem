@@ -8,7 +8,7 @@ async function gotoMock(page: Page, path: string) {
 
 // Selects the first search result so the KnowledgeReader (default view on `/`) shows a cell.
 async function openFirstCell(page: Page) {
-  await page.locator('.panel input').first().fill('a')
+  await page.locator('[data-test="search-field"]').fill('a')
   await page.waitForTimeout(700)
   await page.locator('.stage-results .rows .row').first().click()
 }
@@ -36,7 +36,8 @@ test.describe('cell editor (SP4)', () => {
 
     // editor closes and the text view shows the freshly saved content
     await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
-    await expect(page.locator('.ocr')).toContainText('EDITED_CONTENT_MARKER_42')
+    await page.locator('[data-test="toggle-text"]').click() // text of a document is collapsed
+    await expect(page.locator('[data-test="cell-text"]')).toContainText('EDITED_CONTENT_MARKER_42')
   })
 
   test('save stays disabled until the content actually changes', async ({ page }) => {
@@ -59,6 +60,26 @@ test.describe('cell editor (SP4)', () => {
     await page.locator('[data-test="discard-confirm"]').click()
     await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
     await expect(page.locator('[data-test="reader-edit"]')).toBeVisible()
+  })
+
+  test('the close button and another hit ask before a draft is lost', async ({ page }) => {
+    await gotoMock(page, '/')
+    await openFirstCell(page)
+    const title = await page.locator('.reader .title').innerText()
+    await page.locator('[data-test="reader-edit"]').click()
+    const cm = page.locator('[data-test="cell-editor-cm"] .cm-content')
+    await cm.click()
+    await page.keyboard.type('KEEP_ME_8 ')
+    const hit = page.locator('.stage-results .row').filter({ hasNotText: title }).first()
+    for (const leave of [page.locator('[data-test="reader-close"]'), hit]) {
+      await leave.click()
+      await page.locator('[data-test="discard-keep"]').click()
+      await expect(cm).toContainText('KEEP_ME_8')
+    }
+    await hit.click()
+    await page.locator('[data-test="discard-confirm"]').click()
+    await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
+    await expect(page.locator('.reader .title')).not.toHaveText(title)
   })
 
   test('Escape in the document reader above a dirty edit closes only the reader', async ({ page }) => {
@@ -84,5 +105,61 @@ test.describe('cell editor (SP4)', () => {
     await cm.click()
     await page.keyboard.press('Escape')
     await expect(page.locator('[data-test="discard-draft"]')).toBeVisible()
+  })
+})
+
+// Leaving the page clears the selection; a navigation that was called off must not.
+test.describe('an unsaved draft survives "keep writing"', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  async function startDraft(page: Page) {
+    await gotoMock(page, '/settings')
+    await page.locator('.rail').getByText('Suche').click()
+    await page.locator('.stage-results .row').first().click()
+    await page.locator('[data-test="reader-edit"]').click()
+    const cm = page.locator('[data-test="cell-editor-cm"] .cm-content')
+    await cm.click()
+    await page.keyboard.type('KEEP_ME_10 ')
+    return cm
+  }
+  const exits: [string, (page: Page) => Promise<unknown>][] = [
+    ['a click in the navigation', page => page.locator('.rail').getByText('Scans').click()],
+    ['Back', page => page.evaluate(() => history.back())],
+    ['Back twice', async (page) => {
+      await page.evaluate(() => history.back())
+      await page.locator('[data-test="discard-draft"]').waitFor()
+      await page.evaluate(() => history.back())
+      await page.waitForTimeout(500)
+    }],
+    ['"Neue Zelle"', page => page.locator('[data-test="reader-new"]').click()],
+  ]
+  for (const [name, leave] of exits) {
+    test(`after ${name}`, async ({ page }) => {
+      const cm = await startDraft(page)
+      await leave(page)
+      await page.locator('[data-test="discard-keep"]').click()
+      await expect(page.locator('[data-test="discard-draft"]')).toHaveCount(0)
+      await page.waitForTimeout(500)
+      await expect(cm).toContainText('KEEP_ME_10')
+      await expect(page).toHaveURL(/\/\?cell=/)
+      // and it can still be saved
+      await page.locator('[data-test="cell-editor-save"]').click()
+      await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
+    })
+  }
+
+  test('Back to another page, reached by a link to a cell', async ({ page }) => {
+    await gotoMock(page, '/upload')
+    await page.evaluate(() => (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$router
+      .push({ name: 'search', query: { cell: 'doc-contract-001' } }))
+    await page.locator('[data-test="reader-edit"]').click()
+    const cm = page.locator('[data-test="cell-editor-cm"] .cm-content')
+    await cm.click()
+    await page.keyboard.type('KEEP_ME_11 ')
+    await page.goBack()
+    await page.locator('[data-test="discard-keep"]').click()
+    await page.waitForTimeout(500)
+    await expect(cm).toContainText('KEEP_ME_11')
+    await expect(page).toHaveURL(/\/\?cell=doc-contract-001$/)
   })
 })
