@@ -1,117 +1,88 @@
 <script setup lang="ts">
-import { computed, watch, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useKnowledgeSearch, type KnowledgeFacetKey, type KnowledgeSort } from '../../composables/useKnowledgeSearch'
+import { useKnowledgeSearch, type KnowledgeFacetKey } from '../../composables/useKnowledgeSearch'
+import { useEscapeWhile } from '../../composables/useEscapeWhile'
+import { useFiltersDocked } from '../../composables/useFiltersDocked'
+import { useLayout } from '../../composables/useLayout'
 import { useUiStore } from '../../stores/ui'
+import { NO_REALM } from '../../composables/realmMeta'
 import HmIcon from '../shell/HmIcon.vue'
 import FacetGroup from '../scans/FacetGroup.vue'
-import SortMenu from '../scans/SortMenu.vue'
+import type { FacetValue } from '../../api/types'
 
-const { query, facets, sort, shown, facetCounts, run, toggleFacet, setSort, clearFacets } = useKnowledgeSearch()
+// The filters of the search: a column beside the results, or a drawer where that has no room
+// (small screens, and while a cell is open).
+const { facets, facetCounts, shown, limitReached, isHome, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
 const ui = useUiStore()
-const route = useRoute()
 const { t } = useI18n()
+const { isMobile } = useLayout()
+const docked = useFiltersDocked()
 
-const sortOptions = computed<[string, string][]>(() => [
-  ['relevance', t('knowledge.sortRelevance')],
-  ['newest', t('scans.newestFirst')],
-  ['oldest', t('scans.oldestFirst')],
-  ['title', t('scans.titleAZ')],
+const drawerOpen = computed(() => !docked.value && ui.mobileDrawerOpen)
+const close = () => ui.setDrawer(false)
+useEscapeWhile(drawerOpen, close)
+
+// A chosen value stays in the list even when it has no hits, or it could not be switched off.
+function options(field: KnowledgeFacetKey): FacetValue[] {
+  const counted = facetCounts.value[field] ?? []
+  const missing = [...facets[field]].filter(v => !counted.some(o => o.value === v))
+  return [...counted, ...missing.map(value => ({ value, count: 0 }))]
+}
+const SIGNALS = ['facts', 'events', 'discoveries', 'preferences', 'advice']
+const groups = computed(() => [
+  { field: 'realm' as const, title: t('knowledge.facetsRealm'), max: 8, labels: { [NO_REALM]: t('knowledge.noRealm') } },
+  { field: 'signal' as const, title: t('knowledge.facetsSignal'), labels: Object.fromEntries(SIGNALS.map(s => [s, t(`knowledge.signals.${s}`)])) },
+  { field: 'tag' as const, title: t('knowledge.facetsTag'), max: 10 },
 ])
-
-onMounted(() => {
-  const r = route.query.realm
-  if (typeof r === 'string' && r) { facets.realm.add(r); if (sort.value === 'relevance') setSort('newest') }
-  run()
-})
-
-let timer: number | null = null
-watch(query, () => {
-  if (timer) clearTimeout(timer)
-  timer = setTimeout(() => { timer = null; run() }, 180) as unknown as number
-})
-onUnmounted(() => { if (timer) { clearTimeout(timer); timer = null } })
-
-const activeFilterCount = computed(() => facets.realm.size + facets.signal.size + facets.tag.size)
-const onSort = (v: string) => setSort(v as KnowledgeSort)
 const onToggle = (f: string, v: string) => toggleFacet(f as KnowledgeFacetKey, v)
+const hits = computed(() => isHome.value ? t('knowledge.close') : t('search.showHits', { n: `${shown.value.length}${limitReached.value ? '+' : ''}` }, shown.value.length))
 </script>
 
 <template>
-  <div class="panel" :class="{ open: ui.mobileDrawerOpen }">
-    <div class="panel-head">
-      <div>
-        <div class="panel-title">{{ t('nav.search') }}</div>
-        <div class="panel-sub">{{ shown.length }} {{ t('knowledge.results') }}</div>
-      </div>
-    </div>
-    <div class="searchbar">
-      <HmIcon name="search" :size="17" />
-      <input v-model="query" :placeholder="t('search.placeholder')" />
-      <kbd>⌘K</kbd>
-    </div>
-    <div class="toolbar">
-      <SortMenu :sort="sort" :options="sortOptions" align="left" @change="onSort" />
-      <button v-if="activeFilterCount" class="clear-btn" @click="clearFacets()">
-        <HmIcon name="close" :size="12" /> {{ t('knowledge.clearFilters') }} ({{ activeFilterCount }})
+  <!-- AppShell draws the backdrop on small screens. -->
+  <div v-if="drawerOpen && !isMobile" class="panel-scrim" @click="close" />
+  <aside :class="['panel', { docked, open: drawerOpen }]" :inert="!docked && !drawerOpen" :aria-label="t('search.filter')">
+    <header class="panel-head">
+      <h2 class="panel-title">{{ t('search.filter') }}</h2>
+      <button v-if="activeFilters" type="button" class="clear-btn" @click="clearFacets()">
+        {{ t('knowledge.clearFilters') }} ({{ activeFilters }})
       </button>
-    </div>
+      <button v-if="!docked" type="button" class="panel-close" data-test="panel-close" :aria-label="t('search.closeFilter')" @click="close">
+        <HmIcon name="close" :size="20" />
+      </button>
+    </header>
     <div class="panel-body">
-      <FacetGroup :title="t('knowledge.facetsRealm')" field="realm"
-        :options="facetCounts.realm || []" :selected="facets.realm" :max="8" @toggle="onToggle" />
-      <FacetGroup :title="t('knowledge.facetsSignal')" field="signal"
-        :options="facetCounts.signal || []" :selected="facets.signal" @toggle="onToggle" />
-      <FacetGroup :title="t('knowledge.facetsTag')" field="tag"
-        :options="facetCounts.tag || []" :selected="facets.tag" :max="10" @toggle="onToggle" />
-      <!-- Results moved to the stage (KnowledgeReader): the panel is filters only now. -->
+      <FacetGroup
+        v-for="g in groups" :key="g.field" :title="g.title" :field="g.field" :options="options(g.field)"
+        :selected="facets[g.field]" :labels="g.labels" :max="g.max" @toggle="onToggle"
+      />
     </div>
-  </div>
+    <footer v-if="!docked" class="panel-foot">
+      <button type="button" class="panel-show" data-test="panel-show" @click="close">{{ hits }}</button>
+    </footer>
+  </aside>
 </template>
 
 <style scoped>
-.panel { grid-column:2; width:var(--panel-w); background:var(--bg-1); border-right:1px solid var(--line);
-  display:flex; flex-direction:column; z-index:20; min-height:0; }
-.panel-head { padding:18px 18px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.panel-title { font-family:var(--font-display); font-size:19px; font-weight:600; letter-spacing:-.01em; }
-.panel-sub { font-size:12px; color:var(--text-2); margin-top:2px; }
-.panel-body { flex:1; overflow-y:auto; padding:0 10px 16px; min-height:0; }
-.searchbar { margin:0 8px 6px; padding:10px 12px; display:flex; align-items:center; gap:9px;
-  background:var(--bg-3); border:1px solid var(--line); border-radius:11px; }
-.searchbar:focus-within { border-color:var(--line-honey); box-shadow:0 0 0 3px var(--honey-dim); }
-.searchbar input { flex:1; background:none; border:none; outline:none; color:var(--text-0); font-size:14.5px; }
-.searchbar input::placeholder { color:var(--text-2); }
-.searchbar kbd { font-family:var(--font-mono); font-size:var(--fs-label); color:var(--text-2); border:1px solid var(--line-2); border-radius:5px; padding:1px 5px; }
-.toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 8px 10px; flex-wrap:wrap; }
-.clear-btn { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text-2);
-  background:var(--bg-3); border:1px solid var(--line); border-radius:8px; padding:5px 9px; cursor:pointer; }
-.clear-btn:hover { color:var(--text-0); border-color:var(--line-2); }
-.rows { display:flex; flex-direction:column; }
-.row { padding:11px 12px; border-radius:11px; cursor:pointer; display:flex; gap:12px; align-items:flex-start;
-  border:1px solid transparent; }
-.row:hover { background:var(--bg-3); }
-.row.sel { background:var(--honey-dim); border-color:var(--line-honey); }
-.row-main { flex:1; min-width:0; }
-.row-title { font-size:14px; color:var(--text-0); font-weight:500; line-height:1.35;
-  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.row-snip { font-size:12px; color:var(--text-2); margin-top:3px; line-height:1.4;
-  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.row-meta { display:flex; align-items:center; gap:7px; margin-top:5px; font-size:var(--fs-label); color:var(--text-2); }
-.row-meta .sep { color:var(--text-3); }
-.row-meta .sig { text-transform:capitalize; }
-.dot { width:7px; height:7px; border-radius:2px; transform:rotate(45deg); flex:none; }
-.hint { color:var(--text-2); padding:8px 12px; font-size:13px; }
-.hint.error { color:var(--danger-text); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-.retry-btn { font-size:12px; color:var(--text-0); background:var(--bg-3); border:1px solid var(--line);
-  border-radius:8px; padding:4px 10px; cursor:pointer; }
-.retry-btn:hover { border-color:var(--line-2); }
-@media (max-width: 959px) {
-  .panel {
-    grid-column: 1; width: min(88vw, 366px); position: fixed; top: 0; bottom: 0; left: 0;
-    z-index: 50; transform: translateX(-100%); transition: transform .2s ease;
-    box-shadow: var(--shadow-2); padding-bottom: calc(60px + env(safe-area-inset-bottom));
-  }
-  .panel.open { transform: translateX(0); }
-}
-@media (pointer:coarse) { .searchbar { padding-block:0; } }
+.panel { background:var(--bg-1); display:flex; flex-direction:column; min-height:0; }
+.panel.docked { grid-column:2; width:min(var(--panel-w), 280px); border-right:1px solid var(--line); z-index:20; }
+.panel:not(.docked) { position:fixed; inset:0 auto 0 0; width:min(88vw, 366px); z-index:50; visibility:hidden;
+  transform:translateX(-100%); transition:transform .2s ease, visibility .2s;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.panel.open { transform:none; visibility:visible; box-shadow:var(--shadow-2); }
+.panel-scrim { position:fixed; inset:0; z-index:46; background:rgba(5,6,9,.5); }
+.panel-head { flex:none; display:flex; align-items:center; gap:8px; min-height:56px; padding:6px 10px 6px 18px; }
+.panel-title { margin:0 auto 0 0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
+.panel-body { flex:1; min-height:0; overflow-y:auto; padding:4px 10px 16px; }
+.clear-btn { padding:6px 8px; border:none; border-radius:8px; background:none; color:var(--honey-text); font-size:var(--fs-small); cursor:pointer; }
+.clear-btn:hover { background:var(--bg-3); }
+.panel-close { flex:none; width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:10px;
+  background:none; color:var(--text-1); cursor:pointer; }
+.panel-close:hover { background:var(--bg-3); }
+.panel-foot { flex:none; padding:12px 16px; border-top:1px solid var(--line); }
+.panel-show { width:100%; min-height:48px; border:none; border-radius:var(--radius-sm); background:var(--honey); color:#1a1206;
+  font-size:var(--fs-body); font-weight:600; cursor:pointer; }
+.panel :is(.clear-btn, .panel-close, .panel-show):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+@media (prefers-reduced-motion:reduce) { .panel:not(.docked) { transition:none; } }
 </style>

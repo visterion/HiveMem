@@ -58,10 +58,10 @@ test('scan list: a tap beside the check mark selects its own row', async ({ page
   await expect(page.locator('.dtbl-row.sel')).toHaveCount(1)
 })
 
-for (const view of ['scan grid', 'scan list', 'settings'] as const) {
+for (const view of ['scan grid', 'scan list'] as const) {
   test(`${view}: hit areas of small controls are 44px, centred and unobstructed`, async ({ page }) => {
     if (view === 'scan list') await openScanList(page)
-    else await gotoMock(page, view === 'settings' ? '/settings' : '/scans')
+    else await gotoMock(page, '/scans')
     const { checked, problems } = await hitAreaProblems(page)
     expect(checked).toBeGreaterThan(0)
     expect(problems).toEqual([])

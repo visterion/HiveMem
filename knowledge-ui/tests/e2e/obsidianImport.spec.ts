@@ -30,8 +30,8 @@ test.describe('obsidian import (SP4)', () => {
     // 52 notes × (add_cell + add_tunnel) through the mock's 50–200ms latency is heavy;
     // give it headroom so CPU contention under parallel runs doesn't flake it.
     test.setTimeout(60_000)
-    await gotoMock(page, '/')
-    await page.locator('[data-test="reader-import"]').first().click()
+    await gotoMock(page, '/settings')
+    await page.locator('[data-test="settings-import"]').click()
     await expect(page.locator('[data-test="obsidian-dialog"]')).toBeVisible()
 
     const buffer = await buildVaultZip()
@@ -66,8 +66,8 @@ test.describe('obsidian import (SP4)', () => {
   })
 
   test('reports an empty archive with no .md files', async ({ page }) => {
-    await gotoMock(page, '/')
-    await page.locator('[data-test="reader-import"]').first().click()
+    await gotoMock(page, '/settings')
+    await page.locator('[data-test="settings-import"]').click()
     const zip = new JSZip()
     zip.file('readme.txt', 'not markdown')
     const buffer = (await zip.generateAsync({ type: 'nodebuffer' })) as Buffer
