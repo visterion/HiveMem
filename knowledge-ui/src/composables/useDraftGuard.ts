@@ -13,9 +13,9 @@ export interface DraftGuard {
 /**
  * Protects unsaved text. The host calls confirmDiscard() before its own exits (close button,
  * Escape, backdrop, opening another cell); leaving the page (route path) and closing the tab
- * are covered here (useLeaveGuard).
+ * are covered here (useLeaveGuard). While hostDecides() holds, leaving the page is left to the host.
  */
-export function useDraftGuard(isDirty: () => boolean): DraftGuard {
+export function useDraftGuard(isDirty: () => boolean, hostDecides: () => boolean = () => false): DraftGuard {
   const asking = ref(false)
   let pending: ((discard: boolean) => void) | null = null
 
@@ -33,7 +33,7 @@ export function useDraftGuard(isDirty: () => boolean): DraftGuard {
     return new Promise((resolve) => { pending = resolve })
   }
 
-  useLeaveGuard(isDirty, confirmDiscard)
+  useLeaveGuard(isDirty, () => hostDecides() || confirmDiscard())
   onScopeDispose(() => answer(true)) // saved while the question was open: nothing left to protect
 
   return { asking, confirmDiscard, answer }

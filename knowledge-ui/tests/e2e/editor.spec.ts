@@ -148,6 +148,22 @@ test.describe('an unsaved draft survives "keep writing"', () => {
     })
   }
 
+  test('closing twice during a slow save goes back one step only', async ({ page }) => {
+    await startDraft(page)
+    await page.evaluate(() => {
+      const cell = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('cell')
+      const revise = cell.revise
+      cell.revise = async (...args: unknown[]) => { await new Promise(r => setTimeout(r, 1500)); return revise(...args) }
+    })
+    await page.locator('[data-test="cell-editor-save"]').click()
+    await page.locator('[data-test="reader-close"]').click()
+    await expect(page.locator('[data-test="leave-waits"]')).toBeVisible()
+    await page.locator('[data-test="reader-close"]').click()
+    await expect(page.locator('.cell-overlay')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    await expect(page).toHaveURL(/:\d+\/$/)
+  })
+
   test('Back to another page, reached by a link to a cell', async ({ page }) => {
     await gotoMock(page, '/upload')
     await page.evaluate(() => (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$router

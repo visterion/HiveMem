@@ -320,6 +320,58 @@ describe('KnowledgeReader', () => {
       expect(useKnowledgeSearch().results.value[0].id).toBe('a2')
     })
 
+    /** Leaves search -> cell and a save that waits for `done`. */
+    async function slowSave() {
+      const r = await edit()
+      let done!: (r: any) => void
+      revise = () => new Promise(res => { done = res })
+      await save(r.w)
+      return { ...r, done: async () => { done({ old_id: 'a', new_id: 'a2' }); await flushPromises() } }
+    }
+
+    it('closing twice during a save closes once, and says what it waits for', async () => {
+      const { w, router, done } = await slowSave()
+      const clear = vi.spyOn(useCellStore(), 'clear')
+      expect(w.find('[data-test="leave-waits"]').exists()).toBe(false)
+      await w.get('[data-test="reader-close"]').trigger('click')
+      expect(w.get('[data-test="leave-waits"]').text()).toBe('Wird gespeichert…')
+      await w.get('[data-test="reader-close"]').trigger('click')
+      await done()
+      expect(w.find('.cell-overlay').exists()).toBe(false)
+      expect(clear).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.query.cell).toBeUndefined()
+    })
+
+    it('"Neue Zelle" during a save leaves the new version in the address', async () => {
+      const { w, router, done } = await slowSave()
+      await w.get('[data-test="reader-new"]').trigger('click')
+      await done()
+      expect(w.find('[data-test="new-cell-dialog"]').exists()).toBe(true)
+      expect(router.currentRoute.value.query.cell).toBe('a2')
+    })
+
+    it('leaving for another page during a save goes there after it, without a question', async () => {
+      const { w, router, done } = await slowSave()
+      void router.push('/graph'); await flushPromises()
+      expect(asked(w)).toBe(false)
+      expect(router.currentRoute.value.name).toBe('search')
+      await done()
+      expect(asked(w)).toBe(false)
+      expect(router.currentRoute.value.name).toBe('graph')
+    })
+
+    it('a save that failed is not reported any more after cancelling', async () => {
+      const { w } = await edit()
+      revise = async () => { throw new Error('boom') }
+      await save(w); await flushPromises()
+      expect(w.find('[data-test="reader-save-error"]').exists()).toBe(true)
+      await w.get('[data-test="cell-editor-cancel"]').trigger('click')
+      await w.get('[data-test="discard-confirm"]').trigger('click'); await flushPromises()
+      await w.get('[data-test="reader-edit"]').trigger('click')
+      expect(w.find('[data-test="reader-editing"]').exists()).toBe(true)
+      expect(w.find('[data-test="reader-save-error"]').exists()).toBe(false)
+    })
+
     it('Back during a save that fails keeps the draft', async () => {
       const { w, router } = await edit()
       let fail!: (e: Error) => void

@@ -67,7 +67,10 @@ function openDocument() {
 // Kept in the store, so that no load can take the cell away from under the editor.
 const editing = computed({
   get: () => !!cell.value && cellStore.editingId === cell.value.id,
-  set: (on) => { cellStore.editingId = on && cell.value ? cell.value.id : null },
+  set: (on) => {
+    cellStore.editingId = on && cell.value ? cell.value.id : null
+    saveError.value = null
+  },
 })
 onBeforeUnmount(() => { cellStore.editingId = null })
 // The server revises only a version without an end date.
@@ -78,6 +81,7 @@ const canEdit = computed(() => cell.value?.content !== undefined && !ended.value
 const saving = ref(false)
 const saveError = ref<string | null>(null)
 let save: Promise<boolean> | null = null
+const waiting = ref(false) // the user wants to leave, the save is still running
 const editor = ref<InstanceType<typeof CellEditor> | null>(null)
 function onSave(content: string) {
   if (cell.value) save = revise(cell.value.id, content)
@@ -101,13 +105,16 @@ async function revise(oldId: string, content: string): Promise<boolean> {
 }
 /** To call before this cell is left: waits for a save, asks if there is an unsaved draft. */
 async function confirmLeave(): Promise<boolean> {
-  if (saving.value) return save!
+  if (saving.value) {
+    waiting.value = true
+    return save!.finally(() => { waiting.value = false })
+  }
   if (!editing.value || !editor.value) return true
   const leave = await editor.value.confirmDiscard()
   if (leave) editing.value = false
   return leave
 }
-defineExpose({ confirmLeave, isEditing: () => editing.value })
+defineExpose({ confirmLeave, isEditing: () => editing.value, isSaving: () => saving.value })
 
 watch(() => cell.value?.id, (id) => {
   saveError.value = null
@@ -188,6 +195,7 @@ onMounted(focus)
           :aria-label="t('knowledge.next')" :title="t('knowledge.next')" @click="emit('step', 1)"><HmIcon name="chevron" :size="18" /></button>
       </div>
       <span class="cv-gap" />
+      <span v-if="waiting" class="cv-wait" data-test="leave-waits" role="status">{{ t('knowledge.saving') }}</span>
       <template v-if="cell && !editing">
         <button type="button" class="cv-btn" data-test="reader-edit" :disabled="!canEdit" @click="editing = true">
           {{ t('editor.edit') }}
@@ -289,6 +297,7 @@ onMounted(focus)
 .cell-overlay { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg-1); }
 .cv-head { flex:none; display:flex; align-items:center; gap:8px; min-height:56px; padding:0 16px; border-bottom:1px solid var(--line); }
 .cv-gap { flex:1; }
+.cv-wait { padding:0 8px; font-size:var(--fs-small); color:var(--text-1); }
 .cv-step { display:flex; align-items:center; gap:4px; margin-left:-8px; font-size:var(--fs-small); color:var(--text-1); font-variant-numeric:tabular-nums; }
 .cv-icon { flex:none; width:36px; height:36px; display:grid; place-items:center; border:none; border-radius:9px; background:none; color:var(--text-1); cursor:pointer; }
 .cv-icon.prev svg { transform:scaleX(-1); }
