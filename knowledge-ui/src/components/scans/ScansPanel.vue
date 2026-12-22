@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useScansStore } from '../../stores/scans'
 import type { FacetKey } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
+import { useAuthStore } from '../../stores/auth'
 import { useLayout } from '../../composables/useLayout'
 import { useSignalLabel } from '../../composables/useSignalLabel'
 import { tagLabel } from './docDisplay'
@@ -30,6 +31,8 @@ const signalLabels = computed(() =>
   Object.fromEntries((store.facetCounts.signal ?? []).map(o => [o.value, signalLabel(o.value)])))
 const showLabel = computed(() => store.totalKnown
   ? t('scans.showCount', { n: n(store.shownCount) }, store.shownCount) : t('scans.show'))
+/** The server refuses readers saved views altogether, even the list. */
+const viewsAllowed = useAuthStore().role !== 'reader'
 /** Anything a saved view would remember. */
 const canSave = computed(() => store.activeCount > 0 || store.statusView !== 'committed')
 
@@ -75,7 +78,7 @@ async function onDeleteView(id: string) {
 }
 
 onMounted(() => {
-  store.loadSavedViews()
+  if (viewsAllowed) store.loadSavedViews().catch(() => {}) // filtering works without them
 })
 </script>
 
@@ -95,7 +98,7 @@ onMounted(() => {
         <HmIcon name="trash" :size="16" />
       </button>
     </div>
-    <button v-if="canSave" class="sv-save-btn" data-test="save-view" @click="naming = true">
+    <button v-if="canSave && viewsAllowed" class="sv-save-btn" data-test="save-view" @click="naming = true">
       <HmIcon name="bookmark" :size="16" /> {{ t('scans.saveView') }}
     </button>
 

@@ -5,6 +5,7 @@ import ScansPanel from '../../src/components/scans/ScansPanel.vue'
 import { i18n } from '../../src/i18n'
 import { useScansStore } from '../../src/stores/scans'
 import { useUiStore } from '../../src/stores/ui'
+import { useAuthStore } from '../../src/stores/auth'
 
 describe('ScansPanel', () => {
   beforeEach(() => { setActivePinia(createPinia()); i18n.global.locale.value = 'de' })
@@ -46,6 +47,24 @@ describe('ScansPanel', () => {
     const w = mount(ScansPanel, { global: { plugins: [i18n] } })
     await w.findAll('.facet-row').at(-1)!.trigger('click')
     expect(s.facets.correspondent.size).toBeGreaterThan(0)
+  })
+
+  it('a reader, who may not use saved views, is not offered to save one', async () => {
+    const s = useScansStore()
+    useAuthStore().role = 'reader'
+    const load = vi.spyOn(s, 'loadSavedViews').mockResolvedValue()
+    s.facets.tag.add('contract')
+    const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(load).not.toHaveBeenCalled()
+    expect(w.find('[data-test="save-view"]').exists()).toBe(false)
+  })
+
+  it('survives saved views that cannot be loaded', async () => {
+    vi.spyOn(useScansStore(), 'loadSavedViews').mockRejectedValue(new Error('down'))
+    const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    await flushPromises() // Vitest fails the run on an unhandled rejection
+    expect(w.text()).toContain('Alle Dokumente')
   })
 
   it('saves a view under the name typed into its dialog', async () => {
