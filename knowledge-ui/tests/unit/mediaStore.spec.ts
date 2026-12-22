@@ -31,16 +31,19 @@ describe('media store', () => {
     expect(s.groups[0].items.length).toBeGreaterThan(0)
   })
 
-  it('lightbox open/next/prev wrap around and close resets', async () => {
+  it('lightbox open/next/prev stop at the ends and close resets', async () => {
     const s = useMediaStore()
     await s.load()
     const n = s.photos.length
     s.openLightbox(0)
     expect(s.lightboxItem?.cell_id).toBe(s.photos[0].cell_id)
     s.prev()
-    expect(s.lightboxIndex).toBe(n - 1)   // wrapped to last
+    expect(s.lightboxIndex).toBe(0)
     s.next()
-    expect(s.lightboxIndex).toBe(0)        // wrapped back to first
+    expect(s.lightboxIndex).toBe(1)
+    s.openLightbox(n - 1)
+    s.next()
+    expect(s.lightboxIndex).toBe(n - 1)
     s.closeLightbox()
     expect(s.lightboxIndex).toBeNull()
     expect(s.lightboxItem).toBeNull()

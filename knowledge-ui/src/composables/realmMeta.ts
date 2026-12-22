@@ -1,8 +1,5 @@
 import { paletteForRealm } from './realmPalette'
 
-export type RealmPriv = 'local' | 'cloud'
-export interface RealmMeta { priv: RealmPriv; desc: string }
-
 /**
  * Shared sentinel for "no realm" (unclassified inbox cells). Mirrors the backend's
  * own `where.realm="none"` sentinel (see the search API's DocumentRow mapping) — this
@@ -11,20 +8,9 @@ export interface RealmMeta { priv: RealmPriv; desc: string }
  */
 export const NO_REALM = 'none'
 
-/**
- * Static front-end metadata for the eight design-system realms. The backend has
- * no per-realm privacy/description; this is a UI config map (real per-realm
- * routing is deferred to SP-G). Descriptions are static German display content.
- */
-export const REALM_META: Record<string, RealmMeta> = {
-  legal:       { priv: 'local', desc: 'Behörden, Verträge, Gericht' },
-  medical:     { priv: 'local', desc: 'Gesundheit, Befunde, Rezepte' },
-  private:     { priv: 'local', desc: 'Familie, Persönliches' },
-  finance:     { priv: 'local', desc: 'Konten, Steuern, Belege' },
-  work:        { priv: 'cloud', desc: 'Projekte, Meetings, Tasks' },
-  documents:   { priv: 'cloud', desc: 'Rechnungen, Bescheide, Post' },
-  engineering: { priv: 'cloud', desc: 'Architektur, Entscheidungen' },
-  codebase:    { priv: 'cloud', desc: 'Repos, Snippets, Notes' },
+/** A realm's id, or the sentinel when it has none — for keys, labels and `?realm=` links. */
+export function realmKey(id: string | null | undefined): string {
+  return id || NO_REALM
 }
 
 /** SP-A CSS vars (tokens.css) keyed by realm id. */
@@ -33,8 +19,9 @@ const VAR_BY_REALM: Record<string, string> = {
   work: '--r-work', documents: '--r-docs', engineering: '--r-eng', codebase: '--r-code',
 }
 
-export function realmMetaFor(id: string | null | undefined): RealmMeta {
-  return (id ? REALM_META[id] : undefined) ?? { priv: 'cloud', desc: '' }
+/** Only the design-system realms have a description text (i18n `realms.desc.<id>`). */
+export function hasRealmDescription(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(VAR_BY_REALM, id)
 }
 
 /** Colour for cells that have no realm yet (unclassified inbox cells — a legitimate state). */

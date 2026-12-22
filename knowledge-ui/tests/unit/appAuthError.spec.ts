@@ -95,6 +95,35 @@ describe('App.vue auth error handling (E5)', () => {
     void useCanvasStore()
   })
 
+  it('a toast with its own action offers that instead of reload, once', async () => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      (tool === 'wake_up' ? { role: 'admin', identity: 'me' } : {}))
+    const w = mount(App, globalOpts)
+    await flushPromises()
+    const run = vi.fn()
+    useUiStore().pushToast('info', 'removed', { label: 'Undo it', run })
+    await flushPromises()
+    expect(w.findAll('button').some(b => ['Neu laden', 'Reload'].includes(b.text()))).toBe(false)
+    await w.findAll('button').find(b => b.text() === 'Undo it')!.trigger('click')
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(useUiStore().toast).toBeNull()
+  })
+
+  it('gives every toast a snackbar of its own, so the old timer cannot close the new one', async () => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      (tool === 'wake_up' ? { role: 'admin', identity: 'me' } : {}))
+    const mounted = vi.fn()
+    const w = mount(App, { global: { ...globalOpts.global, stubs: { AppShell: true, VSnackbar: { template: '<div><slot /></div>', mounted } } } })
+    await flushPromises()
+    const ui = useUiStore()
+    ui.pushToast('info', 'same')
+    await flushPromises()
+    ui.pushToast('info', 'same')
+    await flushPromises()
+    expect(mounted).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
   it('the retry button drops the re-auth guard, the mounted path does not', async () => {
     const clearReauthGuardMock = vi.mocked(clearReauthGuard)
     const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) => {

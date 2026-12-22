@@ -44,6 +44,50 @@ describe('queen store', () => {
     spy.mockRestore()
   })
 
+  describe('a poll and a decision at the same time', () => {
+    const row = (id: string) => ({ type: 'cell', id, title: id, description: null, realm: null, signal: null,
+      from_cell: null, to_cell: null, created_by: 'queen', created_at: '2026-06-02T03:00:13Z' })
+    function stub() {
+      const polls: Array<(rows: unknown[]) => void> = []
+      const spy = vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(((tool: string) => {
+        if (tool === 'pending_approvals') return new Promise(res => { polls.push(res) })
+        if (tool === 'queen_runs') return Promise.resolve({ items: [], total: 0, costAvailable: false })
+        return Promise.resolve({ count: 1 })
+      }) as never)
+      return { polls, spy }
+    }
+
+    it.each(['approve', 'approveAll'] as const)('a poll already under way does not bring a decided proposal back (%s)', async how => {
+      const { polls, spy } = stub()
+      const store = useQueenStore()
+      store.pending = [row('p-1'), row('p-2')]
+      const poll = store.refresh()
+      const all = how === 'approveAll'
+      const decision = all ? store.approveAll() : store.approve('p-1', true)
+      if (all) { await vi.waitFor(() => expect(polls).toHaveLength(2)); polls[1]([]) }
+      await decision
+      polls[0]([row('p-1'), row('p-2')]) // the state from before the decision
+      await poll
+      expect(store.pending.map(p => p.id)).toEqual(all ? [] : ['p-2'])
+
+      const next = store.refresh()
+      polls.at(-1)!([row('p-3')])
+      await next
+      expect(store.pending.map(p => p.id)).toEqual(['p-3']) // later polls count again
+      spy.mockRestore()
+    })
+
+    it('an older poll that answers last does not overwrite a newer one', async () => {
+      const { polls, spy } = stub()
+      const store = useQueenStore()
+      const older = store.refresh(), newer = store.refresh()
+      polls[1]([row('new')]); await newer
+      polls[0]([row('old')]); await older
+      expect(store.pending.map(p => p.id)).toEqual(['new'])
+      spy.mockRestore()
+    })
+  })
+
   it('a slower earlier selectRun() cannot overwrite a later selection (E6)', async () => {
     let resolveFirst!: (v: unknown) => void
     let call = 0

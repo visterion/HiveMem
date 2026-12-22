@@ -54,6 +54,12 @@ function onSnackbarReload() {
   }
   ui.toast = null
 }
+
+function onToastAction() {
+  const run = ui.toast?.action?.run
+  ui.toast = null
+  run?.()
+}
 </script>
 
 <template>
@@ -68,6 +74,7 @@ function onSnackbarReload() {
     </v-main>
     <v-snackbar
       v-if="ui.toast"
+      :key="ui.toast.id"
       :color="ui.toast.kind"
       :model-value="!!ui.toast"
       timeout="8000"
@@ -75,7 +82,8 @@ function onSnackbarReload() {
     >
       {{ ui.toast.text }}
       <template #actions>
-        <v-btn variant="text" @click="onSnackbarReload">{{ t('common.reload') }}</v-btn>
+        <v-btn v-if="ui.toast.action" variant="text" data-test="toast-action" @click="onToastAction">{{ ui.toast.action.label }}</v-btn>
+        <v-btn v-else variant="text" @click="onSnackbarReload">{{ t('common.reload') }}</v-btn>
       </template>
     </v-snackbar>
   </v-app>

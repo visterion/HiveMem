@@ -17,18 +17,18 @@ const { t } = useI18n()
 <template>
   <div class="vt">
     <div v-if="pageCount > 1" class="vt-group" data-test="vt-pages">
-      <button class="vt-btn" data-test="vt-prev" :title="t('reader.viewer.prevPage')" @click="$emit('prev')">‹</button>
+      <button class="vt-btn" data-test="vt-prev" :disabled="page <= 1" :title="t('reader.viewer.prevPage')" :aria-label="t('reader.viewer.prevPage')" @click="$emit('prev')">‹</button>
       <span class="vt-pageno">{{ page }} / {{ pageCount }}</span>
-      <button class="vt-btn" data-test="vt-next" :title="t('reader.viewer.nextPage')" @click="$emit('next')">›</button>
+      <button class="vt-btn" data-test="vt-next" :disabled="page >= pageCount" :title="t('reader.viewer.nextPage')" :aria-label="t('reader.viewer.nextPage')" @click="$emit('next')">›</button>
     </div>
 
     <div class="vt-group" data-test="vt-zoom">
-      <button class="vt-btn" data-test="vt-zoom-out" :title="t('reader.viewer.zoomOut')" @click="$emit('zoomOut')">−</button>
+      <button class="vt-btn" data-test="vt-zoom-out" :title="t('reader.viewer.zoomOut')" :aria-label="t('reader.viewer.zoomOut')" @click="$emit('zoomOut')">−</button>
       <span class="vt-pct">{{ scalePct }}%</span>
-      <button class="vt-btn" data-test="vt-zoom-in" :title="t('reader.viewer.zoomIn')" @click="$emit('zoomIn')">+</button>
+      <button class="vt-btn" data-test="vt-zoom-in" :title="t('reader.viewer.zoomIn')" :aria-label="t('reader.viewer.zoomIn')" @click="$emit('zoomIn')">+</button>
     </div>
 
-    <button class="vt-btn vt-dl" data-test="vt-download" :title="t('reader.viewer.download')" @click="$emit('download')">
+    <button class="vt-btn vt-dl" data-test="vt-download" :title="t('reader.viewer.download')" :aria-label="t('reader.viewer.download')" @click="$emit('download')">
       <svg class="vt-ic" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 3v10m0 0 4-4m-4 4-4-4" />
         <path d="M5 17v2a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2" />
@@ -55,7 +55,9 @@ const { t } = useI18n()
   background: none; border: none; color: inherit; cursor: pointer;
   font-size: 18px; border-radius: 8px;
 }
-.vt-btn:hover { background: var(--bg-3, rgba(255,255,255,.08)); }
+.vt-btn:hover:not(:disabled) { background: var(--bg-3); }
+.vt-btn:disabled { opacity: .4; cursor: default; }
+.vt-btn:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
 .vt-pageno, .vt-pct { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
 .vt-dl {
   margin-left: auto;

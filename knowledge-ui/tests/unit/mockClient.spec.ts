@@ -37,4 +37,27 @@ describe('MockApiClient', () => {
     unsub()
     expect(events.length).toBe(0)
   })
+
+  it('list returns value/label/cell_count rows like CellReadRepository', async () => {
+    const c = new MockApiClient()
+    const realms = await c.call<Array<Record<string, unknown>>>('list')
+    expect(realms.length).toBeGreaterThan(1)
+    for (const r of realms) expect(Object.keys(r)).toEqual(['value', 'label', 'cell_count'])
+    const values = realms.map(r => r.value as string)
+    expect(values).toEqual([...values].sort())
+
+    const signals = await c.call<Array<Record<string, unknown>>>('list', { realm: values[0] })
+    expect(signals.length).toBeGreaterThan(0)
+    for (const r of signals) expect(Object.keys(r)).toEqual(['value', 'label', 'cell_count'])
+  })
+
+  it('list counts a cell that was just added', async () => {
+    const c = new MockApiClient()
+    await c.call('add_cell', { content: 'x', realm: 'list-count-realm', signal: 'facts', topic: 'seeds' })
+    const row = { cell_count: 1 }
+    expect(await c.call('list')).toContainEqual({ value: 'list-count-realm', label: 'list-count-realm', ...row })
+    expect(await c.call('list', { realm: 'list-count-realm' })).toEqual([{ value: 'facts', label: 'facts', ...row }])
+    expect(await c.call('list', { realm: 'list-count-realm', signal: 'facts' }))
+      .toEqual([{ value: 'seeds', label: 'seeds', ...row }])
+  })
 })

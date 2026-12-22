@@ -48,7 +48,7 @@ test.describe('cell editor (SP4)', () => {
     await expect(page.locator('[data-test="cell-editor-save"]')).toBeDisabled()
   })
 
-  test('cancel leaves the cell unchanged and exits edit mode', async ({ page }) => {
+  test('cancel asks, then leaves the cell unchanged and exits edit mode', async ({ page }) => {
     await gotoMock(page, '/')
     await openFirstCell(page)
     await page.locator('[data-test="reader-edit"]').click()
@@ -56,7 +56,33 @@ test.describe('cell editor (SP4)', () => {
     await cm.click()
     await page.keyboard.type('throwaway text')
     await page.locator('[data-test="cell-editor-cancel"]').click()
+    await page.locator('[data-test="discard-confirm"]').click()
     await expect(page.locator('[data-test="reader-editing"]')).toHaveCount(0)
     await expect(page.locator('[data-test="reader-edit"]')).toBeVisible()
+  })
+
+  test('Escape in the document reader above a dirty edit closes only the reader', async ({ page }) => {
+    await gotoMock(page, '/?cell=doc-contract-001')
+    await page.locator('[data-test="reader-edit"]').click()
+    const cm = page.locator('[data-test="cell-editor-cm"] .cm-content')
+    await cm.click()
+    await page.keyboard.type('DRAFT_BELOW')
+    await page.evaluate(() => {
+      const app = (document.querySelector('#app') as any).__vue_app__
+      const stores = app.config.globalProperties.$pinia._s
+      stores.get('reader').openReader(stores.get('cell').currentId)
+    })
+    const doc = page.locator('.reader-shell')
+    await expect(doc).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(doc).toHaveCount(0)
+    await expect(page.locator('[data-test="discard-draft"]')).toHaveCount(0)
+    await expect(cm).toContainText('DRAFT_BELOW')
+    await expect(page).toHaveURL(/\?cell=doc-contract-001$/)
+
+    await cm.click()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-test="discard-draft"]')).toBeVisible()
   })
 })

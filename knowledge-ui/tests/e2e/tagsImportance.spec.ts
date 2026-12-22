@@ -35,6 +35,7 @@ test.describe('tags + importance (SP4)', () => {
     await page.locator('[data-test="reader-new"]').first().click()
     await expect(page.locator('[data-test="new-cell-dialog"]')).toBeVisible()
 
+    await page.locator('[data-test="new-cell-realm"]').fill('engineering')
     await page.locator('[data-test="new-cell-importance"]').selectOption('5')
     const cm = page.locator('[data-test="cell-editor-cm"] .cm-content')
     await cm.click()

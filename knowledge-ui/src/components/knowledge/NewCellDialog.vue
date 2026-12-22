@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useApi } from '../../api/useApi'
 import { useCellStore } from '../../stores/cell'
-import type { Realm } from '../../api/types'
 import CellEditor from './CellEditor.vue'
+import DialogShell from './DialogShell.vue'
+import RealmField from './RealmField.vue'
 
 const emit = defineEmits<{
   (e: 'created', id: string): void
@@ -12,34 +12,41 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const api = useApi()
 const cellStore = useCellStore()
 
-// Signal is a fixed enum on the backend; realms are free-form and come from `list`.
+// Signal is a fixed enum on the backend.
 const SIGNALS = ['facts', 'events', 'discoveries', 'preferences', 'advice']
-const realms = ref<string[]>([])
+const DEFAULT_IMPORTANCE = 3
 const realm = ref('')
 const signal = ref('')
 const topic = ref('')
-const importance = ref(3)
+const importance = ref(DEFAULT_IMPORTANCE)
 const saving = ref(false)
 const error = ref(false)
+const realmMissing = ref(false)
+const editor = ref<InstanceType<typeof CellEditor> | null>(null)
+const realmField = ref<InstanceType<typeof RealmField> | null>(null)
 
-onMounted(async () => {
-  const list = await api.call<Realm[]>('list').catch(() => [] as Realm[])
-  realms.value = list.map(r => r.name)
-  realm.value = realms.value[0] ?? 'personal'
-})
+const dirtyFields = computed(() => !!(realm.value.trim() || topic.value.trim() || signal.value)
+  || importance.value !== DEFAULT_IMPORTANCE)
+watch(realm, () => { realmMissing.value = false })
 
 async function onCreate(content: string) {
+  if (saving.value) return
+  const target = realm.value.trim()
+  if (!target) {
+    realmMissing.value = true
+    realmField.value?.focus()
+    return
+  }
   saving.value = true
   error.value = false
   try {
     const res = await cellStore.addCell({
       content,
-      realm: realm.value || 'personal',
+      realm: target,
       signal: signal.value || undefined,
-      topic: topic.value || undefined,
+      topic: topic.value.trim() || undefined,
       importance: importance.value,
     })
     emit('created', res.id)
@@ -52,64 +59,59 @@ async function onCreate(content: string) {
 </script>
 
 <template>
-  <div class="nc-overlay" data-test="new-cell-dialog" @click.self="emit('close')">
-    <div class="nc-modal" role="dialog" aria-modal="true">
-      <div class="nc-head">
-        <h2 class="nc-title">{{ t('editor.newCellTitle') }}</h2>
-        <button class="nc-x" data-test="new-cell-close" :title="t('editor.cancel')" @click="emit('close')">✕</button>
-      </div>
-
-      <p v-if="error" class="nc-error" data-test="new-cell-error">{{ t('editor.createError') }}</p>
-
-      <div class="nc-fields">
-        <label class="nc-field">
-          <span class="nc-label">{{ t('editor.realm') }}</span>
-          <input v-model="realm" list="nc-realms" class="nc-input" data-test="new-cell-realm" />
-          <datalist id="nc-realms">
-            <option v-for="r in realms" :key="r" :value="r" />
-          </datalist>
-        </label>
-        <label class="nc-field">
-          <span class="nc-label">{{ t('editor.signal') }}</span>
-          <select v-model="signal" class="nc-input" data-test="new-cell-signal">
-            <option value="">{{ t('editor.signalNone') }}</option>
-            <option v-for="s in SIGNALS" :key="s" :value="s">{{ s }}</option>
-          </select>
-        </label>
-        <label class="nc-field">
-          <span class="nc-label">{{ t('editor.topic') }}</span>
-          <input v-model="topic" class="nc-input" data-test="new-cell-topic" :placeholder="t('editor.topicPlaceholder')" />
-        </label>
-        <label class="nc-field nc-imp">
-          <span class="nc-label">{{ t('editor.importance') }}</span>
-          <select v-model.number="importance" class="nc-input" data-test="new-cell-importance">
-            <option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ '★'.repeat(n) }} {{ n }}</option>
-          </select>
-        </label>
-      </div>
-
-      <CellEditor :content="''" :saving="saving" @save="onCreate" @cancel="emit('close')" />
+  <DialogShell
+    :title="t('editor.newCellTitle')" :width="760" close-test="new-cell-close" :close-disabled="saving"
+    data-test="new-cell-dialog" @close="editor?.requestCancel()"
+  >
+    <div class="nc-fields">
+      <RealmField
+        ref="realmField" v-model="realm" class="nc-realm" :label="t('editor.realm')" test="new-cell-realm"
+        :error="realmMissing ? t('editor.realmRequired') : null"
+      />
+      <label class="nc-field nc-topic">
+        <span class="nc-label">{{ t('editor.topic') }}</span>
+        <input v-model="topic" class="nc-input" data-test="new-cell-topic" :placeholder="t('editor.topicPlaceholder')" />
+      </label>
+      <label class="nc-field">
+        <span class="nc-label">{{ t('editor.signal') }}</span>
+        <select v-model="signal" class="nc-input" data-test="new-cell-signal">
+          <option value="">{{ t('editor.signalNone') }}</option>
+          <option v-for="s in SIGNALS" :key="s" :value="s">{{ s }}</option>
+        </select>
+      </label>
+      <label class="nc-field">
+        <span class="nc-label">{{ t('editor.importance') }}</span>
+        <select v-model.number="importance" class="nc-input" data-test="new-cell-importance">
+          <option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ '★'.repeat(n) }} {{ n }}</option>
+        </select>
+      </label>
     </div>
-  </div>
+
+    <CellEditor
+      ref="editor" class="nc-editor" is-new content="" :saving="saving" :dirty-fields="dirtyFields"
+      @save="onCreate" @cancel="emit('close')"
+    >
+      <p v-if="error" class="nc-error" role="alert" data-test="new-cell-error">{{ t('editor.createError') }}</p>
+    </CellEditor>
+  </DialogShell>
 </template>
 
 <style scoped>
-.nc-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
-  background: rgba(0, 0, 0, .55); padding: 20px; }
-.nc-modal { width: min(720px, 100%); max-height: 90vh; overflow: auto; background: var(--bg-1, #16161e);
-  border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.nc-head { display: flex; align-items: center; justify-content: space-between; }
-.nc-title { font-family: var(--font-display); font-size: 19px; margin: 0; color: var(--text-0); }
-.nc-x { background: none; border: none; color: var(--text-2); font-size: 18px; cursor: pointer;
-  min-width: 36px; min-height: 36px; border-radius: 8px; }
-.nc-x:hover { background: var(--bg-3); color: var(--text-0); }
-.nc-error { color: var(--danger-text); font-size: 13px; margin: 0; }
-.nc-fields { display: flex; gap: 12px; flex-wrap: wrap; }
-.nc-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; }
-.nc-imp { flex: 0 0 130px; }
-.nc-label { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
-.nc-input { background: var(--bg-0); border: 1px solid var(--line); border-radius: 8px; color: var(--text-1);
-  padding: 8px 10px; font-size: 13px; min-height: 38px; }
-.nc-input:focus { outline: none; border-color: var(--honey); }
-@media (pointer:coarse) { .nc-x, .nc-input { min-width: var(--tap); min-height: var(--tap); } }
+.nc-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.nc-realm, .nc-topic { grid-column: span 2; }
+.nc-fields > :nth-child(n + 3) { grid-column: span 2; }
+.nc-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nc-label { font-size: var(--fs-small); font-weight: 500; color: var(--text-1); }
+.nc-input { width: 100%; min-height: 40px; padding: 8px 12px; background-color: var(--bg-0); color: var(--text-0);
+  border: 1px solid var(--line-2); border-radius: 8px; font-size: var(--fs-small); }
+.nc-input:focus { outline: 2px solid var(--honey); outline-offset: -1px; }
+/* Drawn here because WebKit's own select ignores the field colours. */
+select.nc-input { appearance: none; padding-right: 32px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(-45deg, transparent 50%, var(--text-2) 50%);
+  background-size: 6px 6px; background-position: right 18px center, right 12px center; background-repeat: no-repeat; }
+.nc-editor { flex: 1 0 auto; }
+.nc-error { color: var(--danger-text); font-size: var(--fs-small); margin: 0; }
+@media (max-width: 599px) { .nc-realm, .nc-topic { grid-column: 1 / -1; } .nc-fields { gap: 12px; } }
+@media (min-width: 600px) and (max-height: 500px) { .nc-fields { grid-template-columns: 3fr 3fr 2fr 2fr; } .nc-fields > :nth-child(n) { grid-column: span 1; } }
+@media (pointer:coarse) { .nc-input { min-height: var(--tap); } }
 </style>
