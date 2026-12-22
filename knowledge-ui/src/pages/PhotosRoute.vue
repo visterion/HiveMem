@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaStore } from '../stores/media'
 import { useJustifiedRows } from '../composables/justified'
+import { useHistoryClose } from '../composables/useHistoryClose'
 import { useLayout } from '../composables/useLayout'
 import PhotoTile from '../components/media/PhotoTile.vue'
 import Lightbox from '../components/media/Lightbox.vue'
@@ -51,6 +52,7 @@ onBeforeUnmount(() => {
   if (measureTimer) { clearTimeout(measureTimer); measureTimer = null }
   sentinelObserver?.disconnect(); sentinelObserver = null
   media.stopClock()
+  media.closeLightbox() // the store outlives the page
 })
 
 function labelFor(key: string): string {
@@ -76,6 +78,11 @@ const countText = computed(() =>
   t('photos.count', { n: `${media.photos.length}${media.hasMore ? '+' : ''}` }, media.photos.length))
 
 const lightboxIndex = computed(() => media.lightboxIndex ?? 0)
+// An open lightbox is a history entry, so browser back (and Escape) closes it instead of
+// leaving the page. Open or closed is what counts: paging adds no entries.
+const { arm, requestClose, disarm } = useHistoryClose(() => media.closeLightbox())
+watch(() => media.lightboxItem !== null, (open) => { if (open) arm(); else disarm() }, { immediate: true })
+
 // Paging through the lightbox must not end at the last loaded page.
 watch(() => media.lightboxIndex, (i) => {
   if (i != null && i >= media.photos.length - 5 && media.hasMore) void media.loadMore()
@@ -127,7 +134,7 @@ const isEmpty = computed(() => media.loaded && media.photos.length === 0 && !med
 
     <Lightbox v-if="media.lightboxItem" :item="media.lightboxItem"
               :has-prev="lightboxIndex > 0" :has-next="lightboxIndex < media.photos.length - 1"
-              @close="media.closeLightbox()" @next="media.next()" @prev="media.prev()" />
+              @close="requestClose()" @next="media.next()" @prev="media.prev()" />
   </div>
 </template>
 

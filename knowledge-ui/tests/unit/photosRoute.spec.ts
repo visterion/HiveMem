@@ -138,6 +138,48 @@ describe('PhotosRoute', () => {
     w.unmount()
   })
 
+  describe('lightbox and browser history', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('browser back closes it', async () => {
+      const push = vi.spyOn(history, 'pushState')
+      const { w, media } = await mountLoaded()
+      media.openLightbox(1)
+      await flushPromises()
+      expect(push).toHaveBeenCalledTimes(1)
+      media.next() // paging adds no history entries
+      await flushPromises()
+      expect(push).toHaveBeenCalledTimes(1)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      expect(media.lightboxIndex).toBeNull()
+      w.unmount()
+    })
+
+    it.each(['Escape', 'the close button'])('%s goes back exactly once', async (how) => {
+      const back = vi.spyOn(history, 'back').mockImplementation(() => { window.dispatchEvent(new PopStateEvent('popstate')) })
+      const { w, media } = await mountLoaded()
+      media.openLightbox(0)
+      await flushPromises()
+      if (how === 'Escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      else await w.get('[data-testid="lb-close"]').trigger('click')
+      await flushPromises()
+      expect(media.lightboxIndex).toBeNull()
+      expect(back).toHaveBeenCalledTimes(1)
+      w.unmount()
+    })
+
+    it('leaving the page closes it without going back', async () => {
+      const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+      const { w, media } = await mountLoaded()
+      media.openLightbox(0)
+      await flushPromises()
+      w.unmount()
+      await flushPromises()
+      expect(media.lightboxIndex).toBeNull()
+      expect(back).not.toHaveBeenCalled()
+    })
+  })
+
   it('loads the next page when the lightbox gets near the last loaded photo', async () => {
     const { w, media } = await mountLoaded()
     media.hasMore = true
