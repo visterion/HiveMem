@@ -53,6 +53,9 @@ export interface SearchResult extends Cell {
   match?: SearchMatch
 }
 
+/** One row of the `list` tool at the realm, signal and topic level. */
+export interface ListEntry { value: string; label: string; cell_count: number }
+
 export interface Realm { name: string; cell_count: number; signals: Signal[] }
 export interface Signal { name: string; cell_count: number; topics: Topic[] }
 export interface Topic { name: string; cell_count: number }

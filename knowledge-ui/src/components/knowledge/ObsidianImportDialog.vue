@@ -1,32 +1,32 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import JSZip from 'jszip'
-import { useApi } from '../../api/useApi'
 import { useCellStore } from '../../stores/cell'
-import type { Realm } from '../../api/types'
 import { buildPlan, type ImportPlan } from '../../composables/obsidianImport'
+import HmIcon from '../shell/HmIcon.vue'
+import DialogShell from './DialogShell.vue'
+import RealmField from './RealmField.vue'
 
 const emit = defineEmits<{ (e: 'imported'): void; (e: 'close'): void }>()
 
 const { t } = useI18n()
-const api = useApi()
 const cellStore = useCellStore()
 
-const realms = ref<string[]>([])
 const defaultRealm = ref('obsidian')
+const fileName = ref('')
 const plan = ref<ImportPlan | null>(null)
 const empty = ref(false)
 const importing = ref(false)
 const progress = ref(0)
 const total = ref(0)
-const done = ref<{ cells: number; stubs: number; tunnels: number } | null>(null)
-const error = ref(false)
+const done = ref<{ cells: number; stubs: number; tunnels: number; failed: number } | null>(null)
+const error = ref<null | 'read' | 'import'>(null)
 
-onMounted(async () => {
-  const list = await api.call<Realm[]>('list').catch(() => [] as Realm[])
-  realms.value = list.map(r => r.name)
-})
+const percent = computed(() => total.value ? progress.value / total.value * 100 : 0)
+
+// The run cannot be stopped halfway, so the dialog stays until it is through.
+function requestClose() { if (!importing.value) emit('close') }
 
 async function onFile(e: Event) {
   const input = e.target as HTMLInputElement
@@ -38,10 +38,11 @@ async function onFile(e: Event) {
   // silently never runs again.
   input.value = ''
   if (!file) return
+  fileName.value = file.name
   plan.value = null
   empty.value = false
   done.value = null
-  error.value = false
+  error.value = null
   try {
     const zip = await JSZip.loadAsync(file)
     const files: { name: string; text: string }[] = []
@@ -51,25 +52,28 @@ async function onFile(e: Event) {
     plan.value = buildPlan(files)
   } catch {
     // Corrupt / unreadable zip: surface the error instead of freezing the dialog.
-    error.value = true
+    error.value = 'read'
   }
 }
 
 async function runImport() {
   if (!plan.value) return
   importing.value = true
-  error.value = false
+  done.value = null
+  error.value = null
   progress.value = 0
   total.value = plan.value.notes.length
   try {
     const res = await cellStore.importObsidian(plan.value.notes, {
-      defaultRealm: defaultRealm.value || 'obsidian',
+      defaultRealm: defaultRealm.value.trim() || 'obsidian',
       onProgress: (d, tot) => { progress.value = d; total.value = tot },
     })
-    done.value = { cells: res.cellsCreated, stubs: res.stubsCreated, tunnels: res.tunnelsCreated }
+    // importObsidian counts failures instead of throwing.
+    if (!res.cellsCreated && res.failed) { error.value = 'import'; return }
+    done.value = { cells: res.cellsCreated, stubs: res.stubsCreated, tunnels: res.tunnelsCreated, failed: res.failed }
     emit('imported')
   } catch {
-    error.value = true
+    error.value = 'import'
   } finally {
     importing.value = false
   }
@@ -77,86 +81,94 @@ async function runImport() {
 </script>
 
 <template>
-  <div class="oi-overlay" data-test="obsidian-dialog" @click.self="emit('close')">
-    <div class="oi-modal" role="dialog" aria-modal="true">
-      <div class="oi-head">
-        <h2 class="oi-title">{{ t('editor.importTitle') }}</h2>
-        <button class="oi-x" data-test="obsidian-close" :title="t('editor.cancel')" @click="emit('close')">✕</button>
-      </div>
+  <DialogShell
+    :title="t('editor.importTitle')" close-test="obsidian-close" :close-disabled="importing"
+    data-test="obsidian-dialog" @close="requestClose"
+  >
+    <p class="oi-lead">{{ t('editor.importLead') }}</p>
 
-      <label class="oi-field">
-        <span class="oi-label">{{ t('editor.importDefaultRealm') }}</span>
-        <input v-model="defaultRealm" list="oi-realms" class="oi-input" data-test="obsidian-realm" />
-        <datalist id="oi-realms"><option v-for="r in realms" :key="r" :value="r" /></datalist>
+    <template v-if="!done">
+      <label :class="['oi-drop', { disabled: importing }]">
+        <input type="file" class="oi-file" accept=".zip,application/zip" data-test="obsidian-file" :disabled="importing" @change="onFile" />
+        <HmIcon name="upload" :size="22" class="oi-icon" />
+        <span class="oi-droptext">
+          <span class="oi-name">{{ fileName || t('editor.importPickZip') }}</span>
+          <span v-if="fileName" class="oi-sub">{{ t('editor.importPickOther') }}</span>
+        </span>
       </label>
 
-      <label class="oi-drop">
-        <input type="file" accept=".zip,application/zip" data-test="obsidian-file" @change="onFile" />
-        <span>{{ t('editor.importPickZip') }}</span>
-      </label>
+      <p v-if="empty" class="oi-error" role="alert" data-test="obsidian-empty">{{ t('editor.importEmpty') }}</p>
+      <p v-if="error" class="oi-error" role="alert" data-test="obsidian-error">
+        {{ error === 'read' ? t('editor.importReadError') : t('editor.importError') }}
+      </p>
 
-      <p v-if="empty" class="oi-error" data-test="obsidian-empty">{{ t('editor.importEmpty') }}</p>
-      <p v-if="error" class="oi-error" data-test="obsidian-error">{{ t('editor.importError') }}</p>
-
-      <div v-if="plan && !done" class="oi-preview" data-test="obsidian-preview">
-        <strong>{{ t('editor.importPreview') }}</strong>
+      <div v-if="plan" class="oi-preview" data-test="obsidian-preview">
+        <strong class="oi-heading">{{ t('editor.importPreview') }}</strong>
         <span>{{ t('editor.importNotes', { n: plan.stats.noteCount }) }}</span>
         <span>{{ t('editor.importTags', { n: plan.stats.tagCount }) }}</span>
         <span>{{ t('editor.importLinks', { n: plan.stats.linkCount }) }}</span>
         <span>{{ t('editor.importStubs', { n: plan.missingTargets.length }) }}</span>
       </div>
 
-      <div v-if="importing" class="oi-progress" data-test="obsidian-progress">
-        <div class="oi-bar" :style="{ width: total ? (progress / total * 100) + '%' : '0%' }" />
-        <span class="oi-pct">{{ progress }} / {{ total }}</span>
-      </div>
+      <RealmField v-model="defaultRealm" :label="t('editor.importDefaultRealm')" test="obsidian-realm" />
+    </template>
 
-      <p v-if="done" class="oi-done" data-test="obsidian-done">
-        {{ t('editor.importDone', { cells: done.cells, stubs: done.stubs, tunnels: done.tunnels }) }}
-      </p>
-
-      <div class="oi-actions">
-        <button class="oi-btn" data-test="obsidian-cancel" @click="emit('close')">{{ t('editor.cancel') }}</button>
-        <button
-          v-if="!done"
-          class="oi-btn primary"
-          data-test="obsidian-run"
-          :disabled="!plan || importing"
-          @click="runImport"
-        >
-          {{ importing ? t('editor.importing') : t('editor.importRun') }}
-        </button>
+    <div v-if="importing" class="oi-progress" data-test="obsidian-progress">
+      <div class="oi-track" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" :aria-valuemax="total" :aria-label="t('editor.importing')">
+        <div class="oi-bar" :style="{ width: `${percent}%` }" />
       </div>
+      <span class="oi-pct">{{ progress < total ? `${progress} / ${total}` : t('editor.importLinking') }}</span>
     </div>
-  </div>
+
+    <div v-if="done" class="oi-result" role="status">
+      <p class="oi-done" data-test="obsidian-done">
+        <HmIcon name="check" :size="20" class="oi-check" />
+        <span>{{ t('editor.importDone', { cells: done.cells, stubs: done.stubs, tunnels: done.tunnels }) }}</span>
+      </p>
+      <p v-if="done.failed" class="oi-error" data-test="obsidian-failed">{{ t('editor.importFailed', { n: done.failed }) }}</p>
+    </div>
+
+    <template #footer>
+      <button type="button" :class="['oi-btn', { primary: done }]" data-test="obsidian-cancel" :disabled="importing" @click="requestClose">
+        {{ done ? t('editor.importFinish') : t('editor.cancel') }}
+      </button>
+      <button v-if="!done" type="button" class="oi-btn primary" data-test="obsidian-run" :disabled="!plan || importing" @click="runImport">
+        {{ importing ? t('editor.importing') : t('editor.importRun') }}
+      </button>
+    </template>
+  </DialogShell>
 </template>
 
 <style scoped>
-.oi-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
-  background: rgba(0, 0, 0, .55); padding: 20px; }
-.oi-modal { width: min(560px, 100%); max-height: 90vh; overflow: auto; background: var(--bg-1, #16161e);
-  border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.oi-head { display: flex; align-items: center; justify-content: space-between; }
-.oi-title { font-family: var(--font-display); font-size: 19px; margin: 0; color: var(--text-0); }
-.oi-x { background: none; border: none; color: var(--text-2); font-size: 18px; cursor: pointer; min-width: 36px; min-height: 36px; border-radius: 8px; }
-.oi-x:hover { background: var(--bg-3); color: var(--text-0); }
-.oi-field { display: flex; flex-direction: column; gap: 4px; }
-.oi-label { font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
-.oi-input { background: var(--bg-0); border: 1px solid var(--line); border-radius: 8px; color: var(--text-1); padding: 8px 10px; font-size: 13px; min-height: 38px; }
-.oi-drop { border: 1px dashed var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px;
-  align-items: flex-start; color: var(--text-2); font-size: 13px; }
-.oi-error { color: var(--danger-text); font-size: 13px; margin: 0; }
-.oi-preview { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--text-1); background: var(--bg-0);
-  border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-.oi-progress { display: flex; align-items: center; gap: 10px; }
-.oi-bar { height: 8px; background: var(--honey); border-radius: 4px; transition: width .15s ease; }
-.oi-pct { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.oi-done { color: var(--good-text); font-size: 13px; margin: 0; }
-.oi-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.oi-btn { padding: 7px 14px; min-height: 38px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--bg-4); color: var(--text-1); font-size: 13px; cursor: pointer; }
-.oi-btn:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
+.oi-lead { margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--text-1); }
+.oi-drop { position: relative; display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 16px; cursor: pointer;
+  border: 1px dashed var(--line-2); border-radius: 10px; background: var(--bg-0); }
+.oi-drop:hover:not(.disabled) { border-color: var(--honey); }
+.oi-drop:focus-within { outline: 2px solid var(--honey); outline-offset: 2px; }
+.oi-drop.disabled { opacity: .6; cursor: default; }
+/* Covers the whole area: a click opens the picker, a dropped file lands in it. */
+.oi-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.oi-icon { flex: none; color: var(--honey-text); }
+.oi-droptext { display: flex; flex-direction: column; min-width: 0; }
+.oi-name { font-size: var(--fs-body); font-weight: 500; color: var(--text-0); overflow-wrap: anywhere; }
+.oi-sub { font-size: var(--fs-small); color: var(--text-2); }
+.oi-error { color: var(--danger-text); font-size: var(--fs-small); margin: 0; }
+.oi-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: var(--fs-small); color: var(--text-1);
+  font-variant-numeric: tabular-nums; }
+.oi-heading { grid-column: 1 / -1; font-weight: 600; color: var(--text-0); }
+.oi-progress { display: flex; align-items: center; gap: 12px; }
+.oi-track { flex: 1; height: 8px; border-radius: 4px; background: var(--bg-3); overflow: hidden; }
+.oi-bar { height: 100%; background: var(--honey); border-radius: 4px; transition: width .15s ease; }
+.oi-pct { font-size: var(--fs-small); color: var(--text-1); font-variant-numeric: tabular-nums; }
+.oi-result { display: flex; flex-direction: column; gap: 8px; }
+.oi-done { display: flex; gap: 12px; margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--text-0); }
+.oi-check { flex: none; margin-top: 1px; color: var(--good-text); }
+.oi-btn { min-height: 40px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-3);
+  color: var(--text-0); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
+.oi-btn:hover:not(:disabled) { border-color: currentColor; }
+.oi-btn:focus-visible { outline: 2px solid var(--honey); outline-offset: 2px; }
 .oi-btn:disabled { opacity: .5; cursor: default; }
-.oi-btn.primary { background: var(--honey-dim); color: var(--honey-text); border-color: var(--line-honey); }
-@media (pointer:coarse) { .oi-x, .oi-input, .oi-btn { min-width: var(--tap); min-height: var(--tap); } }
+.oi-btn.primary { min-width: 112px; background: var(--honey-dim); color: var(--honey-text); border-color: var(--line-honey); }
+@media (max-width: 599px) { .oi-btn { flex: 1 1 0; } }
+@media (pointer:coarse) { .oi-btn { min-height: var(--tap); } }
 </style>
