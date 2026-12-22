@@ -5,6 +5,7 @@ import DocInfoTab from '../../src/components/readers/DocInfoTab.vue'
 import { i18n } from '../../src/i18n'
 import { useCellStore } from '../../src/stores/cell'
 import { useScansStore } from '../../src/stores/scans'
+import { useUiStore } from '../../src/stores/ui'
 import { useReaderStore } from '../../src/stores/reader'
 
 const cell: any = {
@@ -26,7 +27,7 @@ const row: any = {
 
 function seed() {
   const cells = useCellStore()
-  cells.cache.set('d1', { cell, facts: [], tunnels: [] })
+  cells.cache.set('d1', { cell: { ...cell }, facts: [], tunnels: [] })
   cells.currentId = 'd1'
   const scans = useScansStore()
   scans.results = [row]
@@ -43,9 +44,10 @@ describe('DocInfoTab', () => {
     localStorage.setItem('hivemem_mock', 'true')
   })
 
-  it('renders all four layers: summary, key points, insight and raw text', () => {
+  it('renders all four layers: summary, key points, insight and raw text', async () => {
     seed()
     const w = mountTab()
+    await w.get('[data-test="di-text-toggle"]').trigger('click')
     expect(w.find('[data-test="di-summary"]').text()).toContain('Mietvertrag 2025')
     const kp = w.find('[data-test="di-keypoints"]').text()
     expect(kp).toContain('Kaltmiete 800 EUR')
@@ -67,7 +69,8 @@ describe('DocInfoTab', () => {
     const scans = useScansStore()
     const spy = vi.spyOn(scans, 'editTags').mockResolvedValue(undefined as any)
     const w = mountTab()
-    await w.find('[data-test="di-tag-del"]').trigger('click')
+    await w.get('[data-test="di-tags-edit"]').trigger('click')
+    await w.get('[data-test="di-tag-del"]').trigger('click')
     expect(spy).toHaveBeenCalledWith('d1', [], ['contract'])
   })
 
@@ -116,22 +119,172 @@ describe('DocInfoTab', () => {
     expect(w.get('.meta-grid').text()).toContain('4')
   })
 
-  it('renders [page=N] as a styled separator, not literal text', () => {
+  it('renders [page=N] as a page heading, not literal text', async () => {
     const cells = useCellStore()
     cells.cache.set('d1', { cell: { ...cell, content: '[page=1] foo [page=2] bar' }, facts: [], tunnels: [] })
     cells.currentId = 'd1'
     useScansStore().results = [row]
     const w = mountTab()
+    await w.get('[data-test="di-text-toggle"]').trigger('click')
     expect(w.text()).not.toContain('[page=')
-    expect(w.findAll('[data-test="page-sep"]').length).toBe(2)
+    expect(w.findAll('[data-test="page-sep"]').map((p) => p.text())).toEqual(['Seite 1', 'Seite 2'])
   })
 
-  it('per-tag remove button is labeled with the tag name', () => {
+  it('per-tag remove button is labeled with the tag name', async () => {
     const cells = useCellStore()
     cells.cache.set('d1', { cell: { ...cell, tags: ['vattenfall'] }, facts: [], tunnels: [] })
     cells.currentId = 'd1'
     useScansStore().results = [row]
     const w = mountTab()
+    await w.get('[data-test="di-tags-edit"]').trigger('click')
     expect(w.find('[data-test="di-tag-del"]').attributes('title')).toContain('vattenfall')
+  })
+
+  function open(overrides: Record<string, unknown>, rows: any[] = []) {
+    const cells = useCellStore()
+    cells.cache.set('x1', { cell: { ...cell, id: 'x1', ...overrides }, facts: [], tunnels: [] })
+    cells.currentId = 'x1'
+    useScansStore().results = rows
+    return mountTab()
+  }
+
+  describe('full text (M14, A6)', () => {
+    const NOISE = 'Total $12.00 $x_{1}^{2 broken $ noise\nnext *line*'
+
+    it.each([
+      ['a cell in the documents realm', { realm: 'documents' }],
+      ['a cell with a PDF', { realm: 'work', attachments: [{ id: 'a', mime_type: 'application/pdf' }] }],
+      ['a cell with an image', { realm: 'work', attachments: [{ id: 'a', mime_type: 'image/png' }] }],
+    ])('is collapsed plain text without KaTeX or markdown for %s', async (_name, overrides) => {
+      const w = open({ content: NOISE, ...overrides })
+      const toggle = w.get('[data-test="di-text-toggle"]')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(w.text()).not.toContain('Total $12.00')
+
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(w.get('[data-test="di-plain"]').text()).toBe(NOISE)
+      expect(w.find('.katex').exists()).toBe(false)
+      expect(w.find('.md').exists()).toBe(false)
+    })
+
+    it.each([
+      ['no attachment', { attachments: [] }],
+      ['a mail attachment', { attachments: [{ id: 'a', mime_type: 'message/rfc822' }] }],
+    ])('keeps rendered markdown and math for other cells with %s', (_name, overrides) => {
+      const w = open({ realm: 'work', content: '## Note\n\n$x^2$', ...overrides })
+      expect(w.find('[data-test="di-text-toggle"]').exists()).toBe(false)
+      expect(w.get('.md h2').text()).toBe('Note')
+      expect(w.find('.md .katex').exists()).toBe(true)
+    })
+
+    it('collapses again when another document opens', async () => {
+      seed()
+      const w = mountTab()
+      await w.get('[data-test="di-text-toggle"]').trigger('click')
+      const cells = useCellStore()
+      cells.cache.set('d2', { cell: { ...cell, id: 'd2' }, facts: [], tunnels: [] })
+      cells.currentId = 'd2'
+      await w.vm.$nextTick()
+      expect(w.get('[data-test="di-text-toggle"]').attributes('aria-expanded')).toBe('false')
+    })
+  })
+
+  it('shows the summary before the metadata, tags and text', () => {
+    seed()
+    const html = mountTab().html()
+    const at = ['di-summary', 'di-keypoints', 'di-meta', 'di-tags', 'di-text'].map((k) => html.indexOf(`data-test="${k}"`))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(at[0]).toBeGreaterThan(0)
+  })
+
+  it('names every status in words', () => {
+    for (const [status, label] of [['rejected', 'Abgelehnt'], ['pending', 'Offen'], ['committed', 'Freigegeben']]) {
+      const w = open({}, [{ ...row, id: 'x1', status }])
+      expect(w.get('[data-test="di-status"]').text()).toBe(label)
+    }
+  })
+
+  it('labels the date as the ingest date', () => {
+    seed()
+    expect(mountTab().get('.meta-grid').text()).toContain('Erfasst am')
+  })
+
+  describe('tags', () => {
+    it('are read-only until "Bearbeiten"', async () => {
+      seed()
+      const w = mountTab()
+      expect(w.find('[data-test="di-tag-del"]').exists()).toBe(false)
+      expect(w.find('[data-test="di-tag-input"]').exists()).toBe(false)
+      await w.get('[data-test="di-tags-edit"]').trigger('click')
+      expect(w.find('[data-test="di-tag-del"]').exists()).toBe(true)
+    })
+
+    it('offers to undo a removal, also after another document was opened', async () => {
+      seed()
+      const ui = useUiStore() // before any await: a late action of an earlier test's store switches the active pinia
+      const cells = useCellStore()
+      cells.cache.get('d1')!.cell = { ...cell, tags: ['one', 'two', 'three'] }
+      const spy = vi.spyOn(useScansStore(), 'editTags').mockResolvedValue(undefined as any)
+      const w = mountTab()
+      await w.get('[data-test="di-tags-edit"]').trigger('click')
+      await w.findAll('[data-test="di-tag-del"]')[1].trigger('click')
+      await flushPromises()
+      const toast = ui.toast!
+      expect(toast.text).toContain('two')
+      expect(toast.action!.label).toBe('Rückgängig')
+
+      cells.cache.set('d2', { cell: { ...cell, id: 'd2', tags: ['other'] }, facts: [], tunnels: [] })
+      cells.currentId = 'd2'
+      await flushPromises()
+      toast.action!.run()
+      await flushPromises()
+      expect(spy).toHaveBeenLastCalledWith('d1', ['two'], [])
+      expect(cells.cache.get('d1')!.cell.tags).toEqual(['one', 'two', 'three'])
+      expect(w.get('[data-test="di-tags"]').text()).toContain('other')
+      expect(w.get('[data-test="di-tags"]').text()).not.toContain('two')
+    })
+
+    it('keeps the tag and offers no undo when the removal fails', async () => {
+      seed()
+      const ui = useUiStore()
+      vi.spyOn(useScansStore(), 'editTags').mockRejectedValue(new Error('x'))
+      const w = mountTab()
+      await w.get('[data-test="di-tags-edit"]').trigger('click')
+      await w.get('[data-test="di-tag-del"]').trigger('click')
+      await flushPromises()
+      expect(w.get('[data-test="di-tags"]').text()).toContain('contract')
+      expect(ui.toast).toMatchObject({ kind: 'error' })
+      expect(ui.toast!.action).toBeUndefined()
+    })
+
+    it('adds the typed tags without a browser prompt', async () => {
+      seed()
+      const prompt = vi.fn()
+      vi.stubGlobal('prompt', prompt)
+      const spy = vi.spyOn(useScansStore(), 'editTags').mockResolvedValue(undefined as any)
+      const w = mountTab()
+      await w.get('[data-test="di-tags-edit"]').trigger('click')
+      await w.get('[data-test="di-tag-input"]').setValue(' one, two ,')
+      await w.get('[data-test="di-tag-form"]').trigger('submit')
+      expect(spy).toHaveBeenCalledWith('d1', ['one', 'two'], [])
+      expect(prompt).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+      expect(w.get('[data-test="di-tags"]').text()).toContain('two')
+      expect((w.get('[data-test="di-tag-input"]').element as HTMLInputElement).value).toBe('')
+    })
+
+    it('Escape in the tag field ends editing and does not reach the reader', async () => {
+      seed()
+      const onWindow = vi.fn()
+      window.addEventListener('keydown', onWindow)
+      const w = mount(DocInfoTab, { attachTo: document.body, global: { plugins: [i18n] } })
+      await w.get('[data-test="di-tags-edit"]').trigger('click')
+      await w.get('[data-test="di-tag-input"]').trigger('keydown', { key: 'Escape' })
+      expect(w.find('[data-test="di-tag-input"]').exists()).toBe(false)
+      expect(onWindow).not.toHaveBeenCalled()
+      window.removeEventListener('keydown', onWindow)
+      w.unmount()
+    })
   })
 })

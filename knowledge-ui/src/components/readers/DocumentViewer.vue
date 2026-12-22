@@ -11,6 +11,7 @@ const z = useGestureZoom({ minScale: 0.25, initialScale: 1, maxScale: 6, doubleT
 const scalePct = computed(() => Math.round(z.scale.value * 100))
 
 const error = ref(false)
+const loading = ref(true)
 const page = ref(1)
 const pageCount = ref(1) // images are always single-page; pdf sets this on load
 
@@ -56,6 +57,7 @@ async function loadPdf() {
     pageCount.value = pdfDoc.numPages
     reader.pageCount = pdfDoc.numPages
     await renderPage(1)
+    if (gen === loadGen) loading.value = false
   } catch {
     if (gen === loadGen) error.value = true
   }
@@ -119,6 +121,7 @@ watch(() => `${props.kind}|${props.url}`, () => {
   pdfDoc?.destroy?.()
   pdfDoc = null
   error.value = false
+  loading.value = true
   page.value = 1
   pageCount.value = 1 // re-set by loadPdf for PDFs; stays 1 for images
   renderScale.value = 1
@@ -245,7 +248,7 @@ watch(page, n => {
     >
       <div v-if="error" class="dv-error" data-test="dv-error">
         <p>{{ $t('reader.viewer.loadError') }}</p>
-        <a :href="url" :download="filename || ''">{{ $t('reader.viewer.download') }}</a>
+        <a class="dv-download" :href="url" :download="filename || ''">{{ $t('reader.viewer.download') }}</a>
       </div>
 
       <img
@@ -255,6 +258,7 @@ watch(page, n => {
         :src="url"
         :style="{ transform: z.transform.value }"
         :alt="filename || ''"
+        @load="loading = false"
         @error="error = true"
       >
       <canvas
@@ -264,6 +268,9 @@ watch(page, n => {
         class="dv-content"
         :style="{ transform: canvasTransform }"
       ></canvas>
+      <div v-if="loading && !error" class="dv-loading" data-test="dv-loading">
+        <v-progress-circular indeterminate :size="36" :aria-label="$t('reader.loading')" />
+      </div>
     </div>
   </div>
 </template>
@@ -281,6 +288,11 @@ watch(page, n => {
 .dv-image { max-width: 100%; max-height: 100%; }
 /* The PDF canvas sizes itself explicitly (re-rasterised per zoom level), so it
    must NOT be clamped to the surface — once zoomed in its CSS box exceeds it. */
-.dv-error { color: var(--text-2, #aaa); text-align: center; padding: 40px; }
-.dv-error a { color: var(--cyber-text); display: inline-block; margin-top: 10px; }
+.dv-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--honey-text); pointer-events: none; }
+.dv-error { color: var(--text-1); text-align: center; padding: 24px; }
+.dv-download {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 16px; padding: 0 20px;
+  font-size: var(--fs-small); font-weight: 600; text-decoration: none; color: var(--text-0);
+  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+}
 </style>
