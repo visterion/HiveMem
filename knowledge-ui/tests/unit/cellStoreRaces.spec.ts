@@ -100,6 +100,19 @@ describe('cell store — races, cache merge, LRU', () => {
     expect(store.current?.cell.content).toBe('content of p2')
   })
 
+  it('open() shows the row before its links have arrived', async () => {
+    let answer!: (r: unknown) => void
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string) =>
+      tool === 'traverse' ? new Promise(res => { answer = res }) : Promise.resolve({ facts: [] }))
+    const store = useCellStore()
+    const opened = store.open(fullCell('q1'))
+    expect(store.currentId).toBe('q1')
+    expect(store.loading).toBe(false)
+    answer({ edges: [{ id: 't1', from_cell: 'q1', to_cell: 'q2', relation: 'refines' }] })
+    await opened
+    expect(store.current?.tunnels.map(t => t.id)).toEqual(['t1'])
+  })
+
   it('cache eviction never removes the currently-displayed cell (L-F10)', () => {
     const store = useCellStore()
     store.store('keep', { cell: fullCell('keep'), facts: [], tunnels: [] })

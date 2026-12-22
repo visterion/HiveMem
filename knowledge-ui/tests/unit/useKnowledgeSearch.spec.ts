@@ -61,7 +61,7 @@ describe('normalizeFacetCounts', () => {
 })
 
 describe('sortResults', () => {
-  // cellLabel uses summary → content → topic → '#'+id; use summary to drive label
+  // no topic, so the summary is the title
   const rows = [
     r({ id: 'old-hi', created_at: '2025-01-01T00:00:00Z', score_total: 0.9, summary: 'Beta' }),
     r({ id: 'new-lo', created_at: '2026-06-01T00:00:00Z', score_total: 0.1, summary: 'Alpha' }),
@@ -103,7 +103,7 @@ describe('run()', () => {
     s.query.value = 'x'
     await s.run()
     expect(include).toEqual(expect.arrayContaining(
-      ['content', 'tags', 'key_points', 'insight', 'importance', 'summary', 'created_at', 'scores'],
+      ['content', 'tags', 'key_points', 'insight', 'importance', 'summary', 'created_at', 'valid_from', 'valid_until', 'scores'],
     ))
   })
 
@@ -130,20 +130,155 @@ describe('run()', () => {
     expect(s.loading.value).toBe(false)
   })
 
-  it('clearing all filters invalidates in-flight responses (M53)', async () => {
+  it('clearing the query discards the late response and shows the recent cells (M53)', async () => {
     let resolveFirst!: (rows: SearchResult[]) => void
-    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string) => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string, args?: Record<string, unknown>) => {
       if (tool === 'facet_count') return Promise.resolve({})
-      return new Promise(res => { resolveFirst = res })
+      if (tool === 'list') return Promise.resolve([{ value: 'work', label: 'work', cell_count: 1 }])
+      return args?.query ? new Promise(res => { resolveFirst = res }) : Promise.resolve([r({ id: 'recent' })])
     })
     const s = useKnowledgeSearch()
     s.query.value = 'x'
     const p1 = s.run()
     s.query.value = ''
-    await s.run() // clear branch
+    await s.run()
     resolveFirst([r({ id: 'late' })])
     await p1
-    expect(s.results.value).toEqual([])
+    expect(s.results.value.map(x => x.id)).toEqual(['recent'])
+    expect(s.isHome.value).toBe(true)
     expect(s.loading.value).toBe(false)
+  })
+})
+
+describe('request filters', () => {
+  const ALL = ['documents', 'personal', 'work']
+  let calls: { tool: string; args: any }[]
+
+  beforeEach(() => {
+    __resetKnowledgeSearch()
+    localStorage.setItem('hivemem_mock', 'true')
+    resetApi()
+    calls = []
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  function stub(realms = ALL) {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string, args?: Record<string, unknown>) => {
+      calls.push({ tool, args })
+      if (tool === 'list') return realms.map(value => ({ value, label: value, cell_count: 1 }))
+      if (tool === 'facet_count') return Object.fromEntries((args!.fields as string[]).map(f => [f, []]))
+      return []
+    })
+  }
+  const search = () => calls.find(c => c.tool === 'search')!.args
+  const facetWhere = (field: string) => calls.find(c => c.tool === 'facet_count' && c.args.fields.includes(field))!.args.where
+
+  /** The server refuses filters next to `where`. */
+  function expectNoFlatFilters() {
+    for (const { tool, args } of calls) {
+      if (tool === 'list') continue
+      for (const flat of ['realm', 'signal', 'topic', 'tags', 'status']) expect(args, tool).not.toHaveProperty(flat)
+      if (tool === 'facet_count') expect(args).not.toHaveProperty('query')
+    }
+  }
+
+  it('home: every realm, newest first, with all fields the reader needs', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    await s.run()
+    expect(search().where).toEqual({ realm_in: ALL })
+    expect(search().include).toEqual(expect.arrayContaining(['content', 'valid_from', 'valid_until', 'key_points', 'insight', 'tags']))
+    expect(facetWhere('tag')).toEqual({ realm_in: ALL })
+    expect(s.isHome.value).toBe(true)
+    expectNoFlatFilters()
+  })
+
+  it('two realms: only these, while the realm list still offers the others', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    s.facets.realm.add('work'); s.facets.realm.add('personal')
+    await s.run()
+    expect(search().where).toEqual({ realm_in: ['work', 'personal'] })
+    expect(facetWhere('signal')).toEqual({ realm_in: ['work', 'personal'] })
+    expect(facetWhere('realm')).toEqual({})
+    expect(s.isHome.value).toBe(false)
+    expectNoFlatFilters()
+  })
+
+  it('one type: filtered by the server over all realms', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    s.facets.signal.add('events')
+    await s.run()
+    expect(search().where).toEqual({ realm_in: ALL, signal: 'events' })
+    expect(facetWhere('tag')).toEqual({ realm_in: ALL, signal: 'events' })
+    expect(facetWhere('signal')).toEqual({ realm_in: ALL })
+    expectNoFlatFilters()
+  })
+
+  it('two types: the server cannot filter them, the list does', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    s.facets.signal.add('events'); s.facets.signal.add('facts')
+    await s.run()
+    expect(search().where).toEqual({ realm_in: ALL })
+  })
+
+  it('realm and tag go into the same where', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    s.facets.realm.add('work'); s.facets.tag.add('backup')
+    await s.run()
+    expect(search().where).toEqual({ realm_in: ['work'], tags: ['backup'] })
+    expect(facetWhere('signal')).toEqual({ realm_in: ['work'], tags: ['backup'] })
+    expectNoFlatFilters()
+  })
+
+  it('cells without a realm have their own filter', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    s.facets.realm.add(NO_REALM)
+    await s.run()
+    expect(search().where).toEqual({ realm: 'none' })
+  })
+
+  it('an empty archive is not an error: nothing is searched', async () => {
+    stub([])
+    const s = useKnowledgeSearch()
+    await s.run()
+    expect(calls.map(c => c.tool)).toEqual(['list'])
+    expect(s.error.value).toBeNull()
+    expect(s.archiveEmpty.value).toBe(true)
+  })
+
+  it('a text query searches everywhere, also cells that have no realm yet', async () => {
+    stub()
+    const s = useKnowledgeSearch()
+    s.query.value = 'backup'
+    await s.run()
+    expect(search()).toMatchObject({ query: 'backup' })
+    expect(search()).not.toHaveProperty('where')
+    expect(facetWhere('realm')).toEqual({ query: 'backup' })
+    expect(calls.some(c => c.tool === 'list')).toBe(false)
+  })
+
+  it('says when the request limit cut the list off', async () => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      tool === 'search' ? Array.from({ length: 50 }, (_, i) => r({ id: `c${i}` })) : {})
+    const s = useKnowledgeSearch()
+    s.query.value = 'x'
+    await s.run()
+    expect(s.limitReached.value).toBe(true)
+    expect(s.shownQuery.value).toBe('x')
+  })
+
+  it('counts the filters from the hits when the server counts none for the words', async () => {
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      tool === 'search' ? [r({ id: 'a', realm: 'work' }), r({ id: 'b', realm: 'work', tags: ['x'] })] : { realm: [], signal: [], tag: [] })
+    const s = useKnowledgeSearch()
+    s.query.value = 'eine freie frage'
+    await s.run()
+    expect(s.facetCounts.value.realm).toEqual([{ value: 'work', count: 2 }])
+    expect(s.facetCounts.value.tag).toEqual([{ value: 'x', count: 1 }])
   })
 })
