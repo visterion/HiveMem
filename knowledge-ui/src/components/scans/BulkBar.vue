@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { useScansStore } from '../../stores/scans'
 import type { BulkResult } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
@@ -31,6 +32,17 @@ const lift = computed(() => {
   const hidden = stage.getBoundingClientRect().bottom - (keyboard.value.top + keyboard.value.height)
   return hidden > 0 ? { transform: `translateY(-${Math.round(hidden)}px)` } : undefined
 })
+
+// Toasts stand above the bar (controls.css), wherever its steps and the keyboard put it.
+const page = document.documentElement
+function liftToasts() {
+  if (root.value) page.style.setProperty('--toast-lift', `${Math.round(window.innerHeight - root.value.getBoundingClientRect().top)}px`)
+}
+onMounted(liftToasts)
+useResizeObserver(root, liftToasts)
+useEventListener(window, 'resize', liftToasts)
+watch(lift, liftToasts, { flush: 'post' })
+onUnmounted(() => page.style.removeProperty('--toast-lift'))
 
 const decidable = computed(() => store.decidableIds.length)
 const movable = computed(() => store.movableIds.length)

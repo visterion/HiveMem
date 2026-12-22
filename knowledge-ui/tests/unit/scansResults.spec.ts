@@ -84,6 +84,20 @@ describe('ScansResults', () => {
     spy.mockRestore()
   })
 
+  it('raises toasts above the bulk bar while it is there', async () => {
+    const lift = () => document.documentElement.style.getPropertyValue('--toast-lift')
+    const { w, s } = await mountLoaded()
+    expect(lift()).toBe('')
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: window.innerHeight - 90, bottom: window.innerHeight - 16 } as DOMRect)
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    expect(lift()).toBe('90px')
+    s.clearSelection(); await flushPromises()
+    expect(lift()).toBe('')
+    rect.mockRestore()
+    w.unmount()
+  })
+
   it('reports a saved tag as saved and the list as failed when only the reload breaks', async () => {
     const { w, s } = await mountLoaded()
     s.toggleSelect(s.results[0].id); await flushPromises()

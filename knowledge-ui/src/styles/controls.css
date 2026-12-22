@@ -31,6 +31,7 @@
   .page-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .page-sub { margin-top:0; font-size:var(--fs-small); }
 }
-/* Toasts stand above the bottom bar, not on it. */
-@media (max-width: 959px) { .v-snackbar .v-snackbar__wrapper { margin-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px); } }
+/* Toasts stand above the bottom bar, not on it. --toast-lift: top of a bar the page itself has there. */
+.v-snackbar .v-snackbar__wrapper { margin-bottom:var(--toast-lift, 0px); }
+@media (max-width: 959px) { .v-snackbar .v-snackbar__wrapper { margin-bottom:var(--toast-lift, calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px)); } }
 @media (pointer:coarse) { .hm-btn { min-height:var(--tap); } }
