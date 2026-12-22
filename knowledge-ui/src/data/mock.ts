@@ -45,6 +45,7 @@ const cells: Cell[] = [
     created_at: '2026-06-15T10:00:00Z',
     valid_from: '2026-06-15T10:00:00Z',
     valid_until: null,
+    attachments: [{ id: 'att-doc-invoice-001', mime_type: 'application/pdf', original_filename: 'hosting-invoice.pdf', size_bytes: 48213 }],
   },
   {
     id: 'doc-contract-002',

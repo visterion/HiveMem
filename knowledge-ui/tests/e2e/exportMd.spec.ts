@@ -7,7 +7,7 @@ async function gotoMock(page: Page, path: string) {
 }
 
 async function openFirstCell(page: Page) {
-  await page.locator('.panel input').first().fill('a')
+  await page.locator('[data-test="search-field"]').fill('a')
   await page.waitForTimeout(700)
   await page.locator('.stage-results .rows .row').first().click()
   await expect(page.locator('.reader')).toBeVisible({ timeout: 4000 })
@@ -22,7 +22,7 @@ test.describe('export .md (SP4)', () => {
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.locator('[data-test="reader-export"]').click(),
+      page.locator('[data-test="reader-more"]').click().then(() => page.locator('[data-test="reader-export"]').click()),
     ])
 
     expect(download.suggestedFilename()).toMatch(/\.md$/)

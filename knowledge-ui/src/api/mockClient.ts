@@ -22,6 +22,17 @@ const MOCK_CELL_FACTS: Record<string, { vendor?: string; party?: string }> = {
   'doc-receipt-001':  { party: 'Conference Org Berlin' },
 }
 
+interface SearchArgs {
+  query?: string; limit?: number; status?: string; tags?: string[]
+  realm?: string; realm_in?: string[]; signal?: string
+}
+
+/** realm / realm_in as the backend reads them: "none" stands for cells without a realm. */
+function inRealms(c: Cell, f: { realm?: string; realm_in?: string[] }): boolean {
+  const realm = c.realm ?? NO_REALM
+  return (!f.realm || realm === f.realm) && (!f.realm_in || f.realm_in.includes(realm))
+}
+
 export class MockApiClient implements ApiClient {
   private config: Required<MockConfig>
   private subscribers = new Set<(e: HiveEvent) => void>()
@@ -50,8 +61,8 @@ export class MockApiClient implements ApiClient {
       status: () => this.status(),
       wake_up: () => this.wakeUp(),
       list: (args: { realm?: string; signal?: string }) => this.list(args),
-      search: (args: { query?: string; limit?: number }) => this.search(args),
-      get_cell: (args: { cell_id: string }) => this.getCell(args),
+      search: (args: SearchArgs & { where?: SearchArgs }) => this.search(args),
+      get_cell: (args: { cell_id: string; include?: string[] }) => this.getCell(args),
       // entity_overview returns { cells, facts, tunnels }; the mock only needs to keep the
       // UI functional, so a facts-only shape (via quickFacts) is fine for all depths.
       entity_overview: (a: any) => ({ cells: [], facts: this.quickFacts(a), tunnels: [] }),
@@ -143,17 +154,23 @@ export class MockApiClient implements ApiClient {
       .map(([value, cell_count]) => ({ value, label: value, cell_count }))
   }
 
-  private search(args: { query?: string; limit?: number; status?: string; tags?: string[]; realm?: string }): SearchResult[] {
+  private search(params: SearchArgs & { where?: SearchArgs }): SearchResult[] {
+    const args: SearchArgs = { ...params, ...params.where }
     const q = (args.query || '').toLowerCase()
     // 'all' mirrors the backend sentinel (DocumentListRepository): bypass the
     // status filter entirely rather than matching the literal string "all"
     // (same pattern as filterDocCells below).
-    const filterStatus = args.status && args.status !== 'all' ? args.status : null
+    const status = args.status ?? (params.where ? 'committed' : undefined)
+    const filterStatus = status && status !== 'all' ? status : null
     const filterTags = args.tags && args.tags.length > 0 ? args.tags : null
     let all = q
       ? mockPalace.cells.filter(c => c.title.toLowerCase().includes(q) || c.content.toLowerCase().includes(q))
       : mockPalace.cells
-    if (args.realm) all = all.filter(c => c.realm === args.realm)
+    all = all.filter(c => inRealms(c, args))
+    if (args.signal) all = all.filter(c => c.signal === args.signal)
+    if (params.where) all = all.filter(c => !c.valid_until)
+    // A blank query with a filter lists the newest cells first, like the backend.
+    if (!q && params.where) all = [...all].sort((a, b) => b.created_at.localeCompare(a.created_at))
     if (filterStatus) {
       all = all.filter(c => (c.status ?? 'committed') === filterStatus)
     }
@@ -238,11 +255,12 @@ export class MockApiClient implements ApiClient {
 
   private facetCount(args: {
     realm?: string; status?: string; tags?: string[]
-    signal?: string; topic?: string; fields?: string[]
+    signal?: string; topic?: string; fields?: string[]; where?: SearchArgs
   }): Record<string, FacetValue[]> {
     // Mirror FacetRepository: with no realm filter, count across ALL active
     // cells; with a realm given, restrict to that realm (+doc filters).
-    const cells = args.realm ? this.filterDocCells(args) : mockPalace.cells
+    const cells = args.where ? this.search({ where: args.where, limit: Infinity })
+      : args.realm ? this.filterDocCells(args) : mockPalace.cells
     const fields = args.fields ?? ['tag', 'status']
     const result: Record<string, FacetValue[]> = {}
     for (const field of fields) {
@@ -356,10 +374,15 @@ export class MockApiClient implements ApiClient {
     return { updated }
   }
 
-  private getCell(args: { cell_id: string }): Cell {
+  // Mirrors CellFieldSelection.forGetCell: `include` replaces the default field set, and the
+  // defaults leave out content, valid_from and valid_until.
+  private getCell(args: { cell_id: string; include?: string[] }): Partial<Cell> {
     const c = mockPalace.cells.find(x => x.id === args.cell_id)
     if (!c) throw new Error(`Cell not found: ${args.cell_id}`)
-    return c
+    const fields = new Set(['id', 'realm', 'signal', 'topic', ...(args.include
+      ?? ['summary', 'key_points', 'insight', 'tags', 'importance', 'status', 'created_at', 'attachments'])])
+    return Object.fromEntries(Object.entries({ ...c, attachments: c.attachments ?? [] })
+      .filter(([k]) => fields.has(k)))
   }
 
   // Insert a brand-new cell. Mirrors the real add_cell contract, which returns

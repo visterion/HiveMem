@@ -7,7 +7,7 @@ async function gotoMock(page: Page, path: string) {
 }
 
 async function openFirstCell(page: Page) {
-  await page.locator('.panel input').first().fill('a')
+  await page.locator('[data-test="search-field"]').fill('a')
   await page.waitForTimeout(700)
   await page.locator('.stage-results .rows .row').first().click()
   await expect(page.locator('.reader')).toBeVisible({ timeout: 4000 })
@@ -22,8 +22,10 @@ test.describe('tunnel editor (SP4)', () => {
 
     const editor = page.locator('[data-test="tunnel-editor"]')
     await expect(editor).toBeVisible()
+    await expect(page.locator('[data-test="tunnel-row"]').first()).toBeVisible() // links follow the text
     const before = await page.locator('[data-test="tunnel-row"]').count()
 
+    await page.locator('[data-test="tunnel-open-form"]').click()
     await page.locator('[data-test="tunnel-search"]').fill('a')
     const results = page.locator('[data-test="tunnel-result"]')
     await expect(results.first()).toBeVisible({ timeout: 4000 })
@@ -37,12 +39,13 @@ test.describe('tunnel editor (SP4)', () => {
     await addBtn.click()
 
     await expect(page.locator('[data-test="tunnel-row"]')).toHaveCount(before + 1)
-    await expect(page.locator('[data-test="tunnel-existing"]')).toContainText('builds_on')
+    await expect(page.locator('[data-test="tunnel-existing"]')).toContainText('baut auf')
   })
 
   test('link button is disabled until a target cell is picked', async ({ page }) => {
     await gotoMock(page, '/')
     await openFirstCell(page)
+    await page.locator('[data-test="tunnel-open-form"]').click()
     await expect(page.locator('[data-test="tunnel-add"]')).toBeDisabled()
   })
 })

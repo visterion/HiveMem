@@ -7,7 +7,7 @@ async function gotoMock(page: Page, path: string) {
 }
 
 async function openFirstCell(page: Page) {
-  await page.locator('.panel input').first().fill('a')
+  await page.locator('[data-test="search-field"]').fill('a')
   await page.waitForTimeout(700)
   await page.locator('.stage-results .rows .row').first().click()
   await expect(page.locator('.reader')).toBeVisible({ timeout: 4000 })
@@ -43,6 +43,6 @@ test.describe('tags + importance (SP4)', () => {
     await page.locator('[data-test="cell-editor-save"]').click()
 
     await expect(page.locator('[data-test="new-cell-dialog"]')).toHaveCount(0)
-    await expect(page.locator('.reader .chips')).toContainText('★ 5')
+    await expect(page.locator('[data-test="detail-importance"]')).toContainText('5 von 5')
   })
 })
