@@ -1,5 +1,5 @@
 import { palace as mockPalace } from '../data/mock'
-import type { ApiClient, HiveEvent, Cell, Realm, Signal, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue } from './types'
+import type { ApiClient, HiveEvent, Cell, ListEntry, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue } from './types'
 import { NO_REALM } from '../composables/realmMeta'
 
 // 'populated' (default): one failed file + one degraded batch, like a small backlog.
@@ -49,7 +49,7 @@ export class MockApiClient implements ApiClient {
     this.handlers = {
       status: () => this.status(),
       wake_up: () => this.wakeUp(),
-      list: (args: { realm?: string }) => this.listRealms(args),
+      list: (args: { realm?: string; signal?: string }) => this.list(args),
       search: (args: { query?: string; limit?: number }) => this.search(args),
       get_cell: (args: { cell_id: string }) => this.getCell(args),
       // entity_overview returns { cells, facts, tunnels }; the mock only needs to keep the
@@ -126,9 +126,20 @@ export class MockApiClient implements ApiClient {
     return { role: 'admin', identity: 'mock-user', realms: mockPalace.realms.map(r => r.name) }
   }
 
-  private listRealms(args: { realm?: string }): Realm[] | Signal[] {
-    if (args.realm) return mockPalace.realms.find(r => r.name === args.realm)?.signals ?? []
-    return mockPalace.realms
+  // Mirrors CellReadRepository.listRealms/listSignals/listTopics: active cells only,
+  // grouped one level below the given path, ordered by value, unclassified cells left out.
+  private list(args: { realm?: string; signal?: string }): ListEntry[] {
+    const level = !args.realm ? 'realm' : !args.signal ? 'signal' : 'topic'
+    const counts = new Map<string, number>()
+    for (const c of mockPalace.cells) {
+      if (c.valid_until || (c.status ?? 'committed') !== 'committed') continue
+      if (args.realm && c.realm !== args.realm) continue
+      if (args.signal && c.signal !== args.signal) continue
+      const value = c[level]
+      if (value) counts.set(value, (counts.get(value) ?? 0) + 1)
+    }
+    return [...counts].sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([value, cell_count]) => ({ value, label: value, cell_count }))
   }
 
   private search(args: { query?: string; limit?: number; status?: string; tags?: string[]; realm?: string }): SearchResult[] {
