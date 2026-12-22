@@ -128,7 +128,8 @@ export class MockApiClient implements ApiClient {
 
   private listRealms(args: { realm?: string }): Realm[] | Signal[] {
     if (args.realm) return mockPalace.realms.find(r => r.name === args.realm)?.signals ?? []
-    return mockPalace.realms
+    // The real rows are { value, label, cell_count }; `name` stays for callers that still read it.
+    return mockPalace.realms.map(r => ({ ...r, value: r.name, label: r.name }))
   }
 
   private search(args: { query?: string; limit?: number; status?: string; tags?: string[]; realm?: string }): SearchResult[] {

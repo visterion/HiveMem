@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useRealmsStore } from '../../src/stores/realms'
 import { resetApi } from '../../src/api/useApi'
+import { MockApiClient } from '../../src/api/mockClient'
 
 describe('realms store', () => {
   beforeEach(() => {
@@ -10,7 +11,7 @@ describe('realms store', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('loadRealms merges facet counts with meta, sorted by count desc', async () => {
+  it('loadRealms lists every realm with its colour, sorted by count desc', async () => {
     const s = useRealmsStore()
     const p = s.loadRealms(); await vi.advanceTimersByTimeAsync(300); await p
     expect(s.realms.length).toBeGreaterThan(1)
@@ -19,18 +20,42 @@ describe('realms store', () => {
     }
     const docs = s.realms.find(r => r.id === 'documents')
     expect(docs).toBeDefined()
-    expect(docs!.priv).toBe('cloud')
-    expect(docs!.desc.length).toBeGreaterThan(0)
     expect(docs!.color).toBe('var(--r-docs)')
   })
 
-  it('unknown realms fall back to cloud + empty desc', async () => {
+  it('takes the counts from `list`, which has no bucket limit', async () => {
+    // facet_count returns at most 10 buckets per field, so realms past the tenth were unreachable.
+    const rows = Array.from({ length: 16 }, (_, i) => ({ value: `r${i}`, label: `r${i}`, cell_count: i + 1 }))
+    const spy = vi.spyOn(MockApiClient.prototype, 'call').mockResolvedValue(rows as never)
     const s = useRealmsStore()
-    const p = s.loadRealms(); await vi.advanceTimersByTimeAsync(300); await p
-    const unknown = s.realms.find(r => r.id === 'Databases')
-    expect(unknown).toBeDefined()
-    expect(unknown!.priv).toBe('cloud')
-    expect(unknown!.desc).toBe('')
+    await s.loadRealms()
+    expect(spy).toHaveBeenCalledWith('list')
+    expect(s.realms).toHaveLength(16)
+    expect(s.realms[0]).toMatchObject({ id: 'r15', count: 16 })
+    expect(s.totalCells).toBe(136)
+    spy.mockRestore()
+  })
+
+  it('maps a missing realm value to the no-realm sentinel', async () => {
+    const spy = vi.spyOn(MockApiClient.prototype, 'call')
+      .mockResolvedValue([{ value: null, label: null, cell_count: 2 }] as never)
+    const s = useRealmsStore()
+    await s.loadRealms()
+    expect(s.realms.map(r => r.id)).toEqual(['none'])
+    spy.mockRestore()
+  })
+
+  it('records a failed load and recovers on the next one', async () => {
+    const spy = vi.spyOn(MockApiClient.prototype, 'call').mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ value: 'work', label: 'work', cell_count: 2 }] as never)
+    const s = useRealmsStore()
+    await s.loadRealms()
+    expect(s.failed).toBe(true)
+    expect(s.loaded).toBe(false)
+    await s.loadRealms()
+    expect(s.failed).toBe(false)
+    expect(s.realms.map(r => r.id)).toEqual(['work'])
+    spy.mockRestore()
   })
 
   it('maxCount getter returns the largest realm count', async () => {

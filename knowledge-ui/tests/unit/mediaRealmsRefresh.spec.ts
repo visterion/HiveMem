@@ -76,7 +76,7 @@ describe('realms store — invalidation (M57)', () => {
 
   it('invalidate() makes the next loadRealms() refetch', async () => {
     const spy = vi.spyOn(MockApiClient.prototype, 'call').mockResolvedValue(
-      { realm: [{ value: 'work', count: 3 }] } as never
+      [{ value: 'work', label: 'work', cell_count: 3 }] as never
     )
     const s = useRealmsStore()
     await s.loadRealms()
