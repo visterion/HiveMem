@@ -3,7 +3,7 @@ import { paletteForRealm } from '../composables/realmPalette'
 import { hashIndex } from '../composables/realmMeta'
 
 // Canvas (ctx.fillStyle) cannot read CSS custom properties, so these mirror the
-// theme-stable token hex values from styles/tokens.css (--r-* and --cyber/--danger
+// theme-stable token hex values from styles/tokens.css (--r-*
 // are defined once, not overridden per theme). Keep in sync with tokens.css.
 const REALM_HEX: Record<string, string> = {
   legal: '#F4B740',
@@ -16,11 +16,13 @@ const REALM_HEX: Record<string, string> = {
   finance: '#46C08A',
 }
 
+// Four hues that can be told apart, dark enough for the light page and bright enough for
+// the dark one (>= 3:1 on both), so lines, legend and detail panel need no theme switch.
 const RELATION_HEX: Record<Relation, string> = {
-  related_to: '#46D6E0', // --cyber
-  builds_on: '#5BD6CF',
-  refines: '#6FB6E8',
-  contradicts: '#F0676B', // --danger (kept semantic)
+  related_to: '#1F8E9B',
+  builds_on: '#2F8F5C',
+  refines: '#8470DC',
+  contradicts: '#DB4C52',
 }
 
 // Neutral hex for unclassified (realm=null) nodes — must agree with realmColorFor(null)'s
@@ -35,5 +37,5 @@ export function colorForRealm(name: string | null | undefined): string {
 }
 
 export function colorForRelation(relation: string): string {
-  return RELATION_HEX[relation as Relation] ?? '#46D6E0'
+  return RELATION_HEX[relation as Relation] ?? RELATION_HEX.related_to
 }

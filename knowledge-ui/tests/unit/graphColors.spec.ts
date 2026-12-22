@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { colorForRealm, colorForRelation } from '../../src/graph/colors'
+import { contrastRatio, THEME_BACKGROUNDS } from '../../src/composables/contrast'
 import { paletteForRealm } from '../../src/composables/realmPalette'
 
 describe('graph colors', () => {
@@ -30,13 +31,16 @@ describe('graph colors', () => {
     // a literal hex since ctx.fillStyle can't resolve CSS custom properties.
     expect(colorForRealm(null)).toBe('#6B7385')
   })
-  it('colors tunnels in the cyan family, contradicts red', () => {
-    expect(colorForRelation('related_to')).toBe('#46D6E0')
-    expect(colorForRelation('builds_on')).toBe('#5BD6CF')
-    expect(colorForRelation('refines')).toBe('#6FB6E8')
-    expect(colorForRelation('contradicts')).toBe('#F0676B')
+  it('gives the four relations different colours that stand out from the page in both themes', () => {
+    const colors = ['related_to', 'builds_on', 'refines', 'contradicts'].map(colorForRelation)
+    expect(new Set(colors).size).toBe(4)
+    for (const c of colors) {
+      for (const theme of ['dark', 'light'] as const) {
+        expect(contrastRatio(c, THEME_BACKGROUNDS[theme][0]), `${c} ${theme}`).toBeGreaterThanOrEqual(3)
+      }
+    }
   })
-  it('falls back to cyan for unknown relations', () => {
-    expect(colorForRelation('unknown_relation')).toBe('#46D6E0')
+  it('shows unknown relations like the general one', () => {
+    expect(colorForRelation('unknown_relation')).toBe(colorForRelation('related_to'))
   })
 })

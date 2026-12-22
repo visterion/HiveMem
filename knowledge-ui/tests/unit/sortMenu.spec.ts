@@ -23,4 +23,11 @@ describe('SortMenu popup alignment', () => {
     await w.find('.sort-btn').trigger('click')
     expect(w.find('.sort-pop').classes()).toContain('align-left')
   })
+
+  it('compact shows a one-word label and keeps the full one for screen readers', () => {
+    i18n.global.locale.value = 'de'
+    const w = mount(SortMenu, { props: { sort: 'newest', compact: true }, global: { plugins: [i18n] } })
+    expect(w.find('.sort-btn').text()).toBe('Neueste')
+    expect(w.find('.sort-btn').attributes('aria-label')).toContain('Neueste zuerst')
+  })
 })

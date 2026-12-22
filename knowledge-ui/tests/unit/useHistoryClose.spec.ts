@@ -65,6 +65,14 @@ describe('useHistoryClose', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('goes back only once when closing is asked for again before the popstate arrives', () => {
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+    const { arm, requestClose, disarm } = useHistoryClose(() => {})
+    arm()
+    requestClose(); requestClose(); disarm()
+    expect(back).toHaveBeenCalledTimes(1)
+  })
+
   it('disarm() when not armed is a no-op', () => {
     const back = vi.spyOn(history, 'back').mockImplementation(() => {})
     const { disarm } = useHistoryClose(() => {})

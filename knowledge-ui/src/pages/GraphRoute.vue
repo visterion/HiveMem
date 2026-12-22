@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import ScanPanel from '../components/ScanPanel.vue'
 import ForceGraphBridge from '../components/graph/ForceGraphBridge.vue'
+import GraphLegend from '../components/graph/GraphLegend.vue'
 import LoadError from '../components/shell/LoadError.vue'
 import { useCanvasStore } from '../stores/canvas'
 import { useCellStore } from '../stores/cell'
@@ -13,7 +14,7 @@ import { useI18n } from 'vue-i18n'
 // (Search and Realms are their own routes — no in-graph panels.)
 const canvas = useCanvasStore()
 const cellStore = useCellStore()
-const { t } = useI18n()
+const { t, n } = useI18n()
 
 // The store keeps the failure in loadError, which the template shows.
 function load() { canvas.loadTopLevel()?.catch(() => {}) }
@@ -34,8 +35,12 @@ useKeybindings()
       <template v-else>
         <ForceGraphBridge v-if="canvas.loaded" />
         <div v-if="!canvas.cells.length" class="splash">
-          {{ canvas.loaded && !canvas.streamActive ? t('graph.empty') : t('common.loading') }}
+          {{ canvas.loaded && !canvas.loading ? t('graph.empty') : t('common.loading') }}
         </div>
+        <template v-else>
+          <GraphLegend />
+          <div v-if="canvas.loading" class="progress" role="status">{{ t('graph.loadingCount', { n: n(canvas.cells.length) }) }}</div>
+        </template>
       </template>
     </div>
     <ScanPanel />
@@ -48,5 +53,7 @@ useKeybindings()
 .graph-stage { position:absolute; inset:0; display:flex; overflow:hidden; }
 .graph-main { flex:1; min-width:0; min-height:0; position:relative; }
 .splash { position:absolute; inset:0; display:grid; place-items:center; color:var(--text-1); pointer-events:none; }
+.progress { position:absolute; top:12px; left:50%; transform:translateX(-50%); padding:6px 14px; border-radius:999px;
+  border:1px solid var(--line-2); background:var(--bg-1); font-size:var(--fs-small); color:var(--text-1); pointer-events:none; }
 @media (max-width: 959px) and (min-height: 501px) { .graph-stage { flex-direction:column; } }
 </style>

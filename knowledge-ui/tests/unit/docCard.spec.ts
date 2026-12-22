@@ -49,4 +49,34 @@ describe('DocCard + DocTable', () => {
     expect(w.text()).toContain('Mietvertrag 2025')
     expect(w.find('.sl-status').exists()).toBe(false) // no status badge rendered for a missing status
   })
+
+  it('the check mark is empty until selected and tells its state', async () => {
+    const w = mount(DocCard, { props: { d: row, q: '', selected: false }, global: { plugins: [i18n] } })
+    expect(w.find('.dc-check svg').exists()).toBe(false)
+    expect(w.find('.dc-check').attributes('aria-pressed')).toBe('false')
+    await w.setProps({ selected: true })
+    expect(w.find('.dc-check svg').exists()).toBe(true)
+    expect(w.find('.dc-check').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('DocCard shows no realm, no empty correspondent and no tag that every document has', async () => {
+    const d = { ...row, tags: ['all_scans', 'tax_return'] }
+    const w = mount(DocCard, { props: { d, q: '', selected: false, hiddenTags: new Set(['all_scans']) }, global: { plugins: [i18n] } })
+    expect(w.text()).not.toContain('documents')
+    expect(w.text()).not.toContain('—')
+    expect(w.findAll('.dc-tag').map(x => x.text())).toEqual(['tax return'])
+    await w.setProps({ d: { ...d, correspondent: 'SYNTHETIC ENERGY' } })
+    expect(w.text()).toContain('SYNTHETIC ENERGY')
+  })
+
+  it('DocTable uses the title, the real correspondent, translated status and at most two tags', () => {
+    i18n.global.locale.value = 'de'
+    const d = { ...row, topic: 'Stromrechnung', correspondent: 'SYNTHETIC ENERGY', status: 'rejected', tags: ['a', 'b', 'c', 'd'] }
+    const w = mount(DocTable, { props: { rows: [d], q: '', selection: new Set<string>() }, global: { plugins: [i18n] } })
+    expect(w.find('.dtbl-name').text()).toBe('Stromrechnung')
+    expect(w.findAll('.dtbl-col')[0].text()).toBe('SYNTHETIC ENERGY')
+    expect(w.find('.sl-status').text()).toBe('Abgelehnt')
+    expect(w.findAll('.mini-tag')).toHaveLength(2)
+    expect(w.find('.tag-more').text()).toBe('+2')
+  })
 })

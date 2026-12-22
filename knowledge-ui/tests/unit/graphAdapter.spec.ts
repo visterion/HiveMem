@@ -139,7 +139,7 @@ describe('mapCanvasToForceGraph', () => {
     ])
   })
 
-  it('returns the cyan fallback color for unknown relations', () => {
-    expect(colorForRelation('unknown_relation')).toBe('#46D6E0')
+  it('falls back to the general relation colour for unknown relations', () => {
+    expect(colorForRelation('unknown_relation')).toBe(colorForRelation('related_to'))
   })
 })

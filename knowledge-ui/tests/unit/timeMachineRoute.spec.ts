@@ -63,15 +63,31 @@ describe('TimeMachineRoute', () => {
     expect(w.find('h1').text()).toContain('1. Juli 2026')
   })
 
-  it('the date field picks a day, stays in range and ignores an emptied value', async () => {
+  it('the date field applies days in range while typing and leaves the field alone', async () => {
     const w = mountPage()
     const field = w.find('[data-test="tm-date"]')
-    await field.setValue('2026-04-01'); await field.trigger('change')
+    const el = field.element as HTMLInputElement
+    // What a browser reports while "2026" is typed into the year part.
+    for (const partial of ['0002-04-01', '0020-04-01', '0202-04-01']) {
+      el.value = partial
+      await field.trigger('input'); await field.trigger('change')
+      expect(el.value).toBe(partial)
+      expect(w.find('h1').text()).toContain('1. Juli 2026')
+    }
+    el.value = '2026-04-01'
+    await field.trigger('input')
     expect(range(w).value).toBe(String(dayOf('2026-04-01')))
-    await field.setValue(''); await field.trigger('change')
-    expect((field.element as HTMLInputElement).value).toBe('2026-04-01')
-    await field.setValue('2020-01-01'); await field.trigger('change')
-    expect((field.element as HTMLInputElement).value).toBe('2026-01-10')
+  })
+
+  it.each(['blur', 'keydown.enter'])('on %s the date field clamps a day out of range and refills an emptied field', async (leave) => {
+    const w = mountPage()
+    const field = w.find('[data-test="tm-date"]')
+    const el = field.element as HTMLInputElement
+    el.value = '2020-01-01'; await field.trigger('input'); await field.trigger(leave)
+    expect(el.value).toBe('2026-01-10')
+    expect(w.find('h1').text()).toContain('10. Januar 2026')
+    el.value = ''; await field.trigger('input'); await field.trigger(leave)
+    expect(el.value).toBe('2026-01-10')
   })
 
   it('stays on today while more cells stream in', async () => {

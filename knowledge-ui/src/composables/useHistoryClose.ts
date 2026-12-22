@@ -2,6 +2,8 @@ import { getCurrentInstance, onBeforeUnmount } from 'vue'
 
 export function useHistoryClose(onClose: () => void) {
   let armed = false
+  // history.back() is asynchronous: a second request before the popstate must not go back twice.
+  let goingBack = false
 
   function teardown() {
     window.removeEventListener('popstate', handlePop)
@@ -22,13 +24,16 @@ export function useHistoryClose(onClose: () => void) {
   function arm(url?: string) {
     if (armed) return
     armed = true
+    goingBack = false
     history.pushState({ hmViewer: true }, '', url ?? location.href)
     window.addEventListener('popstate', handlePop)
     window.addEventListener('keydown', handleKey)
   }
   function requestClose() {
-    if (armed) history.back() // -> popstate -> handlePop -> onClose
-    else onClose()
+    if (!armed) { onClose(); return }
+    if (goingBack) return
+    goingBack = true
+    history.back() // -> popstate -> handlePop -> onClose
   }
   // Clean up after a close that did NOT go through requestClose (e.g. the host
   // was closed out-of-band by a route guard or another store action). Removes the
@@ -38,7 +43,7 @@ export function useHistoryClose(onClose: () => void) {
     if (!armed) return
     armed = false
     teardown()
-    history.back()
+    if (!goingBack) history.back()
   }
 
   // Guarded so the composable is also safe to call outside a component setup

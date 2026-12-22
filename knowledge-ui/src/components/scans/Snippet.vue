@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// The root is a span because the snippet sits inside buttons.
 import { computed } from 'vue'
 import HmIcon from '../shell/HmIcon.vue'
 const props = defineProps<{ text?: string; q?: string }>()
@@ -20,13 +21,15 @@ const seg = computed(() => {
 })
 </script>
 <template>
-  <div v-if="seg" class="ocr-snip">
+  <span v-if="seg" class="ocr-snip">
     <HmIcon name="search" :size="12" />
-    <span>{{ seg.pre }}<mark>{{ seg.hit }}</mark>{{ seg.post }}</span>
-  </div>
+    <span class="ocr-text">{{ seg.pre }}<mark>{{ seg.hit }}</mark>{{ seg.post }}</span>
+  </span>
 </template>
 <style scoped>
-.ocr-snip { display:flex; gap:6px; align-items:flex-start; font-size:var(--fs-label); line-height:1.45; color:var(--text-2); background:var(--bg-0); border:1px solid var(--line); border-radius:8px; padding:7px 9px; margin:8px 0; }
+.ocr-snip { display:flex; gap:6px; align-items:flex-start; font-size:var(--fs-label); font-weight:400; line-height:1.45; color:var(--text-1); overflow-wrap:anywhere; margin:4px 0 0; }
 .ocr-snip svg { flex:none; margin-top:2px; color:var(--text-3); }
+.ocr-text { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.ocr-snip mark:empty { display:none; }
 .ocr-snip mark { background:var(--honey-glow); color:var(--text-0); border-radius:3px; padding:0 2px; }
 </style>

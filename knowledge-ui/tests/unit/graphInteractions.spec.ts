@@ -133,6 +133,8 @@ describe('graph interactions', () => {
       height: 480,
       focusedId: null,
       hoveredId: 'cell-1',
+      colors: { text: '#111111', muted: '#222222', background: '#ffffff' },
+      noRealmLabel: '',
       onNodeHover,
       onNodeClick
     })
@@ -169,7 +171,6 @@ describe('graph interactions', () => {
 
     forceGraphProps.nodeCanvasObject(node, hoveredCtx, 1)
     expect(hoveredCtx.arc).toHaveBeenCalledWith(10, 20, 7, 0, 2 * Math.PI)
-    expect(hoveredCtx.fillText).toHaveBeenCalled()
 
     const focusedGraphElement = ForceGraphRoot({
       graph: { nodes: [node], links: [] },
@@ -177,6 +178,8 @@ describe('graph interactions', () => {
       height: 480,
       focusedId: 'cell-1',
       hoveredId: null,
+      colors: { text: '#111111', muted: '#222222', background: '#ffffff' },
+      noRealmLabel: '',
       onNodeHover,
       onNodeClick
     })
@@ -203,77 +206,54 @@ describe('graph interactions', () => {
     expect(focusedCtx.arc).toHaveBeenCalledWith(10, 20, 9, 0, 2 * Math.PI)
   })
 
-  it('culls labels for nodes the wired ForceGraph2D ref reports off-screen', () => {
-    const node = makeGraphNode('cell-1', { val: 5, x: 10, y: 20 })
-    const forceGraphRef = { current: { graph2ScreenCoords: vi.fn(() => ({ x: -500, y: -500 })) } } as any
-
+  function drawnLabels(nodes: GraphNode[], links: unknown[], opts: { focusedId?: string; scale?: number } = {}) {
     const element = ForceGraphRoot({
-      graph: { nodes: [node], links: [] },
-      width: 640,
-      height: 480,
-      focusedId: null,
-      hoveredId: null,
-      onNodeHover: vi.fn(),
-      onNodeClick: vi.fn(),
-      forceGraphRef
+      graph: { nodes, links: links as any }, width: 640, height: 480, focusedId: opts.focusedId ?? null, hoveredId: null,
+      colors: { text: '#111111', muted: '#222222', background: '#ffffff' }, noRealmLabel: 'Ohne Realm',
+      onNodeHover: vi.fn(), onNodeClick: vi.fn()
     })
-
-    const ctx = {
-      beginPath: vi.fn(),
-      arc: vi.fn(),
-      fill: vi.fn(),
-      fillText: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      fillStyle: '',
-      font: '',
-      textAlign: '',
-      textBaseline: '',
-      globalAlpha: 1,
-      shadowColor: '',
-      shadowBlur: 0
+    const drawn: { text: string; color: string; font: string }[] = []
+    const ctx: any = {
+      save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 7 }),
+      fillText: (text: string) => drawn.push({ text, color: ctx.fillStyle, font: ctx.font })
     }
+    ;(element.props as any).onRenderFramePost(ctx, opts.scale ?? 1)
+    return drawn
+  }
 
-    // Zoomed in well past LABEL_ZOOM: without culling this would draw the label anyway.
-    ;(element.props as any).nodeCanvasObject(node, ctx, 3)
-    expect(forceGraphRef.current.graph2ScreenCoords).toHaveBeenCalledWith(10, 20)
-    expect(ctx.fillText).not.toHaveBeenCalled()
+  it('labels realms and the best-connected nodes, without overlaps and in the theme colours', () => {
+    const drawn = drawnLabels([
+      makeGraphNode('hub', { val: 9, x: 0, y: 60 }),
+      makeGraphNode('minor', { val: 2, x: 4, y: 64 }), // would cover the hub's label
+      makeGraphNode('apart', { val: 2, x: 0, y: -124 }),
+    ], [])
+    expect(drawn.map(d => d.text)).toEqual(['ops', 'hub', 'apart'])
+    expect(drawn[0].color).toBe('#111111')
+    expect(drawn[1].color).toBe('#222222')
   })
 
-  it('shows labels for on-screen nodes even at extreme zoom, with a floored font size', () => {
-    const node = makeGraphNode('cell-1', { val: 5, x: 10, y: 20 })
-    const forceGraphRef = { current: { graph2ScreenCoords: vi.fn(() => ({ x: 300, y: 200 })) } } as any
+  it('with a selection, labels only the node and its neighbours, the node first', () => {
+    const drawn = drawnLabels([
+      makeGraphNode('big', { val: 20, x: 150, y: -150 }),
+      makeGraphNode('chosen', { val: 2, x: 0, y: 60 }),
+      makeGraphNode('neighbour', { val: 2, x: -150, y: 100 }),
+    ], [{ id: 'l', source: 'chosen', target: 'neighbour' }], { focusedId: 'chosen' })
+    expect(drawn.map(d => d.text)).toEqual(['chosen', 'neighbour', 'ops'])
+  })
 
+  it('keeps text the same size on screen at every zoom and labels nothing off screen', () => {
+    const drawn = drawnLabels([makeGraphNode('in', { x: 0, y: 1 }), makeGraphNode('out', { x: 50, y: 0 })], [], { scale: 20 })
+    expect(drawn.map(d => d.text)).toEqual(['in'])
+    expect(drawn[0].font).toContain(`${12 / 20}px`)
+  })
+
+  it('never hands a cell title to the library as tooltip HTML', () => {
     const element = ForceGraphRoot({
-      graph: { nodes: [node], links: [] },
-      width: 640,
-      height: 480,
-      focusedId: null,
-      hoveredId: null,
-      onNodeHover: vi.fn(),
-      onNodeClick: vi.fn(),
-      forceGraphRef
+      graph: { nodes: [], links: [] }, width: 1, height: 1, focusedId: null, hoveredId: null,
+      colors: { text: '', muted: '', background: '' }, noRealmLabel: '', onNodeHover: vi.fn(), onNodeClick: vi.fn()
     })
-
-    const ctx = {
-      beginPath: vi.fn(),
-      arc: vi.fn(),
-      fill: vi.fn(),
-      fillText: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      fillStyle: '',
-      font: '',
-      textAlign: '',
-      textBaseline: '',
-      globalAlpha: 1,
-      shadowColor: '',
-      shadowBlur: 0
-    }
-
-    ;(element.props as any).nodeCanvasObject(node, ctx, 1000)
-    expect(ctx.fillText).toHaveBeenCalled()
-    expect(ctx.font).toBe('2.5px sans-serif')
+    expect((element.props as any).nodeLabel(makeGraphNode('x', { label: '<img src=x onerror=alert(1)>' }))).toBe('')
   })
 
   it('wires bridge hover and click through shared interaction state', async () => {
@@ -291,7 +271,7 @@ describe('graph interactions', () => {
       }
     ] as any
 
-    const wrapper = mount(ForceGraphBridge)
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
     await nextTick()
 
     expect(createRoot).toHaveBeenCalledTimes(1)
@@ -347,7 +327,7 @@ describe('graph interactions', () => {
     canvas.cells = [makeCell('cell-1', 'Alpha', 5), makeCell('cell-2', 'Beta', 2)] as any
     canvas.tunnels = [] as any
 
-    const wrapper = mount(ForceGraphBridge)
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
     await nextTick()
 
     const reactElement = reactRoot.render.mock.calls.at(-1)?.[0]
@@ -391,7 +371,7 @@ describe('graph interactions', () => {
     canvas.cells = [makeCell('cell-1', 'Alpha', 5)] as any
     canvas.tunnels = [] as any
 
-    const wrapper = mount(ForceGraphBridge)
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
     await nextTick()
 
     const reactElement = reactRoot.render.mock.calls.at(-1)?.[0]
@@ -594,7 +574,7 @@ describe('graph interactions', () => {
   it('centres the graph on a newly selected node, which the detail panel might otherwise push out of view', async () => {
     const canvas = useCanvasStore()
     canvas.cells = [makeCell('cell-1'), makeCell('cell-2')] as any
-    const wrapper = mount(ForceGraphBridge)
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
     await nextTick()
     const props = reactRoot.render.mock.calls.at(-1)![0].props
     const centerAt = vi.fn()
@@ -609,6 +589,31 @@ describe('graph interactions', () => {
     expect(centerAt).toHaveBeenCalledTimes(1)
     props.forceGraphRef.current = undefined
     wrapper.unmount()
+  })
+
+  it('zoom buttons move the camera and end the automatic framing; "show all" fits the graph', async () => {
+    vi.useFakeTimers()
+    try {
+      useCanvasStore().cells = [makeCell('cell-1')] as any
+      const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
+      const props = reactRoot.render.mock.calls.at(-1)![0].props
+      const fg = { zoom: vi.fn((v?: number) => v ?? 2), zoomToFit: vi.fn(), d3Force: vi.fn(), d3ReheatSimulation: vi.fn() }
+      await nextTick()
+      props.forceGraphRef.current = fg // React mounts the graph only some time after render()
+      vi.advanceTimersByTime(60)
+      expect(fg.d3Force).toHaveBeenCalledWith('x', expect.anything())
+      vi.advanceTimersByTime(1000)
+      expect(fg.zoomToFit).toHaveBeenCalledTimes(1) // framed on its own
+
+      await wrapper.get('[data-test="graph-zoom-in"]').trigger('click')
+      expect(fg.zoom).toHaveBeenLastCalledWith(3, 200)
+      props.onSettled()
+      expect(fg.zoomToFit).toHaveBeenCalledTimes(1) // the user's view stays
+      await wrapper.get('[data-test="graph-fit"]').trigger('click')
+      expect(fg.zoomToFit).toHaveBeenCalledTimes(2)
+      props.forceGraphRef.current = undefined
+      wrapper.unmount()
+    } finally { vi.useRealTimers() }
   })
 
   it('Escape clears cell detail and shared graph interaction state', async () => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { createRoot } from 'react-dom/client'
 import GraphRoute from '../../src/pages/GraphRoute.vue'
 import { i18n } from '../../src/i18n'
@@ -80,6 +81,7 @@ vi.mock('../../src/composables/keybindings', () => ({
 
 describe('graph route', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     i18n.global.locale.value = 'de'
     canvasState.loaded = false
     canvasState.cells = []

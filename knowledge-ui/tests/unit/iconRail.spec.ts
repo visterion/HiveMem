@@ -86,4 +86,24 @@ describe('IconRail', () => {
     await flushPromises()
     expect(w.find('[data-test="nav-more-sheet"]').exists()).toBe(false)
   })
+
+  it('mobile: browser back closes the sheet and stays on the page', async () => {
+    const router = await mountRail({ mobile: true, role: 'admin', at: '/scans' })
+    const push = vi.spyOn(history, 'pushState')
+    await w.find('[data-test="nav-more"]').trigger('click')
+    expect(push).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(w.find('[data-test="nav-more-sheet"]').exists()).toBe(false)
+    expect(router.currentRoute.value.name).toBe('scans')
+    push.mockRestore()
+  })
+
+  it('mobile: the sheet closes on a query-only route change', async () => {
+    const router = await mountRail({ mobile: true, role: 'admin' })
+    await w.find('[data-test="nav-more"]').trigger('click')
+    await router.push({ query: { realm: 'garden' } })
+    await flushPromises()
+    expect(w.find('[data-test="nav-more-sheet"]').exists()).toBe(false)
+  })
 })

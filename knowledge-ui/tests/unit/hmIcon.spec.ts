@@ -16,7 +16,7 @@ describe('HmIcon', () => {
     const w = mount(HmIcon, { props: { name: 'nope' } })
     expect(w.find('svg').exists()).toBe(true)
   })
-  it.each(['hive', 'filter', 'grid', 'list', 'bookmark', 'more', 'back', 'download', 'plus', 'trash', 'document'])(
+  it.each(['hive', 'filter', 'grid', 'list', 'bookmark', 'more', 'back', 'download', 'plus', 'minus', 'trash', 'document'])(
     'draws the %s icon', (name) => {
       expect(mount(HmIcon, { props: { name } }).find('svg').element.children.length).toBeGreaterThan(0)
     })
