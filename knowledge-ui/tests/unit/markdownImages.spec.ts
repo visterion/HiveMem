@@ -20,6 +20,14 @@ describe('images in markdown', () => {
     ['encoded control character', '%01https://img.example.com/a.png'],
     ['other port', `${location.protocol}//${location.hostname}:81/a.png`],
     ['user info', `https://${location.host || 'localhost'}@img.example.com/a.png`],
+    ['an own address that redirects', '/oauth/authorize?redirect_uri=https://img.example.com/a.png'],
+    ['any other own endpoint', '/api/config'],
+    ['a relative file', 'bild.png'],
+    ['dot segments', '/api/attachments/x/../../oauth/authorize'],
+    ['encoded dot segments', '/api/attachments/x/%2e%2e/%2E%2e/oauth/content'],
+    ['encoded slashes', '/api/attachments/x%2F..%2F..%2Foauth/content'],
+    ['more after the attachment path', '/api/attachments/x/content/../../../logout'],
+    ['credentials', `${location.protocol}//user:pw@${location.host}/api/attachments/x/content`],
     ['ftp', 'ftp://img.example.com/a.png'],
     ['javascript', 'javascript:alert(1)'],
     ['JavaScript with tab', 'Java&#9;Script:alert(1)'],
@@ -47,8 +55,8 @@ describe('images in markdown', () => {
     expect(w.text()).toBe('Logo (img.example.com)')
   })
 
-  it('own and embedded raster images are shown', () => {
-    for (const src of ['/api/attachments/1/content', 'bild.png', 'data:image/png;base64,iVBORw0KGgo=', `blob:${location.origin}/x`]) {
+  it('attachments and embedded raster images are shown', () => {
+    for (const src of ['/api/attachments/1/content', `${location.origin}/api/attachments/0b1c-2d/thumbnail`, 'data:image/png;base64,iVBORw0KGgo=', `blob:${location.origin}/x`]) {
       expect(render(`![Alt](${src})`).get('img').attributes('alt')).toBe('Alt')
     }
   })

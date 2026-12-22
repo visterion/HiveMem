@@ -51,13 +51,16 @@ md.use(resolvePlugin(markdownItKatexNs), { throwOnError: false })
 md.renderer.rules.hr = () => '<hr class="page-sep" data-test="page-sep">\n'
 
 // Cell text can come from mails and web pages. Loading an image from there would tell its host
-// that the cell was opened, so only our own and embedded raster images are fetched; any other
-// one becomes a link. The URL parser decides, because it reads tabs, backslashes, "//host" and
+// that the cell was opened, so only our attachments and embedded raster images are fetched; any
+// other one becomes a link. Our origin alone is not enough: an address there may redirect
+// elsewhere, and cell text must not be able to call any other endpoint. The URL parser decides, because it reads tabs, backslashes, "//host" and
 // upper case the way the browser would.
 const RASTER_DATA = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp)[;,]/i
+const ATTACHMENT = /^\/api\/attachments\/[\w-]+\/(?:content|thumbnail)$/
 function isSafeImage(url: URL): boolean {
   if (url.protocol === 'data:') return RASTER_DATA.test(url.href)
-  return url.protocol === 'blob:' || (/^https?:$/.test(url.protocol) && url.origin === location.origin)
+  if (url.protocol === 'blob:') return true
+  return url.origin === location.origin && !url.username && !url.password && ATTACHMENT.test(url.pathname)
 }
 // markdown-it percent-encodes control characters and backslashes; no honest image address has them.
 const DISGUISED = /[\\\x00-\x1f\x7f]|%(?:[01][\da-f]|5c|7f)/i
