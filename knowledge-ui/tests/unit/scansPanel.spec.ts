@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import ScansPanel from '../../src/components/scans/ScansPanel.vue'
 import { i18n } from '../../src/i18n'
 import { useScansStore } from '../../src/stores/scans'
+import { useUiStore } from '../../src/stores/ui'
 
 describe('ScansPanel', () => {
   beforeEach(() => { setActivePinia(createPinia()); i18n.global.locale.value = 'de' })
@@ -40,7 +41,7 @@ describe('ScansPanel', () => {
   it('clicking correspondent facet toggles store.facets.correspondent', async () => {
     const s = useScansStore()
     s.facetCounts = {
-      correspondent: [{value:'Finanzamt',count:2}],
+      correspondent: [{value:'Finanzamt',count:2},{value:'Stadtwerke',count:1}],
     } as any
     const w = mount(ScansPanel, { global: { plugins: [i18n] } })
     await w.findAll('.facet-row').at(-1)!.trigger('click')
@@ -52,9 +53,12 @@ describe('ScansPanel', () => {
     const saveSpy = vi.spyOn(s, 'saveView').mockResolvedValue()
     vi.stubGlobal('prompt', () => 'Meine Ansicht')
     const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    expect(w.find('.sv-save-btn').exists()).toBe(false) // nothing to save yet
+    s.facets.tag.add('contract')
+    await flushPromises()
     await w.find('.sv-save-btn').trigger('click')
     await flushPromises()
-    expect(saveSpy).toHaveBeenCalledWith('Meine Ansicht', expect.any(Object))
+    expect(saveSpy).toHaveBeenCalledWith('Meine Ansicht', { status: ['committed'], tag: ['contract'] })
     vi.unstubAllGlobals()
   })
 
@@ -66,5 +70,47 @@ describe('ScansPanel', () => {
     await w.find('.sv-del').trigger('click')
     await flushPromises()
     expect(delSpy).toHaveBeenCalledWith('v-del')
+  })
+
+  it('offers no facet that cannot narrow anything: single values and tags on every document', () => {
+    const s = useScansStore()
+    s.facetCounts = {
+      status: [{ value: 'committed', count: 100 }],
+      tag: [{ value: 'all_scans', count: 99 }, { value: 'tax_return', count: 40 }, { value: 'invoice', count: 30 }],
+      realm: [{ value: 'documents', count: 100 }], year: [{ value: '2025', count: 100 }], signal: [],
+    } as any
+    s.ubiquitousByView = { committed: new Set(['all_scans']) }
+    const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    expect(w.findAll('.facet-title').map(x => x.text())).toEqual(['Tags'])
+    expect(w.findAll('.facet-lbl').map(x => x.text())).toEqual(['tax return', 'invoice'])
+  })
+
+  it('keeps a selected facet visible even when it is the only value left', () => {
+    const s = useScansStore()
+    s.facetCounts = { year: [{ value: '2025', count: 3 }] } as any
+    s.facets.year.add('2025')
+    const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    expect(w.find('.facet-row.on').text()).toContain('2025')
+  })
+
+  it('deleting a view does not open it, and both are real buttons', async () => {
+    const s = useScansStore()
+    s.savedViews = [{ id: 'v1', name: 'View', filter: {} }] as any
+    vi.spyOn(s, 'deleteView').mockResolvedValue()
+    const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    expect(w.find('.sv-del').element.tagName).toBe('BUTTON')
+    expect(w.find('button button').exists()).toBe(false)
+    await w.find('.sv-del').trigger('click')
+    expect(s.savedView).toBe('all')
+  })
+
+  it('the drawer footer shows how many documents are left and closes the drawer', async () => {
+    const s = useScansStore(); const ui = useUiStore()
+    s.facetCounts = { status: [{ value: 'committed', count: 42 }] } as any
+    ui.setDrawer(true)
+    const w = mount(ScansPanel, { global: { plugins: [i18n] } })
+    expect(w.find('.pf-show').text()).toBe('42 anzeigen')
+    await w.find('.pf-show').trigger('click')
+    expect(ui.mobileDrawerOpen).toBe(false)
   })
 })
