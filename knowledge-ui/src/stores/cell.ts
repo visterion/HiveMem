@@ -321,7 +321,10 @@ export const useCellStore = defineStore('cell', {
         newCell = { ...prev.cell, id: res.new_id, content: opts.content, summary: opts.summary ?? prev.cell.summary }
       }
       if (newCell) {
-        this.store(res.new_id, { cell: newCell, facts: prev?.facts ?? [], tunnels: prev?.tunnels ?? [], tunnelsState: prev?.tunnelsState })
+        // Links still on their way only arrive at the old revision: ask for them again.
+        const linksPending = prev?.tunnelsState === 'loading'
+        this.store(res.new_id, { cell: newCell, facts: prev?.facts ?? [], tunnels: prev?.tunnels ?? [], tunnelsState: linksPending ? undefined : prev?.tunnelsState })
+        if (linksPending) void this.loadTunnels(res.new_id)
         // Not if the cell was closed or left while the save was under way.
         if (this.currentId === oldId) this.currentId = res.new_id
       }
