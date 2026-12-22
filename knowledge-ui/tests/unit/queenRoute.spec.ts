@@ -115,8 +115,9 @@ describe('QueenRoute (restyled)', () => {
     const ov = w.find('.q-detail')
     expect(ov.exists()).toBe(true)
     expect(ov.text()).toContain('Surveyed')
-    expect(ov.attributes('role')).toBe('dialog')
-    await ov.trigger('keydown', { key: 'Escape' })
+    expect(w.find('[role="dialog"]').text()).toContain('run-001')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
     expect(w.find('.q-detail').exists()).toBe(false)
   })
 

@@ -84,10 +84,10 @@ describe('queen store — ingest queue', () => {
     // Runs and pending approvals loaded fine — a consumption_queue error must not blank them.
     expect(store.runs).toHaveLength(1)
     expect(store.pending).toHaveLength(1)
-    // The ingest section degrades to its own unavailable state instead of throwing out of refresh().
-    expect(store.ingestQueue).not.toBeNull()
-    expect(store.ingestQueue!.unavailable).toBe(true)
-    expect(store.ingestQueue!.failedFiles).toEqual([])
+    // The ingest section reports its own failure instead of throwing out of refresh(), and does
+    // not pass for a pipeline that is switched off.
+    expect(store.ingestFailed).toBe(true)
+    expect(store.ingestQueue).toBeNull()
   })
 
   it('a queen_runs failure does not take the ingest queue down with it', async () => {
@@ -115,9 +115,24 @@ describe('queen store — ingest queue', () => {
     expect(store.ingestQueue).not.toBeNull()
     expect(store.ingestQueue!.unavailable).toBeFalsy()
     expect(store.ingestQueue!.failedFiles[0].filename).toBe('scan-0001.pdf')
-    // The queen section degrades to the same shape a backend-reported outage produces.
-    expect(store.unavailable).toBe(true)
-    expect(store.runs).toEqual([])
+    // The request failed. That is not the backend reporting that the Queen is switched off.
+    expect(store.runsFailed).toBe(true)
+    expect(store.unavailable).toBe(false)
+  })
+
+  it('keeps what was loaded when a later poll fails, and clears the failure on the next good one', async () => {
+    const queue = { failedFiles: [], degradedBatches: [], stalledRows: [],
+      reconciliation: { orphansRestaged: 0, rowsWithoutFile: 0, misplacedFailed: 0 }, stateCounts: { done: 7 } }
+    mockRefreshCalls(queue)
+    const store = useQueenStore()
+    await store.refresh()
+    call.mockRejectedValue(new Error('offline'))
+    await expect(store.refresh()).rejects.toThrow()
+    expect(store.ingestFailed).toBe(true)
+    expect(store.ingestQueue!.stateCounts).toEqual({ done: 7 })
+    mockRefreshCalls(queue)
+    await store.refresh()
+    expect([store.ingestFailed, store.runsFailed, store.pendingFailed]).toEqual([false, false, false])
   })
 
   it('a pending_approvals failure leaves runs and the ingest queue intact', async () => {

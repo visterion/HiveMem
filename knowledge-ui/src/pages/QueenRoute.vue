@@ -6,13 +6,15 @@ import { useUiStore } from '../stores/ui'
 import { fmtCost, fmtDateTime, fmtDuration } from '../composables/queenFormat'
 import HmIcon from '../components/shell/HmIcon.vue'
 import ProposalCard from '../components/queen/ProposalCard.vue'
+import LoadFailed from '../components/queen/LoadFailed.vue'
+import DialogShell from '../components/knowledge/DialogShell.vue'
 import IngestPanel from '../components/queen/IngestPanel.vue'
 
 const store = useQueenStore()
 const ui = useUiStore()
 const { t, te, locale } = useI18n()
 const detailOpen = ref(false)
-const closeBtn = ref<HTMLButtonElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
 let timer: number | null = null
 
 // --- tabs ---
@@ -28,11 +30,12 @@ const tabCount = computed<Record<Tab, number | null>>(() => {
   return {
     proposals: store.pendingFailed && !store.pending.length ? null : store.pending.length,
     ingest: !q || q.unavailable ? null : q.failedFiles.length + q.degradedBatches.length + q.stalledRows.length,
-    runs: store.unavailable ? null : store.total || store.runs.length,
+    runs: store.unavailable || (store.runsFailed && !store.runs.length) ? null : store.total || store.runs.length,
     log: archivistFailed.value ? null : store.archivistLog.length,
   }
 })
 function selectTab(next: Tab) {
+  if (next !== tab.value) confirmingAcceptAll.value = false
   tab.value = next
   const el = document.getElementById(`queen-tab-${next}`)
   el?.focus({ preventScroll: true })
@@ -65,31 +68,50 @@ const limit = ref(PAGE)
 const visible = computed(() => store.pending.slice(0, limit.value))
 const hiddenCount = computed(() => store.pending.length - visible.value.length)
 
-let openedFrom: HTMLElement | null = null
+// When the cards move, the pointer is suddenly over the buttons of another proposal. A click in
+// the next moment was meant for the one that stood there before, so it decides nothing.
+const SETTLE_MS = 500
+let settledAt = 0
+function layoutMoved() { settledAt = performance.now() + SETTLE_MS }
+watch(() => visible.value.map(p => p.id), (now, before) => {
+  if (before.some((id, i) => id !== now[i])) layoutMoved()
+})
+
+/** True when no control has the focus, as after the focused one was removed. */
+function focusLost() { return !document.activeElement || document.activeElement === document.body }
+function focusPanel() { panel.value?.focus({ preventScroll: true }) }
+
 async function openRun(id: string, e: Event) {
-  openedFrom = e.currentTarget as HTMLElement
+  // DialogShell returns the focus to where it was; Safari does not focus a clicked button.
+  const row = e.currentTarget as HTMLElement
   try {
     await store.selectRun(id)
+    row.focus({ preventScroll: true })
     detailOpen.value = true
-    await nextTick()
-    closeBtn.value?.focus()
   } catch {
     ui.pushToast('error', t('common.loadFailed'))
   }
 }
-function closeDetail() {
-  detailOpen.value = false
-  openedFrom?.focus()
-}
+function closeDetail() { detailOpen.value = false }
 
 // Ids with a decision on its way: a second click must not send the same id again.
 const deciding = ref(new Set<string>())
 
 async function decide(id: string, approved: boolean) {
-  if (deciding.value.has(id)) return
+  if (acceptAllBusy.value || deciding.value.has(id) || performance.now() < settledAt) return
   deciding.value.add(id)
   try {
+    const index = visible.value.findIndex(p => p.id === id)
     await store.approve(id, approved)
+    await nextTick()
+    // Only if the focus went away with the card; it may have been moved on purpose meanwhile.
+    if (tab.value === 'proposals' && focusLost()) {
+      const cards = panel.value?.querySelectorAll('.prop-card') ?? []
+      const next = cards[Math.min(index, cards.length - 1)]
+        ?.querySelector<HTMLElement>(`[data-act="${approved ? 'accept' : 'reject'}"]`)
+      if (next) next.focus({ preventScroll: true })
+      else focusPanel()
+    }
   } catch {
     ui.pushToast('error', t('common.actionFailed'))
   } finally {
@@ -105,6 +127,16 @@ function armAcceptAll(e: Event) {
   armWidth.value = (e.currentTarget as HTMLElement).offsetWidth
   confirmingAcceptAll.value = true
 }
+const pair = ref<HTMLElement | null>(null)
+const armBtn = ref<HTMLButtonElement | null>(null)
+const cancelBtn = ref<HTMLButtonElement | null>(null)
+watch(confirmingAcceptAll, async on => {
+  layoutMoved() // the bar changes height
+  const hadFocus = !!pair.value?.contains(document.activeElement)
+  await nextTick()
+  if (on) cancelBtn.value?.focus({ preventScroll: true })
+  else if (hadFocus) armBtn.value?.focus({ preventScroll: true })
+})
 
 // Any change to the pending set invalidates an existing arm: the background poll
 // (refreshSafe, every 10s) reassigns store.pending independently of this button, so an
@@ -134,6 +166,11 @@ async function acceptAll() {
     ui.pushToast('error', t('common.actionFailed'))
   } finally {
     acceptAllBusy.value = false
+    await nextTick()
+    if (tab.value === 'proposals' && focusLost()) {
+      if (armBtn.value) armBtn.value.focus({ preventScroll: true })
+      else focusPanel()
+    }
   }
 }
 
@@ -158,7 +195,15 @@ async function onRetry(sha256: string) {
 async function refreshSafe(): Promise<boolean> {
   const [main, log] = await Promise.allSettled([store.refresh(), store.loadArchivistLog()])
   archivistFailed.value = log.status === 'rejected'
-  return main.status === 'fulfilled' && log.status === 'fulfilled'
+  return main.status === 'fulfilled' && log.status === 'fulfilled' && !store.ingestFailed
+}
+const retrying = ref(false)
+async function retryLoad() {
+  retrying.value = true
+  await refreshSafe()
+  retrying.value = false
+  await nextTick()
+  if (focusLost()) focusPanel()
 }
 
 onMounted(async () => {
@@ -187,16 +232,16 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         </button>
       </div>
 
-      <div id="queen-panel" role="tabpanel" :aria-labelledby="`queen-tab-${tab}`">
+      <div id="queen-panel" ref="panel" role="tabpanel" tabindex="-1" :aria-labelledby="`queen-tab-${tab}`">
         <template v-if="tab === 'proposals'">
-          <div v-if="ready && store.pendingFailed" class="notice" role="alert">{{ t('common.loadFailed') }}</div>
+          <LoadFailed v-if="ready && store.pendingFailed" :busy="retrying" @retry="retryLoad" />
           <template v-if="store.pending.length">
             <div class="prop-bar">
               <p class="prop-count">
                 {{ hiddenCount ? t('queen.shown', { shown: visible.length, total: store.pending.length })
                   : t('queen.waiting', { count: store.pending.length }, store.pending.length) }}
               </p>
-              <button v-if="!confirmingAcceptAll" type="button" data-test="accept-all" class="btn accept-all"
+              <button v-if="!confirmingAcceptAll" ref="armBtn" type="button" data-test="accept-all" class="btn accept-all"
                       :disabled="acceptAllBusy" @click="armAcceptAll">
                 {{ t('queen.acceptAll', { count: store.pending.length }) }}
               </button>
@@ -209,12 +254,12 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
                    these two buttons, and do not drop the wrapper: giving both buttons
                    margin-left:auto instead splits the free space between them and puts Confirm
                    back on the right edge. Pinned by queenRoute.spec.ts and queen.spec.ts (e2e). -->
-              <div v-else class="accept-all-pair">
+              <div v-else ref="pair" class="accept-all-pair">
                 <button type="button" data-test="accept-all-confirm" class="btn primary" :disabled="acceptAllBusy"
                         @click="acceptAll">
                   {{ t('queen.acceptAllConfirm', { count: store.pending.length }) }}
                 </button>
-                <button type="button" data-test="accept-all-cancel" class="btn" :disabled="acceptAllBusy"
+                <button ref="cancelBtn" type="button" data-test="accept-all-cancel" class="btn" :disabled="acceptAllBusy"
                         :style="{ minWidth: armWidth + 'px' }" @click="confirmingAcceptAll = false">
                   {{ t('queen.acceptAllCancel') }}
                 </button>
@@ -223,7 +268,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
             <p v-if="confirmingAcceptAll && hiddenCount" class="accept-all-hint" role="status">
               {{ t('queen.acceptAllHint', { count: hiddenCount }, hiddenCount) }}
             </p>
-            <ul class="card prop-list">
+            <!-- A held Enter key would decide one proposal after the other. -->
+            <ul class="card prop-list" @keydown.enter="e => { if (e.repeat) e.preventDefault() }">
               <ProposalCard v-for="p in visible" :key="p.id" :proposal="p"
                             :busy="acceptAllBusy || deciding.has(p.id)" @decide="ok => decide(p.id, ok)" />
             </ul>
@@ -239,11 +285,13 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         </template>
 
         <template v-else-if="tab === 'ingest'">
+          <LoadFailed v-if="store.ingestFailed" :busy="retrying" @retry="retryLoad" />
           <IngestPanel v-if="store.ingestQueue" :queue="store.ingestQueue" @retry="onRetry" />
-          <p v-else class="card state" role="status">{{ t('common.loading') }}</p>
+          <p v-else-if="!store.ingestFailed" class="card state" role="status">{{ t('common.loading') }}</p>
         </template>
 
         <template v-else-if="tab === 'runs'">
+          <LoadFailed v-if="store.runsFailed" :busy="retrying" @retry="retryLoad" />
           <div v-if="store.unavailable" class="notice">{{ t('queen.unavailable') }}</div>
           <template v-else-if="store.runs.length">
             <p v-if="store.costAvailable" class="runs-cost">{{ t('queen.runsCost', { cost: fmtCost(sumCost, locale) }) }}</p>
@@ -262,11 +310,11 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               </button>
             </div>
           </template>
-          <p v-else class="card state">{{ ready ? t('queen.noRuns') : t('common.loading') }}</p>
+          <p v-else-if="!store.runsFailed" class="card state">{{ ready ? t('queen.noRuns') : t('common.loading') }}</p>
         </template>
 
         <template v-else>
-          <div v-if="archivistFailed" class="notice" role="alert">{{ t('common.loadFailed') }}</div>
+          <LoadFailed v-if="archivistFailed" :busy="retrying" @retry="retryLoad" />
           <ul v-if="store.archivistLog.length" class="card alog">
             <li v-for="(e, i) in store.archivistLog" :key="i" class="alog-row">
               <div class="alog-head">
@@ -291,27 +339,21 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       </div>
     </div>
 
-    <div v-if="detailOpen" class="q-detail-backdrop" @click="closeDetail">
-      <div class="q-detail card" role="dialog" aria-modal="true" aria-labelledby="queen-run-title"
-           @click.stop @keydown.esc.stop="closeDetail">
-        <div class="q-detail-head">
-          <h2 id="queen-run-title">{{ t('queen.run', { id: detailRun?.id ?? '' }) }}</h2>
-          <button ref="closeBtn" type="button" class="q-detail-close" :aria-label="t('queen.closeRun')" @click="closeDetail">
-            <HmIcon name="close" :size="20" />
-          </button>
-        </div>
+    <DialogShell v-if="detailOpen" :title="t('queen.run', { id: detailRun?.id ?? '' })" :width="520" @close="closeDetail">
+      <div class="q-detail">
         <span v-if="detailRun" class="qstatus" :style="statusStyle(String(detailRun.status ?? ''))">{{ statusLabel(String(detailRun.status ?? '')) }}</span>
         <p v-if="detailRun?.summary" class="q-summary">{{ detailRun.summary }}</p>
         <p v-if="detailRun?.error" class="q-err">{{ detailRun.error }}</p>
         <h3>{{ t('queen.events') }}</h3>
-        <ul class="q-events">
-          <li v-for="(e, i) in (store.selectedRun?.events ?? [])" :key="i">
+        <ul v-if="store.selectedRun?.events.length" class="q-events">
+          <li v-for="(e, i) in store.selectedRun.events" :key="i">
             <span class="q-time">{{ fmtDateTime((e as any).at ?? null, locale) }}</span>
             <span>{{ e.type }}</span>
           </li>
         </ul>
+        <p v-else class="q-summary">{{ t('queen.noEvents') }}</p>
       </div>
-    </div>
+    </DialogShell>
   </div>
 </template>
 
@@ -329,9 +371,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .tab:hover { color:var(--text-0); }
 .tab[aria-selected="true"] { color:var(--text-0); border-bottom-color:var(--honey); }
 .tab:focus-visible { outline:2px solid var(--honey); outline-offset:-3px; border-radius:8px; }
-.tab-n { min-width:22px; padding:1px 7px; border-radius:20px; background:var(--bg-3); color:var(--text-1); font-size:var(--fs-label);
+.tab-n { min-width:22px; padding:0 6px; border-radius:20px; background:var(--bg-2); border:1px solid var(--line-2); color:var(--text-1); font-size:var(--fs-label);
   line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
-.tab[aria-selected="true"] .tab-n { background:var(--honey-dim); color:var(--honey-text); }
+.tab[aria-selected="true"] .tab-n { background:var(--honey-dim); border-color:var(--line-honey); color:var(--honey-text); }
 
 .card { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow-1); }
 .notice { margin-bottom:16px; padding:16px 20px; border-radius:var(--radius); background:var(--bg-2); border:1px solid var(--line); color:var(--text-1); }
@@ -347,6 +389,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .btn:disabled { opacity:.55; cursor:not-allowed; }
 
 /* flex-start: when the pair wraps to two lines, Cancel has to stay at the height of the arm button. */
+#queen-panel { outline:none; }
 .prop-bar { display:flex; align-items:flex-start; gap:12px; margin-bottom:12px; }
 .prop-count { margin:0; padding:10px 0; color:var(--text-1); font-size:var(--fs-small); line-height:20px; }
 .accept-all { flex:none; margin-left:auto; }
@@ -378,13 +421,6 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 .alog-time { margin-left:auto; font-size:var(--fs-small); color:var(--text-2); }
 .alog-reason { margin:4px 0 0; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
 
-.q-detail-backdrop { position:fixed; inset:0; z-index:200; background:rgba(5,6,9,0.78); display:flex; align-items:center; justify-content:center; padding:16px; }
-.q-detail { width:100%; max-width:520px; max-height:min(80vh, 100%); overflow-y:auto; padding:20px 24px 24px; }
-.q-detail-head { display:flex; align-items:flex-start; gap:12px; margin-bottom:8px; }
-.q-detail-head h2 { flex:1; min-width:0; margin:0; padding-top:6px; font-family:var(--font-display); font-size:var(--fs-h3); line-height:1.4; font-weight:600; overflow-wrap:anywhere; }
-.q-detail-close { width:36px; height:36px; display:grid; place-items:center; margin-right:-8px; background:none; border:none; border-radius:10px; color:var(--text-1); cursor:pointer; }
-.q-detail-close:hover { background:var(--bg-3); color:var(--text-0); }
-.q-detail-close:focus-visible { outline:2px solid var(--honey); }
 .q-summary, .q-err { margin:12px 0 0; font-size:var(--fs-body); color:var(--text-1); overflow-wrap:anywhere; }
 .q-err { color:var(--danger-text); }
 .q-detail h3 { margin:20px 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--text-0); }
