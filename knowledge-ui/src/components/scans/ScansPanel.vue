@@ -69,7 +69,7 @@ onMounted(() => {
     <div class="panel-head">
       <div>
         <div class="panel-title">{{ t('nav.scans') }}</div>
-        <div class="panel-sub">{{ t('scans.count', { n: store.totalDocs }, store.totalDocs) }}</div>
+        <div v-if="store.totalKnown" class="panel-sub">{{ t('scans.count', { n: store.totalDocs }, store.totalDocs) }}</div>
       </div>
       <button class="panel-close" :aria-label="t('scans.closeFilter')" @click="ui.setDrawer(false)">
         <HmIcon name="close" :size="18" />
@@ -134,7 +134,7 @@ onMounted(() => {
     </div>
     <div class="panel-foot">
       <button class="pf-reset" :disabled="!canSave" @click="onReset">{{ t('scans.reset') }}</button>
-      <button class="pf-show" @click="ui.setDrawer(false)">{{ t('scans.showCount', { n: store.shownCount }) }}</button>
+      <button class="pf-show" @click="ui.setDrawer(false)">{{ store.totalKnown ? t('scans.showCount', { n: store.shownCount }) : t('scans.show') }}</button>
     </div>
   </div>
 </template>

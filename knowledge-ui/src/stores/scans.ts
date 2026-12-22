@@ -12,6 +12,8 @@ export const STATUS_VIEWS: StatusView[] = ['committed', 'pending', 'rejected', '
 export const FACET_KEYS: FacetKey[] = ['correspondent', 'tag', 'year', 'realm', 'signal']
 /** `status` holds the status view; views saved before it was stored have none. */
 export type ViewFilter = Partial<Record<FacetKey | 'status', string[]>>
+/** What a bulk action did: documents changed, out of those it was sent for. */
+export interface BulkResult { done: number; asked: number }
 export interface SavedView { id: string; name: string; icon?: string; filter: ViewFilter }
 
 const REALM = 'documents'
@@ -25,6 +27,7 @@ const FACET_LIMIT = 50
 const UBIQUITOUS_SHARE = 0.95
 /** ... unless there are only a few documents. */
 const UBIQUITOUS_MIN_DOCS = 20
+const NO_TAGS: Set<string> = new Set()
 
 function emptyFacets(): Record<FacetKey, Set<string>> {
   return { tag: new Set(), realm: new Set(), year: new Set(), signal: new Set(), correspondent: new Set() }
@@ -41,11 +44,13 @@ export const useScansStore = defineStore('scans', {
     selection: new Set<string>(),
     results: [] as (DocumentRow | SearchDocumentRow)[],
     facetCounts: {} as FacetCounts,
+    /** Tags on (nearly) every document, per status view; learned while browsing, still used in a search. */
+    ubiquitousByView: {} as Partial<Record<StatusView, Set<string>>>,
     openId: null as string | null,
     loading: false,
-    /** A reload() is running, as opposed to loadMore(). */
+    /** reload() is fetching the list (not loadMore(), not the facets): the rows shown are the old ones. */
     reloading: false,
-    /** How the last reload() ended; `failed` makes the list show an error with a retry. */
+    /** How the list part of the last reload() ended; `failed` makes the list show an error with a retry. */
     loadState: 'idle' as 'idle' | 'ok' | 'failed',
     reloadSeq: 0,
     offset: 0,
@@ -108,17 +113,27 @@ export const useScansStore = defineStore('scans', {
     shownCount(): number {
       return this.filtered.length === this.results.length ? this.totalDocs : this.filtered.length
     },
-    /** Selected documents a decision can apply to: approve_pending only touches pending ones.
+    /** False while more documents exist than are loaded and the facets did not say how many. */
+    totalKnown(s): boolean {
+      return !s.hasMore || !!s.facetCounts.status?.length
+    },
+    /** The selected documents that are on screen. Every bulk action starts from these, so none
+     * can reach a document the user does not see. */
+    selectedRows(s): (DocumentRow | SearchDocumentRow)[] {
+      return this.filtered.filter(r => s.selection.has(r.id))
+    },
+    selectedIds(): string[] { return this.selectedRows.map(r => r.id) },
+    /** Those a decision can apply to: approve_pending only touches pending ones.
      * Search hits under `all` may have no known status, so they count as undecided. */
-    decidableIds(s): string[] {
-      return s.results.filter(r => s.selection.has(r.id) && (!r.status || r.status === 'pending')).map(r => r.id)
+    decidableIds(): string[] {
+      return this.selectedRows.filter(r => !r.status || r.status === 'pending').map(r => r.id)
+    },
+    /** Those that can change realm: reclassify refuses the whole batch over one rejected document. */
+    movableIds(): string[] {
+      return this.selectedRows.filter(r => r.status !== 'rejected').map(r => r.id)
     },
     /** Tags on (nearly) every document: noise on a card and useless as a filter. */
-    ubiquitousTags(s): Set<string> {
-      const total = this.totalDocs
-      if (s.query.trim() || total < UBIQUITOUS_MIN_DOCS) return new Set()
-      return new Set((s.facetCounts.tag ?? []).filter(t => t.count >= total * UBIQUITOUS_SHARE).map(t => t.value))
-    },
+    ubiquitousTags(s): Set<string> { return s.ubiquitousByView[s.statusView] ?? NO_TAGS },
   },
   actions: {
     serverArgs(): Record<string, unknown> {
@@ -172,6 +187,7 @@ export const useScansStore = defineStore('scans', {
           // Every hit of a single-status search has that status, known or not.
           const stamp = this.statusView === 'all' ? {} : { status: this.statusView }
           this.results = (searchRows ?? []).map(r => ({ ...this.metaById.get(r.id), ...r, ...stamp }))
+          this.keepSelected()
           this.offset = this.results.length
           this.hasMore = false // search has no pagination; see searchTruncated getter
         } else {
@@ -181,6 +197,7 @@ export const useScansStore = defineStore('scans', {
           if (seq !== this.loadSeq) return
           this.updateMetaById(rows)
           this.results = rows
+          this.keepSelected()
           this.offset = rows.length
           this.hasMore = rows.length >= PAGE_SIZE
         }
@@ -222,11 +239,19 @@ export const useScansStore = defineStore('scans', {
       const tags = [...this.facets.tag]; if (tags.length) args.tags = tags
       const statusArgs = { ...args, fields: ['status'] }
       // facet_count has no `all`: leaving the status out counts every status.
-      if (this.statusView !== 'all') args.status = this.statusView
-      const [raw, statuses] = await Promise.all([
-        api.call<FacetCounts>('facet_count', args),
-        api.call<FacetCounts>('facet_count', statusArgs),
-      ])
+      const view = this.statusView
+      if (view !== 'all') args.status = view
+      let raw: FacetCounts, statuses: FacetCounts
+      try {
+        [raw, statuses] = await Promise.all([
+          api.call<FacetCounts>('facet_count', args),
+          api.call<FacetCounts>('facet_count', statusArgs),
+        ])
+      } catch (e) {
+        // Counts of the previous view would be wrong for this one: show none.
+        if (seq === this.facetSeq) this.facetCounts = {}
+        throw e
+      }
       if (seq !== this.facetSeq) return // stale — a newer loadFacets() owns the state
 
       // Merge fact:vendor + fact:party into a synthetic 'correspondent' facet.
@@ -251,36 +276,54 @@ export const useScansStore = defineStore('scans', {
       }
       if (correspondentFacet.length) merged['correspondent'] = correspondentFacet
       this.facetCounts = merged
+      // A search counts something else, and under a tag filter the chosen tag is on everything.
+      if (!args.query && (!tags.length || !this.ubiquitousByView[view])) {
+        const total = (merged.status ?? []).reduce((n, b) => view === 'all' || b.value === view ? n + b.count : n, 0)
+        this.ubiquitousByView[view] = new Set(total < UBIQUITOUS_MIN_DOCS ? []
+          : (merged.tag ?? []).filter(x => x.count >= total * UBIQUITOUS_SHARE).map(x => x.value))
+      }
     },
+    /** Rejects only when the list cannot be loaded; without facets it just has no counts. */
     async reload() {
       const seq = ++this.reloadSeq
       this.reloading = true
       let state: 'ok' | 'failed' = 'failed'
+      const facets = this.loadFacets().catch(() => {})
       try {
-        await Promise.all([this.load(), this.loadFacets()])
+        await this.load()
         state = 'ok'
       } finally {
         if (seq === this.reloadSeq) { this.reloading = false; this.loadState = state }
       }
+      await facets
     },
     /** Reload after a successful write. The write stands even when this fails, so it never
      * rejects: the list shows the failure (loadState) instead. */
     async refresh() { await this.reload().catch(() => {}) },
-    setQuery(q: string) { this.query = q },
+    // Every change of what the list shows drops the selection: the documents may leave the screen.
+    setQuery(q: string) {
+      if (q.trim() !== this.query.trim()) this.clearSelection()
+      this.query = q
+    },
     setSort(s: 'newest' | 'oldest' | 'title') { this.sort = s },
     setMode(m: 'grid' | 'list') { this.mode = m },
     toggleFacet(key: FacetKey, val: string) {
       const set = this.facets[key]
       set.has(val) ? set.delete(val) : set.add(val)
+      this.clearSelection()
     },
     setStatusView(v: StatusView) {
       if (v === this.statusView) return
       this.statusView = v
       this.metaById = new Map()
-      // The selected documents leave the screen, so no bulk action may still hit them.
       this.clearSelection()
     },
-    clearFacets() { this.facets = emptyFacets(); this.savedView = 'all'; this.setStatusView('committed') },
+    clearFacets() {
+      this.facets = emptyFacets()
+      this.savedView = 'all'
+      this.clearSelection()
+      this.setStatusView('committed')
+    },
     /** The current filters and status view in the shape a saved view stores. */
     currentFilter(): ViewFilter {
       const filter: ViewFilter = { status: [this.statusView] }
@@ -291,6 +334,7 @@ export const useScansStore = defineStore('scans', {
       if (id === 'all') return this.clearFacets()
       this.savedView = id
       this.facets = emptyFacets()
+      this.clearSelection()
       const filter = this.savedViews.find(x => x.id === id)?.filter ?? {}
       for (const k of FACET_KEYS) if (filter[k]) this.facets[k] = new Set(filter[k])
       const status = filter.status?.[0] as StatusView | undefined
@@ -324,36 +368,43 @@ export const useScansStore = defineStore('scans', {
     },
 
     // ── Bulk actions ─────────────────────────────────────────────────────────
-    async bulkTag(addTags?: string[], removeTags?: string[]) {
-      const api = useApi()
-      const cell_ids = [...this.selection]
-      if (!cell_ids.length) return
+    async bulkTag(addTags?: string[], removeTags?: string[]): Promise<BulkResult> {
+      const cell_ids = this.selectedIds
+      if (!cell_ids.length) return { done: 0, asked: 0 }
       const add = addTags?.length ? addTags : undefined
       const remove = removeTags?.length ? removeTags : undefined
-      await api.call('manage_tags', { cell_ids, add, remove })
+      const res = await useApi().call<{ updated?: number }>('manage_tags', { cell_ids, add, remove })
       await this.refresh()
+      return { done: res?.updated ?? cell_ids.length, asked: cell_ids.length }
     },
-    async bulkReclassify(realm?: string, signal?: string, topic?: string) {
-      const api = useApi()
-      const cell_ids = [...this.selection]
-      if (!cell_ids.length) return
-      await api.call('reclassify', { cell_ids, realm, signal, topic })
+    async bulkReclassify(realm?: string, signal?: string, topic?: string): Promise<BulkResult> {
+      const cell_ids = this.movableIds
+      if (!cell_ids.length) return { done: 0, asked: 0 }
+      const res = await useApi().call<{ updated?: number }>('reclassify', { cell_ids, realm, signal, topic })
       this.clearSelection()
       await this.refresh()
+      return { done: res?.updated ?? cell_ids.length, asked: cell_ids.length }
     },
-    /** Approve or reject the selected pending documents; returns how many the server changed. */
-    async decideSelected(decision: 'committed' | 'rejected'): Promise<number> {
+    /** Approve or reject the selected pending documents. */
+    async decideSelected(decision: 'committed' | 'rejected'): Promise<BulkResult> {
       const ids = this.decidableIds
-      if (!ids.length) return 0
+      if (!ids.length) return { done: 0, asked: 0 }
       const res = await useApi().call<{ count?: number }>('approve_pending', { ids, decision })
       this.clearSelection()
       this.metaById = new Map() // its statuses are outdated now
       await this.refresh()
-      return res?.count ?? ids.length
+      return { done: res?.count ?? ids.length, asked: ids.length }
     },
 
     // ── Selection ────────────────────────────────────────────────────────────
-    toggleSelect(id: string) { this.selection.has(id) ? this.selection.delete(id) : this.selection.add(id) },
+    toggleSelect(id: string) {
+      if (this.reloading) return // these rows are about to be replaced
+      this.selection.has(id) ? this.selection.delete(id) : this.selection.add(id)
+    },
+    /** Drop selected documents the list no longer holds. */
+    keepSelected() {
+      if (this.selection.size) this.selection = new Set(this.results.filter(r => this.selection.has(r.id)).map(r => r.id))
+    },
     clearSelection() { this.selection = new Set() },
     open(id: string) { this.openId = id },
     closeDetail() { this.openId = null },

@@ -97,6 +97,9 @@ describe('ScansResults', () => {
     await flushPromises()
     expect(useUiStore().toast?.kind).toBe('success')
     expect(w.find('.empty.error').exists()).toBe(true)
+    // the rows are gone, so no action on them and no count of them
+    expect(w.find('.bulkbar').exists()).toBe(false)
+    expect(w.find('.res-count').exists()).toBe(false)
     spy.mockRestore()
   })
 
@@ -136,6 +139,99 @@ describe('ScansResults', () => {
     w.unmount()
   })
 
+  /** Rows of our own, all under the "all" view. */
+  async function mountRows(...status: string[]) {
+    const { w, s } = await mountLoaded()
+    s.setStatusView('all')
+    s.results = status.map((st, i) => ({ id: `r${i}`, status: st, realm: 'documents', topic: `Doc ${i}`, tags: [], created_at: `${2024 + i}-01-01` })) as any
+    for (const r of s.results) s.toggleSelect(r.id)
+    await flushPromises()
+    return { w, s }
+  }
+  const failWith = (tool: string, message: string) => {
+    const orig = MockApiClient.prototype.call
+    return vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(function (this: MockApiClient, name: string, args?: any) {
+      return name === tool ? Promise.reject(new Error(message)) : orig.call(this, name, args)
+    } as any)
+  }
+
+  it('the bar counts what is on screen and disappears with it', async () => {
+    const { w, s } = await mountRows('pending', 'pending')
+    s.facets.year.add('2025'); await flushPromises()
+    expect(w.find('.bulk-count').text()).toBe('1 ausgewählt')
+    s.facets.year = new Set(['1999']); await flushPromises()
+    expect(w.find('.bulkbar').exists()).toBe(false)
+  })
+
+  it('search then tag: the earlier selection is gone', async () => {
+    const { w, s } = await mountLoaded()
+    s.toggleSelect(s.results[0].id); await flushPromises()
+    expect(w.find('.bulkbar').exists()).toBe(true)
+    await w.find('.search-input').setValue('invoice')
+    await vi.advanceTimersByTimeAsync(1000); await flushPromises()
+    expect(w.find('.bulkbar').exists()).toBe(false)
+  })
+
+  it('old rows are inert while the list reloads', async () => {
+    const { w, s } = await mountLoaded()
+    const inert = () => w.find('.docgrid').attributes('inert') !== undefined
+    expect(inert()).toBe(false)
+    s.reloading = true; await flushPromises()
+    expect(inert()).toBe(true)
+  })
+
+  it('no realm action when only rejected documents are selected', async () => {
+    const { w } = await mountRows('rejected', 'rejected')
+    expect(w.find('[data-test="bulk-realm"]').exists()).toBe(false)
+    expect(w.find('[data-test="bulk-tag"]').exists()).toBe(true)
+  })
+
+  it('the realm form says how many of the selected documents move', async () => {
+    const { w } = await mountRows('rejected', 'committed', 'pending')
+    await w.find('[data-test="bulk-realm"]').trigger('click')
+    expect(w.find('.bulk-count').text()).toBe('2 von 3 verschieben')
+  })
+
+  it("shows the server's reason when an action fails", async () => {
+    const { w } = await mountRows('committed')
+    const spy = failWith('reclassify', 'cannot reclassify rejected cell')
+    await w.find('[data-test="bulk-realm"]').trigger('click')
+    await w.find('.bulk-input').setValue('archive')
+    await w.find('.bulk-actions.form').trigger('submit')
+    await vi.advanceTimersByTimeAsync(500); await flushPromises()
+    expect(useUiStore().toast).toMatchObject({ kind: 'error' })
+    expect(useUiStore().toast!.text).toContain('cannot reclassify rejected cell')
+    spy.mockRestore()
+  })
+
+  it('says "n of m" when the server changed fewer than asked', async () => {
+    const { w, s } = await mountRows('pending', 'pending', 'pending')
+    vi.spyOn(s, 'decideSelected').mockResolvedValue({ done: 2, asked: 3 })
+    await w.find('[data-test="bulk-approve"]').trigger('click')
+    await w.find('[data-test="bulk-confirm"]').trigger('click')
+    await flushPromises()
+    expect(useUiStore().toast?.text).toBe('2 von 3 freigegeben')
+  })
+
+  it('shows no counts when the facets fail, but the list', async () => {
+    const spy = failWith('facet_count', 'boom')
+    const { w, s } = await mountLoaded()
+    expect(w.find('.doccard').exists()).toBe(true)
+    expect(w.find('.empty.error').exists()).toBe(false)
+    expect(w.find('.seg-ct').exists()).toBe(false)
+    s.hasMore = true; await flushPromises()
+    expect(w.find('.res-count').exists()).toBe(false)
+    spy.mockRestore()
+  })
+
+  it('sorting is by relevance, and fixed, while searching', async () => {
+    const { w, s } = await mountLoaded()
+    expect(w.find('.sort-btn').attributes('disabled')).toBeUndefined()
+    s.query = 'x'; await flushPromises()
+    expect(w.find('.sort-btn').text()).toBe('Relevanz')
+    expect(w.find('.sort-btn').attributes('disabled')).toBeDefined()
+  })
+
   it('says that nothing is pending instead of "no results"', async () => {
     const { w, s } = await mountLoaded()
     s.setStatusView('pending'); s.results = []; await flushPromises()
@@ -159,7 +255,7 @@ describe('ScansResults', () => {
     s.toggleSelect(s.results[0].id)
     await flushPromises()
 
-    const bulkTagSpy = vi.spyOn(s, 'bulkTag').mockResolvedValue()
+    const bulkTagSpy = vi.spyOn(s, 'bulkTag').mockResolvedValue({ done: 1, asked: 1 })
     await w.find('[data-test="bulk-tag"]').trigger('click')
     await w.find('.bulk-input').setValue('invoice,contract')
     await w.find('.bulk-actions.form').trigger('submit')
@@ -175,7 +271,7 @@ describe('ScansResults', () => {
     s.toggleSelect(s.results[0].id)
     await flushPromises()
 
-    const reclassSpy = vi.spyOn(s, 'bulkReclassify').mockResolvedValue()
+    const reclassSpy = vi.spyOn(s, 'bulkReclassify').mockResolvedValue({ done: 1, asked: 1 })
     await w.find('[data-test="bulk-realm"]').trigger('click')
     await w.find('.bulk-input').setValue('archive')
     await w.find('.bulk-actions.form').trigger('submit')

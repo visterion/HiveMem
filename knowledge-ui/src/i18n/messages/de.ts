@@ -282,6 +282,7 @@ export default {
     filterWithCount: 'Filter ({n} aktiv)', removeFilter: 'Filter „{name}“ entfernen', resetFilters: 'Filter zurücksetzen',
     reset: 'Zurücksetzen', showCount: '{n} anzeigen', closeFilter: 'Filter schließen', view: 'Ansicht',
     sortShort: { newest: 'Neueste', oldest: 'Älteste', title: 'A–Z' }, more: '+ {n} mehr', less: 'Weniger',
+    relevance: 'Relevanz', show: 'Anzeigen', nOfM: '{n} von {m}', moveCount: '{n} verschieben', failedBecause: 'Fehlgeschlagen: {reason}',
     nothingPending: 'Nichts offen', nothingPendingSub: 'Alle Dokumente sind geprüft.', noRejected: 'Keine abgelehnten Dokumente',
     searchAllStates: 'In allen Status suchen', loadingMore: 'Weitere Dokumente werden geladen…',
     cancel: 'Abbrechen', clearSelection: 'Auswahl aufheben', reject: 'Ablehnen', apply: 'Hinzufügen', move: 'Verschieben',

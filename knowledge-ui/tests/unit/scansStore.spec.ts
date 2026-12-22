@@ -172,17 +172,150 @@ describe('scans store', () => {
     s.toggleSelect('p'); s.toggleSelect('c')
     const spy = vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string) =>
       tool === 'approve_pending' ? { decision: 'rejected', count: 1 } : tool === 'facet_count' ? {} : [])
-    await expect(s.decideSelected('rejected')).resolves.toBe(1)
+    await expect(s.decideSelected('rejected')).resolves.toEqual({ done: 1, asked: 1 })
     expect(spy).toHaveBeenCalledWith('approve_pending', { ids: ['p'], decision: 'rejected' })
     expect(s.selection.size).toBe(0)
   })
 
-  it('knows the tags that nearly every document carries, once the collection is big enough', () => {
-    const s = useScansStore()
-    s.facetCounts = { status: [{ value: 'committed', count: 100 }], tag: [{ value: 'scanned', count: 97 }, { value: 'tax', count: 40 }] } as any
-    expect([...s.ubiquitousTags]).toEqual(['scanned'])
-    s.facetCounts = { status: [{ value: 'committed', count: 2 }], tag: [{ value: 'scanned', count: 2 }] } as any
-    expect(s.ubiquitousTags.size).toBe(0)
+  describe('tags on nearly every document', () => {
+    function facets(total: number, tags: Record<string, number>) {
+      vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string, args: any) => {
+        if (tool !== 'facet_count') return []
+        return args.fields.length === 1 ? { status: [{ value: 'committed', count: total }] }
+          : { tag: Object.entries(tags).map(([value, count]) => ({ value, count })) }
+      })
+    }
+    it('are known once the collection is big enough', async () => {
+      const s = useScansStore()
+      facets(100, { scanned: 97, tax: 40 }); await s.loadFacets()
+      expect([...s.ubiquitousTags]).toEqual(['scanned'])
+      facets(2, { scanned: 2 }); await s.loadFacets()
+      expect(s.ubiquitousTags.size).toBe(0)
+    })
+    it('stay known during a search, but not in another status view', async () => {
+      const s = useScansStore()
+      facets(100, { scanned: 97 }); await s.loadFacets()
+      s.setQuery('rent')
+      facets(3, { rent: 3 }); await s.loadFacets()
+      expect([...s.ubiquitousTags]).toEqual(['scanned'])
+      s.setStatusView('rejected')
+      expect(s.ubiquitousTags.size).toBe(0)
+    })
+    it('are not relearned from a tag filter, where the chosen tag is on every document', async () => {
+      const s = useScansStore()
+      facets(100, { scanned: 97, tax: 40 }); await s.loadFacets()
+      s.toggleFacet('tag', 'tax')
+      facets(40, { scanned: 40, tax: 40 }); await s.loadFacets()
+      expect([...s.ubiquitousTags]).toEqual(['scanned'])
+    })
+  })
+
+  describe('bulk actions only reach documents on screen', () => {
+    const row = (id: string, status: string, year = '2025') =>
+      ({ id, status, realm: 'documents', tags: [], signal: null, created_at: `${year}-01-01T00:00:00Z` })
+    function withRows(...rows: ReturnType<typeof row>[]) {
+      const s = useScansStore()
+      s.results = rows as any
+      for (const r of rows) s.toggleSelect(r.id)
+      const spy = vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string) =>
+        tool === 'facet_count' ? {} : tool === 'list_documents' ? rows : [])
+      return { s, spy }
+    }
+
+    it.each([
+      ['facet', (s: any) => s.toggleFacet('year', '2025')],
+      ['query', (s: any) => s.setQuery('rent')],
+      ['saved view', (s: any) => s.setSavedView('v1')],
+      ['reset', (s: any) => s.clearFacets()],
+      ['status', (s: any) => s.setStatusView('all')],
+    ])('a %s change drops the selection', (_name, change) => {
+      const { s } = withRows(row('a', 'pending'))
+      s.savedViews = [{ id: 'v1', name: 'V', filter: { status: ['committed'] } }]
+      change(s)
+      expect(s.selection.size).toBe(0)
+    })
+
+    it('an unchanged query keeps it', () => {
+      const { s } = withRows(row('a', 'pending'))
+      s.setQuery('')
+      expect(s.selection.size).toBe(1)
+    })
+
+    it('approves only what the year filter shows', async () => {
+      const { s, spy } = withRows(row('a', 'pending', '2024'), row('b', 'pending', '2025'))
+      s.facets.year.add('2025')
+      expect(s.selectedIds).toEqual(['b'])
+      await s.decideSelected('committed')
+      expect(spy).toHaveBeenCalledWith('approve_pending', { ids: ['b'], decision: 'committed' })
+    })
+
+    it('tags and moves only what the year filter shows', async () => {
+      const { s, spy } = withRows(row('a', 'committed', '2024'), row('b', 'committed', '2025'))
+      s.facets.year.add('2025')
+      await s.bulkTag(['x'])
+      expect(spy.mock.calls.find(c => c[0] === 'manage_tags')?.[1]).toMatchObject({ cell_ids: ['b'] })
+      await s.bulkReclassify('archive')
+      expect(spy.mock.calls.find(c => c[0] === 'reclassify')?.[1]).toMatchObject({ cell_ids: ['b'] })
+    })
+
+    it('a load reduces the selection to the documents it returned', async () => {
+      const { s, spy } = withRows(row('a', 'committed'), row('b', 'committed'))
+      spy.mockResolvedValue([row('b', 'committed')])
+      await s.load()
+      expect([...s.selection]).toEqual(['b'])
+    })
+
+    it('rows of the old view cannot be selected while the new one loads', async () => {
+      const { s } = withRows(row('a', 'committed'))
+      s.setStatusView('pending')
+      const p = s.reload()
+      s.toggleSelect('a')
+      expect(s.selection.size).toBe(0)
+      await p
+      s.toggleSelect('a')
+      expect(s.selection.size).toBe(1)
+    })
+
+    it('never moves rejected documents: one of them would fail the whole batch', async () => {
+      const { s, spy } = withRows(row('a', 'rejected'), row('b', 'pending'), row('c', 'committed'))
+      expect(s.movableIds).toEqual(['b', 'c'])
+      spy.mockImplementation(async (tool: string) => tool === 'reclassify' ? { updated: 2 } : tool === 'facet_count' ? {} : [])
+      await expect(s.bulkReclassify('archive')).resolves.toEqual({ done: 2, asked: 2 })
+      expect(spy).toHaveBeenCalledWith('reclassify', expect.objectContaining({ cell_ids: ['b', 'c'] }))
+    })
+
+    it('reports how many the server changed', async () => {
+      const { s, spy } = withRows(row('a', 'pending'), row('b', 'pending'), row('c', 'pending'))
+      spy.mockImplementation(async (tool: string) =>
+        tool === 'manage_tags' ? { updated: 2, matched: 3 } : tool === 'approve_pending' ? { count: 1 } : tool === 'facet_count' ? {} : s.results)
+      await expect(s.bulkTag(['x'])).resolves.toEqual({ done: 2, asked: 3 })
+      await expect(s.decideSelected('committed')).resolves.toEqual({ done: 1, asked: 3 })
+    })
+  })
+
+  describe('a reload stands on the list alone', () => {
+    it('keeps the list and drops the counts when only the facets fail', async () => {
+      const s = useScansStore()
+      s.facetCounts = { status: [{ value: 'committed', count: 500 }] } as any
+      vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string) => {
+        if (tool === 'facet_count') throw new Error('boom')
+        return Array.from({ length: 100 }, (_, i) => ({ id: `d${i}`, status: 'committed', tags: [], created_at: '2025-01-01' }))
+      })
+      await expect(s.reload()).resolves.toBeUndefined()
+      expect(s.loadState).toBe('ok')
+      expect(s.results).toHaveLength(100)
+      expect(s.facetCounts).toEqual({})
+      expect(s.totalKnown).toBe(false) // 100 loaded, more to come
+    })
+    it('is over when the list is there, however long the facets take', async () => {
+      const s = useScansStore()
+      vi.spyOn(useApi(), 'call').mockImplementation((tool: string) =>
+        tool === 'facet_count' ? new Promise(() => {}) : Promise.resolve([]))
+      s.reload()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(s.reloading).toBe(false)
+      expect(s.loadState).toBe('ok')
+    })
   })
 
   it('toggleFacet updates the facet set', () => {
@@ -343,7 +476,7 @@ describe('scans store', () => {
     const s = useScansStore()
     const p0 = s.load(); await vi.advanceTimersByTimeAsync(300); await p0
 
-    s.toggleSelect('doc-other-001')
+    s.toggleSelect('doc-invoice-001')
     expect(s.selection.size).toBe(1)
 
     const p1 = s.bulkReclassify('documents', 'archive')

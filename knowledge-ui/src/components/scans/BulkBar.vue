@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useScansStore } from '../../stores/scans'
+import type { BulkResult } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
 import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import { useKeyboardArea } from '../../composables/useKeyboardArea'
@@ -32,15 +33,19 @@ const lift = computed(() => {
 })
 
 const decidable = computed(() => store.decidableIds.length)
+const movable = computed(() => store.movableIds.length)
+/** "3", or "2 von 3" when not all of them take part. */
+const nOf = (n: number, m: number) => n < m ? t('scans.nOfM', { n, m }) : String(n)
 const heading = computed(() => {
   if (mode.value === 'approve') return t('scans.confirmApprove', { n: decidable.value })
   if (mode.value === 'reject') return t('scans.confirmReject', { n: decidable.value })
-  return `${store.selection.size} ${t('scans.selected')}`
+  if (mode.value === 'realm') return t('scans.moveCount', { n: nOf(movable.value, store.selectedIds.length) })
+  return `${store.selectedIds.length} ${t('scans.selected')}`
 })
 
 // An armed question must not survive a change of what it is about.
-watch(() => [...store.selection].join(), () => {
-  if (mode.value === 'approve' || mode.value === 'reject') mode.value = 'idle'
+watch(() => store.selectedIds.join(), () => {
+  if (mode.value === 'approve' || mode.value === 'reject' || (mode.value === 'realm' && !movable.value)) mode.value = 'idle'
 })
 
 async function open(m: Mode) {
@@ -51,15 +56,18 @@ async function open(m: Mode) {
   root.value?.querySelector<HTMLElement>('input, .bulk-cancel')?.focus()
 }
 
-async function run(action: () => Promise<string>) {
+async function run(done: 'approvedN' | 'rejectedN' | 'taggedN' | 'movedN', action: () => Promise<BulkResult>) {
   if (busy.value) return
   busy.value = true
   try {
-    ui.pushToast('success', await action())
+    const r = await action()
+    // Fewer than asked: someone else changed or decided the others meanwhile.
+    ui.pushToast(r.done < r.asked ? 'info' : 'success', t('scans.' + done, { n: nOf(r.done, r.asked) }))
     mode.value = 'idle'
-  } catch {
+  } catch (e) {
     // Keep the selection so the user can retry.
-    ui.pushToast('error', t('common.actionFailed'))
+    const reason = e instanceof Error ? e.message : ''
+    ui.pushToast('error', reason ? t('scans.failedBecause', { reason }) : t('common.actionFailed'))
   } finally {
     busy.value = false
   }
@@ -67,20 +75,16 @@ async function run(action: () => Promise<string>) {
 
 function decide() {
   const approve = mode.value === 'approve'
-  return run(async () => {
-    const n = await store.decideSelected(approve ? 'committed' : 'rejected')
-    return t(approve ? 'scans.approvedN' : 'scans.rejectedN', { n })
-  })
+  return run(approve ? 'approvedN' : 'rejectedN', () => store.decideSelected(approve ? 'committed' : 'rejected'))
 }
 
 function submitValue() {
-  const n = store.selection.size
   if (mode.value === 'tag') {
     const tags = value.value.split(',').map(s => s.trim()).filter(Boolean)
-    if (tags.length) return run(async () => { await store.bulkTag(tags); return t('scans.taggedN', { n }) })
+    if (tags.length) return run('taggedN', () => store.bulkTag(tags))
   } else {
     const realm = value.value.trim()
-    if (realm) return run(async () => { await store.bulkReclassify(realm); return t('scans.movedN', { n }) })
+    if (realm) return run('movedN', () => store.bulkReclassify(realm))
   }
 }
 </script>
@@ -91,7 +95,7 @@ function submitValue() {
 
     <div v-if="mode === 'idle'" class="bulk-actions">
       <button class="bulk-btn" data-test="bulk-tag" @click="open('tag')">{{ t('scans.tag') }}</button>
-      <button class="bulk-btn" data-test="bulk-realm" @click="open('realm')">{{ t('scans.realm') }}</button>
+      <button v-if="movable" class="bulk-btn" data-test="bulk-realm" @click="open('realm')">{{ t('scans.realm') }}</button>
       <template v-if="decidable">
         <button class="bulk-btn" data-test="bulk-reject" @click="open('reject')">{{ t('scans.reject') }}</button>
         <button class="bulk-btn primary" data-test="bulk-approve" @click="open('approve')">{{ t('scans.approve') }}</button>

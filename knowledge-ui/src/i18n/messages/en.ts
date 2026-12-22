@@ -282,6 +282,7 @@ export default {
     filterWithCount: 'Filter ({n} active)', removeFilter: 'Remove filter "{name}"', resetFilters: 'Reset filters',
     reset: 'Reset', showCount: 'Show {n}', closeFilter: 'Close filters', view: 'View',
     sortShort: { newest: 'Newest', oldest: 'Oldest', title: 'A–Z' }, more: '+ {n} more', less: 'Show less',
+    relevance: 'Relevance', show: 'Show', nOfM: '{n} of {m}', moveCount: 'Move {n}', failedBecause: 'Failed: {reason}',
     nothingPending: 'Nothing pending', nothingPendingSub: 'Every document has been reviewed.', noRejected: 'No rejected documents',
     searchAllStates: 'Search every status', loadingMore: 'Loading more documents…',
     cancel: 'Cancel', clearSelection: 'Clear selection', reject: 'Reject', apply: 'Add', move: 'Move',

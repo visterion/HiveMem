@@ -79,6 +79,7 @@ describe('ScansPanel', () => {
       tag: [{ value: 'all_scans', count: 99 }, { value: 'tax_return', count: 40 }, { value: 'invoice', count: 30 }],
       realm: [{ value: 'documents', count: 100 }], year: [{ value: '2025', count: 100 }], signal: [],
     } as any
+    s.ubiquitousByView = { committed: new Set(['all_scans']) }
     const w = mount(ScansPanel, { global: { plugins: [i18n] } })
     expect(w.findAll('.facet-title').map(x => x.text())).toEqual(['Tags'])
     expect(w.findAll('.facet-lbl').map(x => x.text())).toEqual(['tax return', 'invoice'])

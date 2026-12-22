@@ -115,6 +115,9 @@ function onStatus(v: StatusView) {
 
 function searchAllStates() { onStatus('all') }
 
+/** The error takes the place of the rows. */
+const failed = computed(() => store.loadState === 'failed' && !store.reloading)
+
 /** Count per segment. Not while searching: facets count full-text matches, the list shows semantic ones. */
 function statusCount(v: StatusView): number | null {
   const buckets = store.facetCounts.status
@@ -172,7 +175,8 @@ onMounted(async () => {
           <span v-if="store.activeCount" class="filter-count">{{ store.activeCount }}</span>
         </button>
 
-        <SortMenu :sort="store.sort" :compact="isMobile" :align="isMobile ? 'left' : 'right'" @change="onSort" />
+        <SortMenu :sort="store.sort" :compact="isMobile" :align="isMobile ? 'left' : 'right'"
+                  :fixed="store.query.trim() ? t('scans.relevance') : undefined" @change="onSort" />
 
         <div class="toggle" role="group" :aria-label="t('scans.view')">
           <button
@@ -193,7 +197,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div ref="canvasEl" :class="['scan-canvas', { selecting: store.selection.size > 0 }]" :aria-busy="store.reloading">
+    <div ref="canvasEl" :class="['scan-canvas', { selecting: store.selectedIds.length > 0 }]" :aria-busy="store.reloading">
       <div class="seg" role="group" :aria-label="t('scans.status')">
         <button
           v-for="v in STATUS_VIEWS" :key="v"
@@ -206,7 +210,7 @@ onMounted(async () => {
       </div>
 
       <div class="res-bar">
-        <span class="res-count">
+        <span v-if="store.totalKnown && !failed" class="res-count">
           <template v-if="store.hasMore && store.filtered.length === store.results.length && store.totalDocs > store.results.length">
             {{ t('scans.itemsOfTotal', { loaded: store.results.length, total: store.totalDocs }) }}
           </template>
@@ -222,7 +226,7 @@ onMounted(async () => {
         <button v-if="store.activeCount > 0" class="fchip clear" :aria-label="t('scans.resetFilters')" @click="onClearFacets">{{ t('scans.reset') }}</button>
       </div>
 
-      <div v-if="store.loadState === 'failed' && !store.reloading" class="empty error">
+      <div v-if="failed" class="empty error">
         <HmIcon name="scans" :size="44" />
         <span class="empty-title">{{ t('scans.loadError') }}</span>
         <button class="retry-btn" @click="doReload">{{ t('common.retry') }}</button>
@@ -245,7 +249,11 @@ onMounted(async () => {
         <button v-else-if="store.activeCount > 0" class="retry-btn" @click="onClearFacets">{{ t('scans.resetFilters') }}</button>
       </div>
 
-      <div v-else-if="store.mode === 'grid'" :class="['docgrid', { stale: store.reloading }]">
+      <!-- While reloading these are the old rows: not to be opened or selected any more. -->
+      <div
+        v-else-if="store.mode === 'grid'" :class="['docgrid', { stale: store.reloading }]"
+        :inert="store.reloading || undefined"
+      >
         <DocCard
           v-for="d in store.filtered"
           :key="d.id"
@@ -262,6 +270,7 @@ onMounted(async () => {
       <DocTable
         v-else
         :class="{ stale: store.reloading }"
+        :inert="store.reloading || undefined"
         :rows="store.filtered"
         :q="store.query"
         :selection="store.selection"
@@ -278,7 +287,7 @@ onMounted(async () => {
       <div ref="sentinelEl" class="scroll-sentinel" />
     </div>
 
-    <BulkBar v-if="store.selection.size > 0" />
+    <BulkBar v-if="store.selectedIds.length > 0 && !failed" />
   </div>
 </template>
 
