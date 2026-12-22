@@ -2,15 +2,11 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useUiStore } from '../../stores/ui'
 import HmIcon from './HmIcon.vue'
 
 const route = useRoute()
 const { t } = useI18n()
-const ui = useUiStore()
 const title = computed(() => t((route.meta?.title as string) || 'nav.search'))
-defineProps<{ canFilter?: boolean }>()
-defineEmits<{ (e: 'toggle-panel'): void }>()
 </script>
 
 <template>
@@ -18,10 +14,6 @@ defineEmits<{ (e: 'toggle-panel'): void }>()
     <div class="crumbs">
       <span class="root">HiveMem</span><span class="sep"><HmIcon name="chevron" :size="14" /></span><b>{{ title }}</b>
     </div>
-    <button v-if="canFilter" class="tb-filter" data-test="mobile-filter" :aria-label="t('nav.filter')"
-            :aria-expanded="ui.mobileDrawerOpen" @click="$emit('toggle-panel')">
-      <HmIcon name="filter" :size="20" />
-    </button>
   </div>
 </template>
 
@@ -34,10 +26,6 @@ defineEmits<{ (e: 'toggle-panel'): void }>()
 .crumbs .root, .crumbs .sep { flex:none; }
 .crumbs .sep { color:var(--text-3); display:inline-flex; }
 .crumbs b { color:var(--text-0); font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tb-filter { flex:none; width:44px; height:44px; margin-right:-10px; display:grid; place-items:center;
-  border:none; border-radius:11px; background:none; color:var(--text-1); cursor:pointer; }
-.tb-filter[aria-expanded="true"] { background:var(--honey-dim); color:var(--honey-text); }
-.tb-filter:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
 @media (max-width: 959px) {
   /* AppShell keeps the stage clear of the notch; the bar itself runs edge to edge. */
   .topbar { margin:0 calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left));

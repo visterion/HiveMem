@@ -5,7 +5,6 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import TopBar from '../../src/components/shell/TopBar.vue'
 import { i18n } from '../../src/i18n'
-import { useUiStore } from '../../src/stores/ui'
 
 function stubMatchMedia(matches: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -30,21 +29,6 @@ describe('TopBar', () => {
     await flushPromises()
     expect(w.text()).toContain('Scans')
     expect(w.findAll('button').length).toBe(0)
-  })
-
-  it('names the filter button and tells whether its panel is open', async () => {
-    stubMatchMedia(true)
-    await router.push('/scans'); await router.isReady()
-    const w = mount(TopBar, { props: { canFilter: true }, global: { plugins: [router, i18n] } })
-    await flushPromises()
-    const btn = w.find('[data-test="mobile-filter"]')
-    expect(btn.attributes('aria-label')).toBe('Filter')
-    expect(btn.attributes('aria-expanded')).toBe('false')
-    useUiStore().setDrawer(true)
-    await flushPromises()
-    expect(btn.attributes('aria-expanded')).toBe('true')
-    await btn.trigger('click')
-    expect(w.emitted('toggle-panel')).toHaveLength(1)
   })
 
   it('marks the breadcrumb root segment and separator so the mobile hide rule matches both', async () => {

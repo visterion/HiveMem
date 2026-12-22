@@ -58,11 +58,7 @@ Object.defineProperty(globalThis, 'ResizeObserver', {
 })
 
 vi.mock('../../src/stores/ui', () => ({
-  useUiStore: () => ({
-    activePanel: 'search',
-    sizeMetric: 'cell_count',
-    theme: 'dark'
-  })
+  useUiStore: () => ({})
 }))
 
 vi.mock('../../src/stores/canvas', () => ({
@@ -102,7 +98,6 @@ describe('graph route', () => {
         stubs: {
           IconRail: true,
           SearchPanel: true,
-          RealmsPanel: true,
           SettingsPanel: true,
           ScanPanel: true,
           Reader: true,
@@ -128,7 +123,6 @@ describe('graph route', () => {
         stubs: {
           IconRail: true,
           SearchPanel: true,
-          RealmsPanel: true,
           SettingsPanel: true,
           ScanPanel: true,
           Reader: true,
@@ -176,7 +170,6 @@ describe('graph route', () => {
         stubs: {
           IconRail: true,
           SearchPanel: true,
-          RealmsPanel: true,
           SettingsPanel: true,
           ScanPanel: true,
           Reader: true,

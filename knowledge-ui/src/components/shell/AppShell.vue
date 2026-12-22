@@ -6,13 +6,11 @@ import { useUiStore } from '../../stores/ui'
 import IconRail from './IconRail.vue'
 import TopBar from './TopBar.vue'
 import Reader from '../Reader.vue'
-import UploadFab from './UploadFab.vue'
 
 const route = useRoute()
 const ui = useUiStore()
 const { isMobile } = useLayout()
 const full = computed(() => !!route.meta?.full)
-const hasPanel = computed(() => !!(route.matched[0]?.components as Record<string, unknown> | undefined)?.panel)
 
 // Drawer always starts closed on mobile; every route change closes it again
 // (the search tab re-opens it explicitly via IconRail's re-tap toggle).
@@ -30,7 +28,7 @@ watch(isMobile, m => { if (!m) ui.setDrawer(false) })
       <router-view name="panel" />
       <div :class="['stage', { full }]">
         <div class="hexfield" />
-        <TopBar :can-filter="isMobile && hasPanel" @toggle-panel="ui.toggleDrawer()" />
+        <TopBar />
         <div class="stage-body">
           <router-view />
         </div>
@@ -39,7 +37,6 @@ watch(isMobile, m => { if (!m) ui.setDrawer(false) })
     </div>
     <div v-if="isMobile && ui.mobileDrawerOpen" class="drawer-scrim" @click="ui.setDrawer(false)" />
     <Reader />
-    <UploadFab v-if="route.name === 'upload'" />
   </div>
 </template>
 

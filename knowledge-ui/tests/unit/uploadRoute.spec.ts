@@ -19,8 +19,7 @@ vi.mock('../../src/api/reauth', async (importOriginal) => {
 
 const Stage = defineComponent({ render: () => h('div', 'STAGE') })
 
-// A stub router, not the app router — see uploadFab.spec.ts: the real router's
-// initial navigation resolves lazy imports after environment teardown.
+// A stub router, not the app router — the real router's initial navigation resolves lazy imports after environment teardown.
 function makeRouter() {
   return createRouter({
     history: createMemoryHistory(),
@@ -60,6 +59,16 @@ describe('UploadRoute', () => {
     e.dataTransfer = { types: ['Files'], files }
     return e as Event
   }
+
+  it('offers several files at once and, on a phone, the camera', () => {
+    const w = mount(UploadRoute, g)
+    const file = w.get('[data-test="upload-file"]')
+    expect(file.attributes('accept')).toBe('image/*,application/pdf')
+    expect(file.attributes('multiple')).toBeDefined()
+    const camera = w.get('[data-test="upload-camera-input"]')
+    expect(camera.attributes('accept')).toBe('image/*')
+    expect(camera.attributes('capture')).toBe('environment')
+  })
 
   it('picks files with the buttons on the page itself', async () => {
     const w = mount(UploadRoute, g)

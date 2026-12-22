@@ -1,4 +1,5 @@
 import { useEventListener } from '@vueuse/core'
+import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { useReaderStore } from '../stores/reader'
 import { useCellStore } from '../stores/cell'
@@ -23,10 +24,12 @@ function isInDialog(target: EventTarget | null): boolean {
 export function useKeybindings() {
   const ui = useUiStore(), reader = useReaderStore(), cell = useCellStore()
   const canvas = useCanvasStore()
+  const router = useRouter()
   useEventListener('keydown', (e: KeyboardEvent) => {
     const typing = isTypingTarget(e.target)
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault(); ui.activePanel = 'search'
+      e.preventDefault()
+      void router.push({ name: 'search' })
     } else if (e.key === 'Escape') {
       // The reader owns Escape itself via useHistoryClose (which pushed a history
       // sentinel on open and closes on popstate). Handling it here too caused a
@@ -40,10 +43,9 @@ export function useKeybindings() {
         canvas.setFocus(null)
         canvas.setHover(null)
       }
-      else if (ui.activePanel) ui.activePanel = null
     } else if (!typing && e.key === 'Enter' && !isActivatable(e.target) && cell.currentId && !reader.open) {
       reader.openReader(cell.currentId)
-    } else if (!typing && e.key === '?' && !ui.showLoginDialog) {
+    } else if (!typing && e.key === '?') {
       ui.pushToast('info', i18n.global.t('keybindings.hints'))
     }
   })

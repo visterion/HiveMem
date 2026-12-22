@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '../../src/stores/auth'
-import { useUiStore } from '../../src/stores/ui'
 import { useCanvasStore } from '../../src/stores/canvas'
 import { MockApiClient } from '../../src/api/mockClient'
 import { resetApi } from '../../src/api/useApi'
@@ -13,13 +12,6 @@ describe('stores', () => {
     const s = useAuthStore()
     expect(s.isAuthenticated).toBe(false)
     expect(s.role).toBe(null)
-  })
-
-  it('ui defaults: dark theme, no panel open, size metric = count', () => {
-    const s = useUiStore()
-    expect(s.activePanel).toBe(null)
-    expect(s.sizeMetric).toBe('cell_count')
-    expect(s.theme).toBe('dark')
   })
 
   it('canvas loadTopLevel populates realms + cells from api', async () => {

@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { useKeybindings } from '../../src/composables/keybindings'
 import { useHistoryClose } from '../../src/composables/useHistoryClose'
 import { useCellStore } from '../../src/stores/cell'
@@ -21,12 +22,16 @@ function press(target: HTMLElement, key: string) {
 
 describe('useKeybindings input/dialog guards', () => {
   let wrapper: VueWrapper
+  let router: ReturnType<typeof createRouter>
   let input: HTMLInputElement
   let dialogInput: HTMLInputElement
 
   beforeEach(() => {
     setActivePinia(createPinia())
-    wrapper = mount(Host, { attachTo: document.body })
+    router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', name: 'search', component: Host }, { path: '/graph', name: 'graph', component: Host },
+    ] })
+    wrapper = mount(Host, { attachTo: document.body, global: { plugins: [router] } })
     input = document.createElement('input')
     document.body.appendChild(input)
     const dialog = document.createElement('div')
@@ -39,6 +44,12 @@ describe('useKeybindings input/dialog guards', () => {
   afterEach(() => {
     wrapper.unmount()
     document.body.innerHTML = ''
+  })
+
+  it('Ctrl+K leads to the search', async () => {
+    await router.push('/graph')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'))
   })
 
   it('Enter on the page body opens the reader for the current cell', () => {

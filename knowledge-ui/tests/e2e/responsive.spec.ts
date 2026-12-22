@@ -85,7 +85,7 @@ test.describe('mobile flows (390)', () => {
     await gotoMock(page, '/scans')
     await page.waitForTimeout(700)
     await expect(page.locator('.panel.open')).toHaveCount(0)
-    await page.locator('[data-test="mobile-filter"]').click()
+    await page.locator('[data-test="scans-filter"]').click()
     await expect(page.locator('.panel.open')).toBeVisible()
   })
 
@@ -140,11 +140,12 @@ test.describe('mobile flows (390)', () => {
 
 test.describe('desktop (1280) keeps the multi-column shell', () => {
   test.use({ viewport: { width: 1280, height: 800 } })
-  test('rail is a left vertical column, no mobile filter button', async ({ page }) => {
+  test('rail is a left vertical column, the filters stand beside the results', async ({ page }) => {
     await gotoMock(page, '/')
     const box = await page.locator('.rail').boundingBox()
     expect(box!.x).toBeLessThan(10)        // left edge
     expect(box!.height).toBeGreaterThan(400) // tall vertical rail
-    await expect(page.locator('[data-test="mobile-filter"]')).toHaveCount(0)
+    await expect(page.locator('[data-test="stage-filter"]')).toHaveCount(0)
+    await expect(page.locator('.panel')).toBeVisible()
   })
 })

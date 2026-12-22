@@ -10,7 +10,7 @@ async function gotoMock(page: Page, path: string) {
 }
 
 /**
- * Selects a file via the hidden FAB input and waits for the resulting job row to
+ * Selects a file via the hidden file input and waits for the resulting job row to
  * appear, retrying the selection if it doesn't. On a cold dev-server start (fresh
  * CI checkout, no vite cache) Vite's on-demand dependency pre-bundling can discover
  * a new dep mid-navigation and force a full page reload shortly after the initial
@@ -19,7 +19,7 @@ async function gotoMock(page: Page, path: string) {
  * one-time, environment-dependent reload instead of racing it.
  */
 async function pickFile(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
-  const input = page.locator('[data-test="upload-fab-file"]')
+  const input = page.locator('[data-test="upload-file"]')
   const job = page.locator('[data-test="upload-job"]')
   for (let attempt = 1; attempt <= 4; attempt++) {
     await input.setInputFiles(file)
