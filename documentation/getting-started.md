@@ -214,7 +214,7 @@ This smallest setup stores no files: uploads, scans and photos need the SeaweedF
 [`docker-compose.yml`](../docker-compose.yml) in the repository contains it, see
 [Attachment Storage](operations.md#attachment-storage-seaweedfs).
 
-For a pinned production rollout, use a release tag of the server image such as `:9.51.0`; `:latest` is the newest
+For a pinned production rollout, use a release tag of the server image such as `:9.52.0`; `:latest` is the newest
 release and `:main` the rolling branch build. The embeddings image has no release tags of its own: use `:main` (its
 `:latest` dates from before `max_chars` became mandatory and no longer works with a current server).
 

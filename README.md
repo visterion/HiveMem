@@ -245,7 +245,7 @@ Method, limits, all tables and how to reproduce: **[benchmark README](benchmarks
 [![Tests](https://img.shields.io/badge/tests-JUnit%20%2B%20Testcontainers-brightgreen)](https://github.com/visterion/HiveMem/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/visterion/HiveMem/graph/badge.svg)](https://codecov.io/gh/visterion/HiveMem)
 
-Images: [`ghcr.io/visterion/hivemem`](https://github.com/visterion/HiveMem/pkgs/container/hivemem) with `:main` for the rolling branch and a tag such as `:9.51.0` for each release.
+Images: [`ghcr.io/visterion/hivemem`](https://github.com/visterion/HiveMem/pkgs/container/hivemem) with `:main` for the rolling branch and a tag such as `:9.52.0` for each release.
 
 ## License
 

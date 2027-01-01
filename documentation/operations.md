@@ -62,7 +62,7 @@ store under their image IDs).
 container. Any other `HIVEMEM_*` variable on these pages (OAuth, Access, summarizer, OCR,
 Queen, …) has to be added there; an entry in `.env` alone does nothing.
 
-**A server that should not build** pulls a pinned release tag (e.g. `9.51.0`) from GHCR —
+**A server that should not build** pulls a pinned release tag (e.g. `9.52.0`) from GHCR —
 set the tag in its compose file and `docker compose pull && docker compose
 up -d hivemem`.
 
