@@ -1,16 +1,32 @@
 package com.hivemem.embedding;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class EmbeddingBackfillServiceTest {
+
+    /** Uploads and fact writes store rows without a vector too, not only the consumption folder. */
+    @Test
+    void existsWithoutTheConsumptionFolder() {
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withBean(EmbeddingBackfillRepository.class, () -> mock(EmbeddingBackfillRepository.class))
+                .withBean(EmbeddingClient.class, () -> mock(EmbeddingClient.class))
+                .withBean(EmbeddingMigrationService.class, () -> mock(EmbeddingMigrationService.class))
+                .withUserConfiguration(EmbeddingBackfillService.class);
+
+        runner.run(context -> assertThat(context).hasSingleBean(EmbeddingBackfillService.class));
+        runner.withPropertyValues("hivemem.consumption.enabled=false")
+                .run(context -> assertThat(context).hasSingleBean(EmbeddingBackfillService.class));
+    }
 
     @Test
     void backfillsMissingEmbeddings() {

@@ -51,8 +51,7 @@ writes all rows in one database transaction:
    filename as a fallback. The content is embedded (`EmbeddingClient`) and a
    `cells` row is created in the target realm with the entry-point status/source
    above. When the embedding service is down, the cell is stored without an embedding and tagged
-   `embedding_pending`; a backfill fills it in later. That backfill runs only with
-   `hivemem.consumption.enabled=true`.
+   `embedding_pending`; a backfill that runs every 5 minutes fills it in later.
 6. **Route for enrichment** (see next section).
 7. **Link** the cell to the attachment (`cell_attachments`, `extraction_source = true`)
    and, if a `cell_id` was supplied on upload, open a `related_to` tunnel to it.

@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -13,10 +12,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-// Gated on the consumption flag (already true in prod) because embedding_pending cells only arise
-// from the consumption ingest path. This also keeps the @Scheduled bean out of the DB-less
-// HiveMemApplicationTest context (which excludes DataSource/Flyway/jOOQ), mirroring the sibling
-// sweeps (SummarizerService/OcrService/ConsumptionRecoverySweep) that are all @ConditionalOnProperty.
+// Always on: while the embedding service is down, any upload stores its cell and every fact write its
+// fact without a vector, with or without the consumption folder. The DB-less HiveMemApplicationTest context
+// replaces this bean with a mock, like the other always-on schedulers (PullScheduler,
+// PopularityRefreshScheduler, GeocodingService).
 //
 // Two gates, not one (mirrors com.hivemem.chunk.CellChunkSweep, see its javadoc for the full
 // rationale): a fixedRate @Scheduled task has no ordering against ApplicationRunner beans, so its
@@ -30,7 +29,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 // AnnotationAwareOrderComparator runs it after EmbeddingMigrationService.run() completes), and
 // backfill() refuses to do anything until that has happened.
 @Service
-@ConditionalOnProperty(name = "hivemem.consumption.enabled", havingValue = "true")
 public class EmbeddingBackfillService implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(EmbeddingBackfillService.class);
