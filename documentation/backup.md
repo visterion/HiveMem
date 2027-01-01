@@ -6,8 +6,9 @@ it on another host. This is the operational guarantee behind the mission promise
 
 ## What is in a backup
 
-- All Postgres data (cells, attachments metadata, facts, tunnels, ops_log,
-  sync_peers, applied_ops, oauth + api tokens, hooks).
+- All Postgres data (cells, attachments metadata, facts, tunnels, instincts with their
+  evidence, ops_log, sync_peers, applied_ops, oauth + api tokens), except Flyway's own
+  history table and `migration_baseline`.
 - All SeaweedFS attachments (binary blobs).
 - A `manifest.json` with schema version, instance identity, Flyway version, and
   counts.
@@ -29,7 +30,8 @@ target. This keeps backups smaller and decouples backup from schema evolution.
 
 The container image already includes `pg_dump` and `psql` (postgresql-client-17).
 For host-installed setups, install them via your package manager. The CI pipeline
-installs `postgresql-client-17` from the PGDG repository.
+installs `postgresql-client-17` from the PGDG repository. When they are not on the
+`PATH`, set `HIVEMEM_PG_DUMP_PATH` and `HIVEMEM_PSQL_PATH`.
 
 ## Export (CLI)
 
@@ -67,7 +69,7 @@ sync network** — make sure the source is permanently down.
 ### Clone / fork — `--mode=clone`
 
 Use this when the source stays alive and you want an **independent peer** with
-the same data (e.g. test environment seeded from production).
+the same data (e.g. a test environment).
 
 ```
 java -jar app.jar --spring.profiles.active=backup \
@@ -128,11 +130,22 @@ declared.
 ## Encryption
 
 Backups are not encrypted at rest by default. Built-in encryption is on the
-roadmap (see Phase 3 of the design). For production use, encrypt the archive
+roadmap. For production use, encrypt the archive
 externally:
 
 ```
 gpg --encrypt --recipient operator@example.com backup.tar.gz
+```
+
+## Quick database dump
+
+The image also holds the script `hivemem-backup`. It writes a gzipped `pg_dump` to `/data/backups` in the
+container (one file per day; mount a volume there, or the files go with the container) and keeps the
+newest 7. It contains no attachments and no manifest, so it does not replace the
+export above.
+
+```
+docker exec hivemem hivemem-backup
 ```
 
 ## Off-site copy

@@ -4,12 +4,12 @@ Known limitations and planned improvements.
 
 ## Realm filter is soft, not hard
 
-CWD promotion reorders results but does not exclude cells from the wrong realm. A cell tagged `tooling` and a cell tagged `personal` are both candidates when working in `/root/hivemem`. Planned: a configurable `cwd-realm-map` that passes a hard realm filter to `ranked_search`:
+CWD promotion reorders results but does not exclude cells from the wrong realm. A cell tagged `tooling` and a cell tagged `personal` are both candidates when working in `/home/alice/hivemem`. Planned: a configurable `cwd-realm-map` that passes a hard realm filter to `ranked_search`:
 
 ```yaml
 hivemem.hooks.cwd-realm-map:
-  /root/hivemem: tooling
-  /home/vu/bogis-skills: work
+  /home/alice/hivemem: tooling
+  /home/alice/work-notes: work
 ```
 
 ## Skip heuristic is word-count based, not intent based

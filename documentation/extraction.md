@@ -1,57 +1,57 @@
-# Document-Type Extraction (Phase 1)
+# Document-Type Extraction
 
-HiveMem klassifiziert Cells, die durch den Auto-Summarizer laufen, nach
-Document-Type und extrahiert dafür typisierte Fakten in die `facts`-Tabelle.
+Cells that pass through the [auto-summarizer](summarizer.md) get a document type, and typed facts that
+fit the type are written to the knowledge graph.
 
 ## Pipeline
 
 ```
-Cell mit Tag needs_summary
+Cell tagged needs_summary
   → SummarizerService
-      → PreClassifier.guessType(mime, filename, head200) → Type-Hint
-      → ExtractionProfileRegistry.resolve(hint) → Profile (YAML)
-      → AnthropicSummarizer.summarize(content, profile)
-          → {summary, document_type, facts[], ...}
-      → reviseCell(content, summary)              [bestehend]
-      → cells.document_type = result.documentType  [neu]
-      → kg_add(subject=cellId, predicate, object, confidence) pro fact  [neu]
+      → PreClassifier.guessType(mime, filename, first 200 characters) → type hint
+      → ExtractionProfileRegistry.resolve(hint) → profile (YAML)
+      → AnthropicSummarizer.summarize(content, profile)      one model call
+          → {title, summary, document_type, facts[], ...}
+      → the cell is revised with the summary
+      → one fact per entry: subject = cell id, source_id = cell id, predicate, object, confidence
+      → document_type, title (as topic), valid_from (from document_date) and tags are set
 ```
 
-## Phase-1-Profile
+The hint only chooses the profile. The stored `document_type` is the one the model returns.
 
-`src/main/resources/extraction-profiles/`
+## Profiles
 
-| Profil | Required Facts | Trigger (PreClassifier) |
+`java-server/src/main/resources/extraction-profiles/`
+
+| Profile | Required facts | Chosen when (upper and lower case are the same) |
 |---|---|---|
-| `invoice`  | vendor, amount_total, currency, document_date | filename matches `Rechnung\|Invoice\|Receipt\|Beleg`; head matches `Rechnungsnummer\|Invoice No` |
-| `contract` | party (mehrfach), start_date | filename matches `Vertrag\|Contract\|AGB`; head matches `Kündigungsfrist\|notice period` |
-| `other`    | topic | Fallback |
+| `invoice` | `vendor`, `amount_total`, `currency`, `document_date` | the filename contains an invoice word (`Rechnung`, `Invoice`, `Receipt`, `Beleg`, `Quittung`), or the start of the text a phrase such as `Rechnungsnummer`, `Invoice No`, `Amount due` |
+| `contract` | `party` (one fact per party), `start_date` | the filename contains `Vertrag`, `Contract` or `AGB`, or the start of the text a phrase such as `Kündigungsfrist`, `Notice period`, `Vertragsbeginn` |
+| `other` | `topic` | everything else, images included |
 
-Neue Profile: einfach eine YAML-Datei in `src/main/resources/extraction-profiles/`
-ergänzen. PreClassifier-Heuristik muss zusätzlich erweitert werden, damit der Type
-auch aus Filename/Head erraten wird — sonst muss der LLM ihn aus der `other`-Kette
-selbst korrekt setzen.
+Each profile also lists optional facts, such as `due_date`, `invoice_number` or `notice_period`; see the
+YAML file.
 
-## Konfiguration
+The three files `image-*.yaml` in the same directory belong to image description: they set the tags per
+image sub-type (see [Kroki and Vision](kroki-vision.md)).
+
+To add a profile, put a YAML file into the directory and rebuild. Extend `PreClassifier` as well,
+otherwise nothing selects the new profile.
+
+## Configuration
 
 ```yaml
 hivemem:
   extraction:
-    enabled: true               # default
-    default-fallback-type: other
+    enabled: true                 # default
+    default-fallback-type: other  # stored when the model returns no type
 ```
 
-Extraction läuft nur mit, wenn `hivemem.summarize.enabled=true` ist.
+Extraction runs only with `hivemem.summarize.enabled=true`. With `extraction.enabled=false` every cell
+uses the profile `other`; facts are still extracted, but only its general ones.
 
-## Schema
+## Limits
 
-V0027 fügt `cells.document_type TEXT` plus partiellen Index hinzu.
-Fakten landen unverändert in der bestehenden `facts`-Tabelle (`subject = cellId`,
-`source_id = cellId`).
-
-## Bekannte Einschränkungen Phase 1
-
-- `object` ist immer `TEXT` — Datums-/Betrags-Vergleiche client-seitig
-- Kein Backfill für vor V0027 erstellte Cells
-- Drei Profile; weitere folgen iterativ
-- Bei Fakten-Schreibfehlern wird die Cell still geloggt — kein Auto-Retry
+- `object` is always text, so dates and amounts are compared by the reader.
+- Cells that already have a summary are not extracted again.
+- A fact that cannot be written is logged and skipped; there is no retry.

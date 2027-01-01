@@ -24,7 +24,7 @@ Tests use [Testcontainers](https://java.testcontainers.org/) — a `pgvector/pgv
 
 ```bash
 cd java-server
-mvn test
+./mvnw test      # needs a JDK 26 in JAVA_HOME, and Docker
 ```
 
 The exact test count changes over time; use the CI badge and workflow runs as the current source of truth.
@@ -58,8 +58,12 @@ The script builds the image, runs `docker compose up -d`, and waits for HTTP 200
 working image (compose pins the image name; earlier builds remain in the local image
 store under their image IDs).
 
-**Production** pulls a pinned release tag (e.g. `9.3.0`) from GHCR instead of building —
-bump the tag in the production compose file and `docker compose pull && docker compose
+**Settings.** The shipped compose file passes only the variables listed under `environment` to the
+container. Any other `HIVEMEM_*` variable on these pages (OAuth, Access, instincts, summarizer, OCR,
+Queen, …) has to be added there; an entry in `.env` alone does nothing.
+
+**A server that should not build** pulls a pinned release tag (e.g. `9.51.0`) from GHCR —
+set the tag in its compose file and `docker compose pull && docker compose
 up -d hivemem`.
 
 ## Migrations
@@ -68,10 +72,10 @@ Schema changes are managed by [Flyway](https://flywaydb.org/). Migrations run au
 
 Migration files live in `java-server/src/main/resources/db/migration/` using the Flyway naming convention (`V0001__description.sql`, `V0002__description.sql`, etc.).
 
-To add a new migration:
+To add a new migration, take the next free number:
 
 ```bash
-cat > java-server/src/main/resources/db/migration/V0009__my_feature.sql << 'EOF'
+cat > java-server/src/main/resources/db/migration/V0064__my_feature.sql << 'EOF'
 CREATE TABLE IF NOT EXISTS my_table (...);
 EOF
 ```
@@ -101,7 +105,7 @@ not the internal container URL. It flows verbatim into the discovery metadata (`
 `authorization_endpoint`, `token_endpoint`, …) and into the `iss` of issued tokens, so any
 mismatch fails client-side validation.
 
-Add both under the `hivemem` service's `environment:` block in `/opt/hivemem/docker-compose.yml`:
+Add both under the `hivemem` service's `environment:` block in your `docker-compose.yml`:
 
 ```yaml
 services:
@@ -115,7 +119,7 @@ Recreate only the `hivemem` service (this is an outward-facing change — get ex
 authorization first):
 
 ```bash
-cd /opt/hivemem && docker compose up -d hivemem
+docker compose up -d hivemem
 ```
 
 Verify the discovery endpoint responds with the configured issuer:
@@ -262,7 +266,7 @@ The `ConsumptionRecoverySweep` runs at startup and every 5 minutes (configurable
 
 ### Embedding backfill
 
-If the embedding service is unavailable when a cell is committed, the cell is tagged `embedding_pending` and committed without a vector. `EmbeddingBackfillService` finds all such cells every `hivemem.embedding.backfill-interval-ms` (default 5 min) and backfills their embeddings once the service recovers. Semantic search is restored within one backfill cycle — no operator action needed.
+If the embedding service is unavailable when a cell is committed, the cell is tagged `embedding_pending` and committed without a vector. `EmbeddingBackfillService` finds all such cells every `hivemem.embedding.backfill-interval-ms` (default 5 min) and backfills their embeddings once the service recovers. It runs only with `hivemem.consumption.enabled=true`. Semantic search is restored within one backfill cycle — no operator action needed.
 
 ### Verifying completeness
 
@@ -288,7 +292,7 @@ For embedding coverage, count cells with the `embedding_pending` tag — it shou
 | `hivemem.consumption.recovery-interval` | `5m` | How often the recovery sweep runs |
 | `hivemem.consumption.recovery-stale-threshold` | `30m` | How long a ledger row must be stale before it is re-staged. A `processing` row qualifies on every sweep; a `staged` row only on the startup sweep, because during normal operation a stale `staged` row is usually just waiting in the worker queue |
 | `hivemem.consumption.failed-retry-limit` | `3` | Max retry attempts for files in `failed/` before they are left there permanently |
-| `hivemem.embedding.timeout` | `30s` | HTTP timeout per embedding request |
+| `hivemem.embedding.timeout` | `5s` (`30s` in the shipped `docker-compose.yml`) | HTTP timeout per embedding request |
 | `hivemem.embedding.max-retries` | `3` | Retry attempts before the embedding request is abandoned |
 | `hivemem.embedding.retry-backoff-ms` | `500` | Base backoff (ms, exponential) between embedding retries |
 | `hivemem.embedding.backfill-interval-ms` | `300000` | How often the embedding backfill sweep runs (ms) |
@@ -406,7 +410,26 @@ curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -G \
 # skipped+failed summed across every response in the run is 0
 ```
 
-## Queen + Bees on Vistierie (the LXC host)
+## Connecting two instances (peer sync)
+
+Two instances can exchange their writes: each one sends an operation to the other when it happens and
+fetches missed ones every 60 seconds (`hivemem.sync.pull-interval-ms`). `scripts/connect-peers.sh`
+connects them once; it needs `jq` and an admin token of each side.
+
+```bash
+HIVEMEM_PEER_A_TOKEN=<admin token of A> HIVEMEM_PEER_B_TOKEN=<admin token of B> \
+  ./scripts/connect-peers.sh --a-url https://node-a.example.com --b-url https://node-b.example.com
+```
+
+Without the variables the script asks for the tokens. It creates a `writer` token on each side for the
+other one and registers both as peers. When it stops half-way, it lists what it has created so that you
+can remove it before the next try. `GET /admin/peers` lists the peers, `DELETE /admin/peers/<uuid>`
+removes one; revoke its token too.
+
+Cells, facts, links, references, blueprints, agents, diaries and the identity are exchanged. Not
+exchanged: attachments, saved searches, instincts and the alias registry of `kg_alias`.
+
+## Queen + Bees on Vistierie
 
 ### Prerequisites
 
@@ -425,8 +448,8 @@ curl -X PATCH http://vistierie:8090/admin/tenants/hivemem/budget \
   -H 'content-type: application/json' \
   -d '{"daily_cap_micros":2000000,"monthly_cap_micros":20000000}'
 
-# Set per-agent budgets for both agents
-for a in queen isolated-cell-bee; do
+# Set a budget for every agent
+for a in queen isolated-cell-bee document-separator inbox-archivist; do
   curl -X PATCH http://vistierie:8090/admin/tenants/hivemem/agents/$a/budget \
     -H "Authorization: Bearer $VISTIERIE_ADMIN_TOKEN" \
     -H 'content-type: application/json' \
@@ -434,27 +457,39 @@ for a in queen isolated-cell-bee; do
 done
 ```
 
+The summarizer and Vision calls are booked on `document-separator`. With contradiction detection
+switched on, add `contradiction-judge` and `predicate-cardinality-judge`.
+
 ### 2 — Enable the Queen in HiveMem
 
-Add the following environment variables to your HiveMem deployment and restart the container. On startup HiveMem registers `isolated-cell-bee` and then `queen` in Vistierie (idempotent; safe to restart at any time).
+Add the following environment variables to your HiveMem deployment and restart the container. On startup HiveMem registers `isolated-cell-bee`, `queen`, `document-separator` and `inbox-archivist` in Vistierie, plus the two judges when contradiction detection is on (idempotent; safe to restart at any time).
 
 ```
 HIVEMEM_QUEEN_ENABLED=true
 HIVEMEM_QUEEN_HIVEMEM_BASE_URL=http://hivemem:8421
 HIVEMEM_QUEEN_WEBHOOK_TOKEN=<strong random token>
 HIVEMEM_QUEEN_COMPLETION_WEBHOOK_TOKEN=<second strong random token>
+HIVEMEM_QUEEN_SEPARATION_WEBHOOK_TOKEN=<third one, with the consumption folder>
 HIVEMEM_QUEEN_SCHEDULE=0 0 3 * * *
 ```
 
-Use distinct, independently-rotatable tokens for `HIVEMEM_QUEEN_WEBHOOK_TOKEN` (read-only tool webhooks) and `HIVEMEM_QUEEN_COMPLETION_WEBHOOK_TOKEN` (result ingestion).
+Use distinct, independently-rotatable tokens for `HIVEMEM_QUEEN_WEBHOOK_TOKEN` (tool webhooks; two of them let the archivist move or skip an inbox cell) and `HIVEMEM_QUEEN_COMPLETION_WEBHOOK_TOKEN` (result ingestion).
 
 | Variable | Required | Description |
 |---|---|---|
 | `HIVEMEM_QUEEN_ENABLED` | Yes | Set to `true` to activate Queen + Bee registration on startup |
 | `HIVEMEM_QUEEN_HIVEMEM_BASE_URL` | Yes | Base URL HiveMem advertises to Vistierie for webhook callbacks |
-| `HIVEMEM_QUEEN_WEBHOOK_TOKEN` | Yes | Bearer token for read-only tool webhooks (`/vistierie/tools/**`) |
+| `HIVEMEM_QUEEN_WEBHOOK_TOKEN` | Yes | Bearer token for the tool webhooks (`/vistierie/tools/**`) |
 | `HIVEMEM_QUEEN_COMPLETION_WEBHOOK_TOKEN` | Yes | Bearer token for result ingestion (`/vistierie/runs/done`) |
-| `HIVEMEM_QUEEN_SCHEDULE` | Yes | Cron expression controlling how often the Queen runs (e.g. `0 0 3 * * *`) |
+| `HIVEMEM_QUEEN_SCHEDULE` | No | Cron expression controlling how often the Queen runs (default `0 0 3 * * *`) |
+| `HIVEMEM_QUEEN_SEPARATION_WEBHOOK_TOKEN` | With the consumption folder | Bearer token for `/vistierie/separation/done` |
+| `HIVEMEM_QUEEN_CONTRADICTION_WEBHOOK_TOKEN` | With contradiction detection | Bearer token for the verdicts of the two judges; the server does not start with the feature on and this token empty |
+| `HIVEMEM_QUEEN_ISOLATED_BATCH_LIMIT` | No | Cells without links per Queen run (default 20) |
+| `HIVEMEM_QUEEN_INBOX_BATCH_LIMIT` | No | Inbox cells per archivist run (default 20) |
+| `HIVEMEM_QUEEN_ARCHIVIST_SCHEDULE` | No | Cron expression of the archivist (default `0 0 4 * * *`) |
+| `HIVEMEM_QUEEN_ARCHIVIST_DEBOUNCE_SECONDS` | No | Minimum seconds between two on-demand archivist runs (default 60) |
+| `HIVEMEM_QUEEN_SEPARATOR_AGENT` | No | Name of the separator agent (default `document-separator`) |
+| `HIVEMEM_QUEEN_CALL_TIMEOUT` | No | HTTP timeout of HiveMem's calls to Vistierie in seconds (default 30) |
 | `HIVEMEM_QUEEN_VISTIERIE_ADMIN_TOKEN` | No | Vistierie admin token. When set, the Queen-Log UI shows per-run cost + LLM-call counts via `GET /admin/runs`. Unset → cost columns hidden (falls back to tenant `GET /runs`, no cost data). |
 
 ### 3 — Verify registration
@@ -464,7 +499,7 @@ curl http://vistierie:8090/agents \
   -H "Authorization: Bearer $HIVEMEM_VISTIERIE_TOKEN"
 ```
 
-Expect the response to include entries for `isolated-cell-bee` and `queen`.
+Expect the response to include the agents named above.
 
 ### 4 — Optional smoke test (manual trigger)
 

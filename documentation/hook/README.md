@@ -2,7 +2,7 @@
 
 The hook automatically injects relevant memory cells into Claude Code sessions before each prompt is processed. Claude sees past decisions, discoveries, and context without having to be explicitly asked.
 
-The hook is an **enhancement, not a replacement** for explicit `hivemem_search` / `hivemem_get_cell` tool calls. CLAUDE.md guidance still applies; the hook removes the burden of remembering to search.
+The hook is an **enhancement, not a replacement** for explicit `search` / `get_cell` tool calls. CLAUDE.md guidance still applies; the hook removes the burden of remembering to search.
 
 ## How It Works
 
@@ -85,12 +85,12 @@ There are two ways to connect Claude Code. Both call the same `POST /hooks/conte
 - Trivial prompts (fewer than 5 words, meta-phrases like `"ok"`/`"weiter"`/`"thanks"`, pure code blocks, prompts prefixed with `!nomem`) skip the search entirely.
 - Use `!mem <prompt>` to force injection on a prompt that would otherwise be skipped.
 - Within a single session, the same cell is suppressed for 5 turns after injection to prevent context bloat.
-- Injected blocks contain only L1 summaries and cell IDs — never full content. The agent fetches details on demand.
+- Injected blocks contain only L1 summaries and a source line per cell (see [Output format](output-format.md)). A cell without a summary shows the first 120 characters of its content. The agent fetches details on demand.
 - Internal failures collapse to an empty `additionalContext`. The hook never blocks the user's message.
 
 ## Disabling
 
-Remove the hook block from your `~/.claude/settings.json`, or set `hivemem.hooks.enabled: false` on the server. To keep the cell context but stop recognising rules on one machine, set `HIVEMEM_INSTINCT_CAPTURE=off` for the command hook.
+Remove the hook block from your `~/.claude/settings.json`, or set `hivemem.hooks.enabled: false` on the server (every `/hooks/context` answer is then empty). To keep the cell context but stop recognising rules on one machine, set `HIVEMEM_INSTINCT_CAPTURE=off` for the command hook. All switches for instincts: [Switching it off](../instincts.md#switching-it-off).
 
 ## Trade-offs
 

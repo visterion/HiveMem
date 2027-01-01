@@ -57,6 +57,6 @@ Cells already injected within the last `dedupWindowTurns` turns (default: 5) in 
 
 ## Stage 6 — CWD Promotion
 
-If the request includes a `cwd` (current working directory), the last path component is extracted (e.g. `/root/hivemem` → `hivemem`). Cells whose `realm`, `topic`, or `tags` contain this string are sorted to the front, even if their `score_total` is lower than other results.
+If the request includes a `cwd` (current working directory), the last path component is extracted (e.g. `/home/alice/hivemem` → `hivemem`). Cells whose `realm`, `topic`, or `tags` contain this string are sorted to the front, even if their `score_total` is lower than other results.
 
 This is a soft promotion — it reorders results but does not filter. A configurable hard realm filter is planned (see [roadmap](roadmap.md)).

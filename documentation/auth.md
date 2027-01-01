@@ -154,6 +154,7 @@ hivemem-token create <name> --role admin|writer|reader|agent|hook [--expires 90d
 hivemem-token list
 hivemem-token revoke <name>
 hivemem-token info <name>
+hivemem-token set-email <name> <email>   # identity for Cloudflare Access
 ```
 
 ### Going back to a server image without the `hook` role
@@ -218,12 +219,12 @@ Within `/mcp`, enforcement differs by tool surface (v1):
 Create a realm-scoped token with the CLI:
 
 ```bash
-hivemem-token create dracul-research-agent --role writer \
-  --write-realms dracul-research --read-realms dracul-research,dracul
+hivemem-token create research-agent --role writer \
+  --write-realms research-notes --read-realms research-notes,research
 ```
 
-This mints a `writer` token that can read the `dracul-research` and `dracul` realms but
-write only to `dracul-research`. Realm names passed via `--read-realms`/`--write-realms`
+This mints a `writer` token that can read the `research-notes` and `research` realms but
+write only to `research-notes`. Realm names passed via `--read-realms`/`--write-realms`
 are comma-separated, lowercased, and spaces are turned into dashes to match server-side
 normalization. After normalization each realm must match `^[a-z0-9-]+$` — this allowlist is
 enforced identically by the CLI and by the token-creation API, so odd/empty realm strings
@@ -319,13 +320,11 @@ guarded paths never emit this header.
   past Spring's forwarded-header rewriting), so rotating `X-Forwarded-For` headers cannot evade
   the lockout. The trackers are Caffeine-bounded (entries expire with the ban window, capped
   size), so high-cardinality sources cannot grow the heap.
-  - **Behind the Cloudflare Tunnel** (production), the TCP peer is loopback for every external
+  - **Behind a Cloudflare Tunnel**, the TCP peer is loopback for every external
     request, so `hivemem.security.trusted-proxy` (default `true`, env `HIVEMEM_TRUSTED_PROXY`)
     makes both limiters key on the tunnel-injected `CF-Connecting-IP` header instead — that
     header cannot be spoofed by a client going through the tunnel, unlike `X-Forwarded-For`.
     Set it to `false` for deployments with no trusted reverse proxy in front (e.g. direct LAN
     access), which falls back to the raw TCP peer address.
-- **Audit log** — every request logged to `/data/audit.log`
 - **Timing-safe** — token comparison uses SHA-256 hash lookup, not string comparison
-- **Path traversal protection** — file import restricted to `/data/imports` and `/tmp`
 - **Tool call enforcement** — `tools/call` checked against role permissions, not just `tools/list` filtering

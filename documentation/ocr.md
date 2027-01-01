@@ -6,8 +6,8 @@ turns it into a curated summary that is embedded for semantic search.
 
 ## Why OCR matters
 
-Most PDFs that arrive in HiveMem from a personal-document workflow (Briefkasten-Scans,
-Steuerbescheide, Verträge, Rechnungsfotos) have **no text layer** — they're images
+Most PDFs that arrive in HiveMem from a personal-document workflow (scanned letters,
+tax notices, contracts, photographed invoices) have **no text layer** — they're images
 inside a PDF wrapper. Without OCR, `PDFTextStripper` returns an empty string, the
 cell's content falls back to the filename, and the document becomes invisible to
 search. OCR fixes that structurally.
@@ -16,7 +16,7 @@ search. OCR fixes that structurally.
 
 1. PDF is uploaded; `PdfAttachmentParser` runs `PDFTextStripper`.
 2. `ScanDetector` flags the PDF as scan-like when avg chars per page < 50.
-3. The cell is created with the filename as content and tagged `ocr_pending`.
+3. The cell is created with the little text there is, or the filename, as content and tagged `ocr_pending`.
 4. `OcrRequestedEvent` fires after commit. `OcrService` (async) downloads the PDF,
    rasterizes each page at the configured DPI (`render-dpi`, default 300), runs
    `tesseract -l deu+eng --psm 1` per page, and aggregates the text with `[page=N]`
@@ -30,9 +30,9 @@ search. OCR fixes that structurally.
    (`valid_until = now()`) instead of being revised.
 5. `WriteToolService.reviseCell` writes the OCR text into the cell — and carries the
    `cell_attachments` link to the new revision, so the OCR'd current cell stays linked
-   to its source PDF. The summarizer then takes over (it sees long content + no
-   summary, fires Claude Haiku, writes a summary, and the embedding is recomputed
-   against the summary).
+   to its source PDF. The text is embedded at once when it fits the embedding backend's
+   character cap (8000 by default). The summarizer then takes over for text above 500 characters
+   and writes a summary, which is what gets embedded when the text is longer than the cap.
 
 ## Enabling
 
@@ -43,23 +43,23 @@ Both features should be enabled together for the full pipeline:
     HIVEMEM_VISTIERIE_BASE_URL=http://vistierie:8090
     HIVEMEM_VISTIERIE_TOKEN=<tenant token>
 
-OCR alone (without the summarizer) gives you searchable raw text via the keyword
-index but not via semantic embedding for long cells. Both together is the full
+OCR alone (without the summarizer) gives you text that keyword search finds, and semantic search
+too unless it is longer than the embedding backend's character cap. Both together is the full
 experience.
 
 ## Configuration reference
 
 | Property | Default | Purpose |
 |----------|---------|---------|
-| `hivemem.ocr.enabled` | `false` | Master switch |
-| `hivemem.ocr.tesseract-path` | `tesseract` | Path to the binary (env-PATH lookup) |
-| `hivemem.ocr.languages` | `deu+eng` | Tesseract `-l` argument |
-| `hivemem.ocr.scan-detection-threshold` | `50` | Min avg chars/page to be "not a scan" |
-| `hivemem.ocr.render-dpi` | `300` | DPI for page rasterization |
-| `hivemem.ocr.call-timeout-seconds` | `60` | Per-page tesseract timeout |
-| `hivemem.ocr.backfill-interval` | `PT1H` | Backfill scheduler interval (ISO-8601, env: `HIVEMEM_OCR_BACKFILL_INTERVAL`) |
-| `hivemem.ocr.backfill-batch-size` | `5` | Cells per backfill run |
-| `hivemem.ocr.max-pages` | `50` | Hard cap on pages OCR'd per PDF |
+| `hivemem.ocr.enabled` (`HIVEMEM_OCR_ENABLED`) | `false` | Master switch |
+| `hivemem.ocr.tesseract-path` (`HIVEMEM_TESSERACT_PATH`) | `tesseract` | Path to the binary (env-PATH lookup) |
+| `hivemem.ocr.languages` (`HIVEMEM_OCR_LANGUAGES`) | `deu+eng` | Tesseract `-l` argument |
+| `hivemem.ocr.scan-detection-threshold` (`HIVEMEM_OCR_SCAN_THRESHOLD`) | `50` | Min avg chars/page to be "not a scan" |
+| `hivemem.ocr.render-dpi` (`HIVEMEM_OCR_DPI`) | `300` | DPI for page rasterization |
+| `hivemem.ocr.call-timeout-seconds` (`HIVEMEM_OCR_TIMEOUT`) | `60` | Per-page tesseract timeout |
+| `hivemem.ocr.backfill-interval` (`HIVEMEM_OCR_BACKFILL_INTERVAL`) | `PT1H` | Backfill scheduler interval (ISO-8601) |
+| `hivemem.ocr.backfill-batch-size` (`HIVEMEM_OCR_BATCH`) | `5` | Cells per backfill run |
+| `hivemem.ocr.max-pages` (`HIVEMEM_OCR_MAX_PAGES`) | `50` | Hard cap on pages OCR'd per PDF |
 | `hivemem.ocr.vision-fallback-enabled` | `false` | Use the Vistierie Vision route to re-OCR pages where Tesseract output is sparse |
 | `hivemem.ocr.vision-fallback-min-chars-per-page` | `30` | Threshold below which a page is sent to Vision |
 | `hivemem.ocr.vision-fallback-max-pages-per-doc` | `20` | Hard cap on Vision-OCR'd pages per document |
@@ -81,9 +81,9 @@ Or extend the Dockerfile in your fork. Then set `HIVEMEM_OCR_LANGUAGES=deu+eng+f
 ## Performance expectations
 
 - Per page: 1-3 s on modest hardware (CPU-bound).
-- Backfill of an existing 1000-page archive: hours, not seconds. The hourly
-  scheduler with `backfill-batch-size=5` processes ~120 pages/hour at the default
-  DPI.
+- New uploads are processed right away. The backfill for what was missed takes
+  `backfill-batch-size` documents per run, so 5 documents an hour by default: raise it for a large
+  archive.
 
 ## Monitoring
 
@@ -110,10 +110,11 @@ fallback (see below).
 **`ocr_pending` stuck on many cells:** check application logs for tesseract
 errors, or whether the attachment can be downloaded from SeaweedFS.
 
-**PDF is password-protected:** PDFBox throws on load; cell gets `ocr_failed`.
-Operator must remove the password externally.
+**PDF is password-protected:** it cannot be read at upload, so it is not recognised as a scan either.
+The cell keeps the filename as content, without an error tag. Remove the password and upload the file
+again.
 
-## Vision-OCR fallback (Phase 2)
+## Vision-OCR fallback
 
 For pages where Tesseract returns sparse text (tables, whiteboard photos,
 handwritten notes, skewed scans), `OcrService` can re-run the rasterized PNG
@@ -157,11 +158,9 @@ zero cost and is booked as `0.00`, so it does not consume the cap at all (see
 (typed-text scans). Enable for receipts, tax notices, table-heavy invoices,
 and whiteboard photos where Tesseract regularly returns near-empty pages.
 
-## Limits and what's next
+## Limits
 
-Phase 2 covers the Tesseract→Vision page-level fallback for PDFs (this
-document). Per-realm provider routing (e.g., `legal` realm forced to local
-Ollama, never to anthropic-api) still depends on item I (provider abstraction).
-Until then, enabling the Vision fallback sends all eligible pages to the
+The Vision fallback is one switch for the whole instance; there is no routing per
+realm. Enabling it sends all eligible pages to the
 configured Vistierie gateway — do not enable it on instances that hold
 data which must stay local.

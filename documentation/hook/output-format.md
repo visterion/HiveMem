@@ -5,12 +5,23 @@ The hook returns an `additionalContext` block injected transparently into the Cl
 ```xml
 <hivemem_context turn="3">
 Relevant (summaries only — use hivemem_get_cell for details):
-- Phase 3 plan: SDK wrapper, 4 weeks (id: 11111111-1111-1111-1111-111111111111)
-- bge-m3 setup on prod server (id: 22222222-2222-2222-2222-222222222222)
+- SDK wrapper planned for phase 3, four weeks
+  [Quelle: work/sdk · Cell 11111111 · 2026]
+- The embedding model needs 2 GB of memory
+  [Quelle: work/embeddings · Model card — https://example.com/model-card]
 </hivemem_context>
 ```
 
-**Summaries only** — full cell content is available via `hivemem_get_cell` using the IDs in the injected block. The agent fetches details on demand.
+Each cell takes two lines: its summary, then a source line (the label `Quelle` is fixed). The source line holds `realm/topic` and then
+
+- the first 8 characters of the cell id and the year of `valid_from`, or
+- when a reference is linked to the cell, that reference's title and URL instead.
+
+A cell without a summary shows the first 120 characters of its content.
+
+**Summaries only** — the full content is available through the `get_cell` tool (the block calls it `hivemem_get_cell`). That tool needs the full cell id, which the block does not show: the agent finds the cell again with `search`, or a client takes the id from `citedSources`.
+
+The answer also has a top-level field `citedSources`, one entry per injected cell: `cellId` (full id), `realm`, `topic`, `year`, `referenceTitle`, `referenceUrl`.
 
 The `turn` attribute reflects the current session turn count, used by the dedup window.
 

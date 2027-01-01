@@ -36,7 +36,7 @@ The `issuer` MUST be the exact URL the client reaches the discovery endpoint at 
 mismatch will fail validation in Claude.ai.
 
 Only `enabled` and `issuer` are required — the remaining keys have sensible defaults
-(shown above). In production these two are wired to environment variables:
+(shown above). These two also have environment variables:
 `HIVEMEM_OAUTH_ENABLED=true` and `HIVEMEM_OAUTH_ISSUER=https://hivemem.example.com`. See
 [Operations → Enabling OAuth](operations.md#enabling-oauth-mcp-custom-connectors) for the
 docker-compose deploy step.
@@ -122,7 +122,7 @@ cloudflared tunnel route dns hivemem hivemem.example.com
 # Configure the tunnel:
 cat > ~/.cloudflared/config.yml <<EOF
 tunnel: <tunnel-uuid-from-create>
-credentials-file: /root/.cloudflared/<tunnel-uuid>.json
+credentials-file: /home/alice/.cloudflared/<tunnel-uuid>.json
 ingress:
   - hostname: hivemem.example.com
     service: http://localhost:8421
@@ -148,7 +148,7 @@ labels differ; the wording uses Claude.ai as the example client.
 5. The client POSTs to `/oauth/register` (Dynamic Client Registration, RFC 7591)
    to obtain a `client_id`
 6. The client redirects you to `/oauth/authorize` — log in to HiveMem in your
-   browser via the existing web-UI session if you are not already
+   browser if you are not already (web-UI session, or Cloudflare Access in Access mode)
 7. `/oauth/authorize` renders a **consent screen** showing the requesting client
    and the scope being granted; a session-bound one-time CSRF token guards the
    confirmation. Only after you approve (POST `action=approve`) is an
@@ -222,10 +222,12 @@ re-authorize.
 This frustrates attacks where an attacker has stolen a refresh token: the
 moment the legitimate client uses it, the chain compromise is detected.
 
-### OAuth-issued tokens cap at WRITER
+### OAuth-issued tokens cap at `writer`
 
-OAuth-issued access tokens are capped at the `WRITER` role even when the
-underlying api_token row has role `admin` or `agent`. A connector session can
+An OAuth-issued access token gets the smaller of the granted scope and the role of the
+underlying api_token row, and never more than `writer`: `admin` becomes `writer`, `agent` stays
+`agent` (its writes stay pending), `reader` stays `reader`, and a `hook` token is refused. With the
+scope `read` alone every one of them is a `reader`. A connector session can
 read and write knowledge, but cannot create new tokens, manage agents, or
 touch admin-only endpoints. This limits blast radius if a Claude.ai session
 is compromised.
@@ -256,7 +258,7 @@ obtain a `client_id`. This is acceptable because:
 
 - No `client_secret` is issued — registration alone confers no power
 - The authorization code flow still requires a logged-in HiveMem user to
-  approve the request via the standard web-UI session
+  approve the request in the browser
 
 For multi-tenant or higher-stakes deployments, set
 `dynamic-client-registration-enabled: false` and pre-provision clients

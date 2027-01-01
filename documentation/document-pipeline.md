@@ -17,14 +17,16 @@ deep-dive page; this one stitches them together and links out.
 | Door | Trigger | Auth | Initial cell status | `source` prefix | Deep dive |
 |---|---|---|---|---|---|
 | **Consumption folder** | `ConsumptionWatcher` polls a watched directory and ingests stable files | none (filesystem) | `committed` | `consumption:` | [consumption.md](consumption.md) |
-| **REST upload** | `POST /api/attachments` (multipart) | WRITER role | `pending` | `attachment:` | [tools.md](tools.md#attachments) |
+| **REST upload** | `POST /api/attachments` (multipart) | signed-in human with the `writer`, `agent` or `admin` role | `pending` | `attachment:` | [tools.md](tools.md#attachments) |
 
 Both doors converge on the same method — `AttachmentService.ingest(...)` — so
-everything from step 1 onward is identical regardless of how the file arrived.
+everything from step 1 onward is identical regardless of how the file arrived. The MCP tool
+`upload_attachment` uses it too (Base64, at most 2 MB of it, status `pending`).
 
 ## The shared ingest core
 
-`AttachmentService.ingest` runs as a single transaction:
+`AttachmentService.ingest` first does everything that touches the network (upload, embedding), then
+writes all rows in one database transaction:
 
 1. **Stream + hash.** The bytes are streamed to a temp file while a SHA-256 is
    computed in one pass.
@@ -43,11 +45,14 @@ everything from step 1 onward is identical regardless of how the file arrived.
    attachment row is **reactivated** (idempotent — clears any soft-delete, fills
    in a missing thumbnail) and the original upload is skipped. Otherwise the
    original + thumbnail are uploaded to **SeaweedFS** and a new `attachments`
-   row is inserted.
+   row is inserted. For a known file the new cell takes over the text that OCR or Vision already
+   produced, so those steps are not paid for twice.
 5. **Create the extraction cell.** Cell content is the extracted text, or the
    filename as a fallback. The content is embedded (`EmbeddingClient`) and a
    `cells` row is created in the target realm with the entry-point status/source
-   above.
+   above. When the embedding service is down, the cell is stored without an embedding and tagged
+   `embedding_pending`; a backfill fills it in later. That backfill runs only with
+   `hivemem.consumption.enabled=true`.
 6. **Route for enrichment** (see next section).
 7. **Link** the cell to the attachment (`cell_attachments`, `extraction_source = true`)
    and, if a `cell_id` was supplied on upload, open a `related_to` tunnel to it.
@@ -63,7 +68,7 @@ a Spring event that an async listener consumes. The cell is tagged with a
 |---|---|---|---|---|---|
 | 1 | `scanLikely` is true | `ocr_pending` | `OcrRequestedEvent` → `OcrService` | Rasterize pages → Tesseract OCR (→ optional Vision fallback) → revise cell with extracted text | [ocr.md](ocr.md) |
 | 2 | MIME is `image/*` | `vision_pending` | `VisionDescriptionRequestedEvent` → `AttachmentEnrichmentService` | LLM describes the image, classifies its sub-type, revises the cell | [kroki-vision.md](kroki-vision.md) |
-| 3 | MIME is a Kroki diagram type | `kroki_pending` | `ThumbnailRequestedEvent` → `AttachmentEnrichmentService` | Render the diagram to a PNG thumbnail | [kroki-vision.md](kroki-vision.md) |
+| 3 | MIME is a Kroki diagram type and there is no thumbnail yet | `kroki_pending` | `ThumbnailRequestedEvent` → `AttachmentEnrichmentService` | Render the diagram to a PNG thumbnail | [kroki-vision.md](kroki-vision.md) |
 | 4 | Content is long enough to need a summary | `needs_summary` | `CellNeedsSummaryEvent` → summarizer | Summarize + extract typed facts | [summarizer.md](summarizer.md) · [extraction.md](extraction.md) |
 | — | none of the above | _(none)_ | — | Cell is already complete | — |
 
@@ -136,6 +141,7 @@ lifecycle, are documented in **[consumption.md](consumption.md)**.
 | `attachments` | one row per unique file (hash, MIME, size, SeaweedFS keys, soft-delete) |
 | `cell_attachments` | cell ↔ attachment links (`extraction_source` marks the auto-created cell) |
 | `cells` | the searchable knowledge cell (content, embedding, realm, status, tags) |
+| `consumption_file` | one row per file seen in the consumption folder (hash, state, attempts) |
 | `consumption_jobs` | multi-page separation batch lifecycle (`awaiting` → `done`/`failed`) |
 
 Binary originals and thumbnails live in **SeaweedFS** (S3-compatible); the
@@ -143,6 +149,7 @@ database stores only metadata and the object keys.
 
 ## Related pages
 
+- [Inbox Archivist](archivist.md) — files enriched cells from the `inbox` realm
 - [Consumption Folder](consumption.md) — folder ingest, multi-page split, reassembly, reconcile
 - [OCR](ocr.md) — Tesseract pipeline, Vision fallback, backfill
 - [Kroki + Vision](kroki-vision.md) — image description, diagram thumbnails, budget caps

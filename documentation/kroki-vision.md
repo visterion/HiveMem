@@ -1,61 +1,66 @@
-# Kroki-Render + Vision-Bildbeschreibung (Phase 1)
+# Kroki Rendering and Image Description
 
-Async-Anreicherung nach Attachment-Upload:
+Two enrichment steps that run after an upload, in the background:
 
-- **Kroki:** Diagramm-Quelltexte (Mermaid, PlantUML, Graphviz, D2) werden zu PNG-Thumbnails gerendert und in SeaweedFS unter `s3_key_thumbnail` abgelegt.
-- **Vision:** Bilder (image/jpeg|png|gif|webp) erhalten eine KI-Bildbeschreibung über Vistieries `/llm/vision`; HiveMem gibt kein Modell vor — welches Modell antwortet, entscheidet Vistierie und meldet es im Response zurück. Der Cell-Content wird von „Dateiname" auf KI-Beschreibung revidiert.
+- **Kroki:** the source of a diagram (Mermaid, PlantUML, Graphviz, D2) is rendered to a PNG thumbnail
+  and stored in SeaweedFS under `s3_key_thumbnail`.
+- **Vision:** an image (`image/jpeg`, `image/png`, `image/gif`, `image/webp`) gets a sub-type and a
+  description or transcription through Vistierie's `/llm/vision`. HiveMem names no model; Vistierie
+  chooses one and reports it back. The cell's content changes from the filename to the description. The
+  sub-types and their tags are listed in [Image sub-types](vision.md#image-sub-types-since-2026-05-02).
 
 ## Pipeline
 
 ```
-Cell mit Tag kroki_pending oder vision_pending
+Cell tagged kroki_pending or vision_pending
   → AttachmentEnrichmentService
-      Kroki:   KrokiClient.render → SeaweedFs.uploadBytes → AttachmentRepository.updateThumbnailKey
-      Vision:  VisionBudgetTracker.canSpend → VisionClient.describe → WriteToolService.reviseCell
-                                            → vision_usage += cost
-      → Cell-Tag entfernen
+      Kroki:   KrokiClient.render → SeaweedFS upload → attachments.s3_key_thumbnail
+      Vision:  daily budget left? → VisionClient.describeImage → cell revised, tags set
+                                  → cost booked in vision_usage
+      → pending tag removed
 
-Backfill (stündlich) für offene Pending-Tags.
+An hourly backfill takes up what is still pending.
 ```
 
-## Konfiguration
+## Configuration
 
-```yaml
-hivemem:
-  attachment:
-    kroki-url: ${HIVEMEM_KROKI_URL:}                # leer = Kroki deaktiviert
-    kroki-timeout-seconds: 10
-    kroki-backfill-interval: PT1H                   # ISO-8601 (env: HIVEMEM_KROKI_BACKFILL_INTERVAL)
-    vistierie-base-url: ${HIVEMEM_VISTIERIE_BASE_URL:http://vistierie:8090}
-    vistierie-token: ${HIVEMEM_VISTIERIE_TOKEN:}    # leer = Vision deaktiviert
-    vision-agent-name: document-separator           # Vistierie-Agent, dem die Calls verrechnet werden
-    vision-timeout-seconds: 30
-    vision-daily-budget-usd: 1.0                    # Einheit ist EUR — das `usd` im Namen ist historisch
-    vision-backfill-interval: PT1H                  # ISO-8601 (env: HIVEMEM_VISION_BACKFILL_INTERVAL)
-    vision-max-input-bytes: 5242880                 # 5 MB
-```
+Properties under `hivemem.attachment.*`:
 
-## Schema
+| Property | Environment variable | Default | Purpose |
+|---|---|---|---|
+| `kroki-url` | `HIVEMEM_KROKI_URL` | empty | Address of the Kroki service. Empty = no rendering. |
+| `kroki-timeout-seconds` | `HIVEMEM_KROKI_TIMEOUT_SECONDS` | `10` | HTTP timeout of one rendering |
+| `kroki-backfill-interval` | `HIVEMEM_KROKI_BACKFILL_INTERVAL` | `PT1H` | ISO-8601 duration |
+| `vistierie-base-url` | `HIVEMEM_VISTIERIE_BASE_URL` | `http://vistierie:8090` | Model gateway |
+| `vistierie-token` | `HIVEMEM_VISTIERIE_TOKEN` | empty | Tenant token. Empty = no image description. |
+| `vision-agent-name` | — | `document-separator` | Vistierie agent the calls are booked on |
+| `vision-timeout-seconds` | `HIVEMEM_VISION_TIMEOUT_SECONDS` | `30` | HTTP timeout of one call |
+| `vision-daily-budget-usd` | — | `1.0` | Cap per UTC day, in **EUR** (the `usd` is historical), see [Cost logging](vision.md#cost-logging) |
+| `vision-backfill-interval` | `HIVEMEM_VISION_BACKFILL_INTERVAL` | `PT1H` | ISO-8601 duration |
+| `vision-max-input-bytes` | — | `5242880` | Largest image that is sent (5 MB) |
 
-V0028 fügt `vision_usage` (Daily-Cost-Cap-Tracker) hinzu. Thumbnails landen in der bestehenden `attachments.s3_key_thumbnail`-Spalte (V0023).
+`HIVEMEM_VISTIERIE_TOKEN` is shared with the summarizer and the Queen: on an instance with attachments,
+setting it switches image description on, and uploaded images then go to the model provider.
 
 ## Tags
 
-| Tag | Bedeutung |
+| Tag | Meaning |
 |---|---|
-| `kroki_pending` | Render läuft / wartet auf Backfill |
-| `kroki_failed` | Kroki hat Diagramm-Quelltext zurückgewiesen — kein Auto-Retry |
-| `vision_pending` | Vision-Call wartet (Event oder Backfill) |
-| `vision_throttled` | 429 — wird beim nächsten Backfill neu versucht |
-| `vision_failed` | Bild zu groß oder unsupported — kein Auto-Retry |
+| `kroki_pending` | Waiting for the rendering or the backfill |
+| `kroki_failed` | Kroki refused the source; not retried |
+| `vision_pending` | Waiting for the call or the backfill. After a rate limit (429), a timeout or a provider error the tag stays and the next backfill tries again. |
+| `vision_failed` | The image is too large, its type is not supported, or the answer was empty; not retried |
 
-## MIME-Type-Erkennung
+## File types
 
-Multipart-Uploads liefern oft `text/plain` für `.mmd`/`.puml`/`.dot`/`.gv`/`.d2`-Dateien. `MimeTypeResolver` re-mapped den MIME basierend auf der Dateiendung, bevor der Parser-Dispatch greift.
+Uploads often declare `.mmd`, `.mermaid`, `.puml`, `.plantuml`, `.dot`, `.gv` and `.d2` files as
+`text/plain`. `MimeTypeResolver` maps them by their extension before a parser is chosen.
 
-## Bekannte Einschränkungen
+## Limits
 
-- 4 Kroki-Formate (Mermaid, PlantUML, Graphviz, D2). Weitere lassen sich durch reines Erweitern von `KrokiClient.MIME_TO_FORMAT` ergänzen.
-- Vision-Call > `vision-max-input-bytes` (default 5 MB) wird als `vision_failed` markiert, kein Resize-Fallback.
-- Kroki braucht externen Service (z.B. `yuzutech/kroki` Docker-Image lokal).
-- `kroki_failed` und `vision_failed` werden nie automatisch entfernt — manuelle Bereinigung nötig.
+- Four diagram formats. Another one needs an entry in `KrokiClient.MIME_TO_FORMAT` and, for its
+  file extension, one in `MimeTypeResolver`.
+- An image above `vision-max-input-bytes` is not scaled down; it gets `vision_failed`.
+- Kroki is an external service, for example the `yuzutech/kroki` image. The shipped
+  `docker-compose.yml` does not contain it.
+- `kroki_failed` and `vision_failed` are never removed automatically.

@@ -4,7 +4,7 @@
 graph TB
     Client["Claude / MCP Client"]
 
-    subgraph Container["Docker Container (eclipse-temurin:25-jre)"]
+    subgraph Container["Docker Container (eclipse-temurin:26-jre)"]
         Auth["AuthFilter<br/><i>Token auth + role check + rate limit</i>"]
         ToolGate["ToolPermissionService<br/><i>Filter tools/list by role</i>"]
         Identity["Identity Injection<br/><i>created_by from token</i>"]
@@ -234,6 +234,7 @@ Configuration (`hivemem.geocoding.*`):
 | `hivemem.geocoding.enabled` | `true` | Master switch for reverse-geocoding |
 | `hivemem.geocoding.base-url` | `https://nominatim.openstreetmap.org` | Reverse-geocode endpoint |
 | `hivemem.geocoding.user-agent` | `HiveMem/1.0 (+https://github.com/visterion/hivemem)` | Required by Nominatim usage policy |
+| `hivemem.geocoding.timeout-seconds` | `10` | HTTP timeout of one lookup |
 
 ### Saved searches
 
@@ -310,7 +311,7 @@ Free-text `subject` values on `facts` fragment easily ("Acme Inc." vs "Acme" vs 
 
 Once an alias is registered, subject resolution runs on both sides of the KG API: on the write path, `kg_add` resolves its incoming `subject` through the registry before insert, so a fact written under a known alias lands on the canonical subject automatically; on the read path, `entity_overview` resolves a queried subject the same way (including its `depth=quick` facts-only mode), so looking up any alias surfaces the canonical entity's facts. The `pg_trgm` extension (added alongside `kg_entity` in migration V0038) powers `data_quality_report`'s `potential_conflicts` section, which flags predicates with multiple distinct active subjects and ranks candidate subject pairs by trigram similarity — the discovery half of the canonicalization workflow, paired with `kg_alias` as the fix.
 
-**Limitation:** the `kg_entity` alias registry itself is not propagated via the op-log/sync stream — only the resulting fact invalidate/add ops from `kg_alias`'s retro-migration are synced. On a multi-instance deployment, a peer whose registry hasn't been separately synced would not canonicalize its own new writes through that alias. Current production is single-instance, so this is a known follow-up rather than an active bug.
+**Limitation:** the `kg_entity` alias registry itself is not propagated via the op-log/sync stream — only the resulting fact invalidate/add ops from `kg_alias`'s retro-migration are synced. On a multi-instance deployment, a peer whose registry hasn't been separately synced would not canonicalize its own new writes through that alias. A single instance is not affected.
 
 ## Web UI graph data
 
@@ -362,13 +363,13 @@ Every HiveMem tool is mapped to a specific role to ensure least privilege. Write
 | Category | Tools | Access Role | Data Flow | HITL Required? | Description |
 |---|---|---|---|---|---|
 | **Search** | `search`, `search_kg`, `entity_overview`, `time_machine`, `facet_count` | `reader` | Read Only | No | 6-signal semantic & keyword search. `search` supports optional `tags` (match-ANY array) and `status` filters. `facet_count` returns aggregate counts grouped by `tag`/`status`/`realm`/`year`/`signal`, plus `fact:<predicate>` fields (allow-listed: `vendor`, `party`, `amount_total`, `value_per_period`, `document_date`, `due_date`, `invoice_number`, `contract_number`). |
-| **Read** | `status`, `get_cell`, `list`, `traverse`, `wake_up`, `get_blueprint`, `history`, `pending_approvals`, `reading_list`, `list_agents`, `diary_read`, `list_attachments`, `get_attachment_info`, `list_media` | `reader` | Read Only | No | Navigation and context retrieval. `get_cell` supports `include=['confidence']` for the per-document average fact confidence (nullable). |
-| **Write** | `add_cell`, `kg_add`, `kg_invalidate`, `revise_cell`, `revise_fact`, `reclassify`, `update_identity`, `update_blueprint`, `upload_attachment`, `saved_searches`, `manage_tags` | `agent` | Propose Change | Yes (for Agents) | Append-only knowledge capture; tag management; saved-search persistence (the action-multiplexed `saved_searches` tool covers save/list/delete — listing is now `writer`-only). |
-| **Tunnels** | `add_tunnel`, `remove_tunnel` | `agent` | Link Discovery | Yes | Cell-to-cell semantic linking. |
+| **Read** | `status`, `get_cell`, `list`, `traverse`, `wake_up`, `get_blueprint`, `history`, `pending_approvals`, `reading_list`, `list_agents`, `diary_read`, `list_attachments`, `get_attachment_info`, `list_media`, `list_documents`, `list_cell_ids`, `blueprints_missing`, `data_quality_report`; `contradictions` and `instincts` when their feature is on | `reader` | Read Only | No | Navigation and context retrieval. `get_cell` supports `include=['confidence']` for the per-document average fact confidence (nullable). |
+| **Write** | `add_cell`, `kg_add`, `kg_invalidate`, `revise_cell`, `revise_fact`, `reclassify`, `update_identity`, `update_blueprint`, `upload_attachment`, `saved_searches`, `manage_tags`, `kg_rename_predicate`, `kg_alias`, `reject_cell` | `writer`, `agent` | Propose Change | Yes (for Agents) | Append-only knowledge capture; tag management; saved-search persistence (the action-multiplexed `saved_searches` tool covers save/list/delete — listing is now `writer`-only). |
+| **Tunnels** | `add_tunnel`, `remove_tunnel` | `writer`, `agent` | Link Discovery | Yes (for Agents) | Cell-to-cell semantic linking. |
 | **Approval** | `approve_pending` | `admin` | Commit Change | Yes | Batch approve or reject pending agent writes. |
-| **Agent** | `register_agent`, `list_agents`, `diary_write`, `diary_read` | `admin` | Fleet Management | Yes | Autonomous fleet orchestration. |
-| **References** | `add_reference`, `link_reference`, `reading_list` | `agent` | Metadata | No | Source and citation tracking. |
-| **Admin** | `health`, `queen_runs`, `queen_run_detail`, `archivist_log`, `consumption_queue`, `consumption_retry` | `admin` | System Management | Yes | DB connection, extensions, counts, disk. `queen_runs`/`queen_run_detail` fetch Queen/Bee run history and event timelines from Vistierie. `consumption_queue` reports the scan ingest review queue (failed files, degraded batches, stalled rows, reconciliation counters); `consumption_retry` re-stages one scan file by its content hash. |
+| **Agent** | `register_agent`, `diary_write` (`list_agents` and `diary_read` are in the Read row) | `writer`, `agent` | Fleet Management | No | Agent registry and diaries. |
+| **References** | `add_reference`, `link_reference` | `writer`, `agent` | Metadata | No | Source and citation tracking. |
+| **Admin** | `health`, `queen_runs`, `queen_run_detail`, `archivist_log`, `consumption_queue`, `consumption_retry`; `resolve_contradiction`, `predicate_cardinality` and `instinct_update` when their feature is on | `admin` | System Management | Yes | DB connection, extensions, counts, disk. `queen_runs`/`queen_run_detail` fetch Queen/Bee run history and event timelines from Vistierie. `consumption_queue` reports the scan ingest review queue (failed files, degraded batches, stalled rows, reconciliation counters); `consumption_retry` re-stages one scan file by its content hash. |
 
 ## Configuration
 
@@ -382,15 +383,24 @@ Every HiveMem tool is mapped to a specific role to ensure least privilege. Write
 | `HIVEMEM_DB_CONNECTION_TIMEOUT_MS` | `10000` | Hikari connection-acquisition timeout (ms) — fail fast when the pool is saturated |
 | `SESSION_COOKIE_SECURE` | `true` | `Secure` flag on the session cookie; set `false` only for plain-HTTP local setups |
 | `HIVEMEM_EMBEDDING_URL` | `http://localhost:8081` | URL of the external embeddings service |
-| `HIVEMEM_EMBEDDING_TIMEOUT` | `PT30S` | HTTP timeout per embedding request (ISO 8601 duration) |
+| `HIVEMEM_EMBEDDING_TIMEOUT` | `PT5S` (`PT30S` in the shipped `docker-compose.yml`) | HTTP timeout per embedding request (ISO 8601 duration) |
 | `HIVEMEM_EMBEDDING_MAX_RETRIES` | `3` | Retry attempts before abandoning an embedding request |
 | `HIVEMEM_EMBEDDING_RETRY_BACKOFF_MS` | `500` | Base backoff (ms, exponential) between embedding retries |
+| `HIVEMEM_EMBEDDING_CACHE_MAX_ENTRIES` | `500` | Entries of the in-memory cache of recent embeddings |
+| `HIVEMEM_EMBEDDING_CACHE_TTL` | `PT10M` | How long such an entry is used |
 | `HIVEMEM_EMBEDDING_BACKFILL_INTERVAL_MS` | `300000` | Embedding backfill sweep interval (ms) |
 | `HIVEMEM_EMBEDDING_BACKFILL_BATCH_SIZE` | `50` | Max cells per embedding backfill sweep |
 | `HIVEMEM_CONSUMPTION_RECOVERY_INTERVAL` | `5m` | How often the consumption recovery sweep runs |
 | `HIVEMEM_CONSUMPTION_RECOVERY_STALE_THRESHOLD` | `30m` | Age at which a stalled ledger entry is re-staged. Applies to `processing` rows on every sweep; `staged` rows are re-staged by the startup sweep only (see the recovery-sweep section below) |
 | `HIVEMEM_CONSUMPTION_FAILED_RETRY_LIMIT` | `3` | Max retries for files in `failed/` before they are left permanently |
+| `HIVEMEM_POPULARITY_REFRESH_INTERVAL` | `PT1H` | How often the popularity signal is recomputed from the access log |
 | `SERVER_PORT` | `8421` | Port for the MCP server |
+
+The other settings are on the page of their feature: [hooks and instincts](hook/configuration.md),
+[OAuth and Cloudflare Access](operations.md#enabling-oauth-mcp-custom-connectors),
+[attachments](operations.md#attachment-storage-seaweedfs), [Vision and Kroki](kroki-vision.md),
+[OCR](ocr.md), [summarizer](summarizer.md), [consumption folder](consumption.md),
+[Queen and Bees](operations.md#queen--bees-on-vistierie), [backup](backup.md).
 
 ### `ranked_search` PostgreSQL function
 
@@ -402,7 +412,7 @@ The document-chunking feature (see [Document chunking sweep](#document-chunking-
 
 `search` combines six signals (semantic, keyword, recency, importance, popularity, graph_proximity) into a `score_total`. The weight vector is chosen by the `profile` param — a fixed preset (`balanced` (default) | `semantic` | `recent` | `important` | `keyword`), where `balanced` carries the same values as the baseline `hivemem.search.weights` defaults (semantic 0.20, keyword 0.25, recency 0.15, importance 0.15, popularity 0.15, graph_proximity 0.10). The legacy per-call `weight_*` params are soft-deprecated but still override individual weights when present.
 
-`confidence_level` is computed **relative to the returned result-set**, not against absolute cutoffs. For each query, the mean and population standard deviation (`sigma`) of the returned hits' `score_total` values are computed once, then each hit is classified: `NONE` if `score_total` is below the absolute floor `hivemem.search.confidence.floor` (default `0.20`) or the result-set has fewer than 2 elements; `HIGH` if `score_total >= mean + sigma`; `LOW` if `score_total < mean`; `MEDIUM` otherwise (including when `sigma == 0` across the above-floor hits). The former absolute `hivemem.search.confidence.high`/`medium`/`low` properties have been removed. Both `score_total` and `confidence_level` are always returned; the five per-signal sub-scores are returned only when the caller passes `include=['scores']`.
+`confidence_level` is computed **relative to the returned result-set**, not against absolute cutoffs. For each query, the mean and population standard deviation (`sigma`) of the returned hits' `score_total` values are computed once, then each hit is classified: `NONE` if `score_total` is below the absolute floor `hivemem.search.confidence.floor` (default `0.20`) or the result-set has fewer than 2 elements; `HIGH` if `score_total >= mean + sigma`; `LOW` if `score_total < mean`; `MEDIUM` otherwise (including when `sigma == 0` across the above-floor hits). The former absolute `hivemem.search.confidence.high`/`medium`/`low` properties have been removed. Both `score_total` and `confidence_level` are always returned; the six per-signal sub-scores are returned only when the caller passes `include=['scores']`.
 
 The optional `hivemem.search.keyword.stop-word-configs` setting (environment variable `HIVEMEM_SEARCH_STOP_WORD_CONFIGS`, default empty) renders a stop-word filter into `ranked_search` at start; see [Stop words in the keyword signal](tools.md#stop-words-in-the-keyword-signal-optional).
 
@@ -430,7 +440,7 @@ var:
   clone without a GPU is unaffected by the backend that follows.
 - `ollama` — proxies to a local Ollama server running a larger embedding model (default
   Qwen3-Embedding-8B). Advertises `max_chars: 8000` via the same `EMBEDDING_MAX_CHARS`
-  variable. Brought up with the compose `gpu` profile: `docker compose --profile gpu up -d`.
+  variable. The compose variable `HIVEMEM_OLLAMA_MODEL` chooses another model. Brought up with the compose `gpu` profile: `docker compose --profile gpu up -d`.
   Without that profile the `hivemem-ollama` service does not exist, so the sidecar's health
   check never turns green and `hivemem` (which `depends_on: condition: service_healthy` for
   the sidecar) never starts.
@@ -452,7 +462,7 @@ reads:
   `/sys/fs/cgroup/cpu.max`, and only falls back further to `os.cpu_count()` when neither is
   set or readable. This matters in a cgroup-limited container: onnxruntime otherwise sizes
   its thread pool from the *host* CPU count, oversubscribing the container's actual quota
-  (the production sidecar's cgroup quota is 2 cores while `os.cpu_count()` reports 12 there).
+  (measured once: a quota of 2 cores while `os.cpu_count()` reported 12).
   The resolved value is reported in `/info` as `intra_op_threads`.
 - `POOLING` — `mean` (default), `cls`, or `last_token`. `last_token` pools the last
   non-masked token's embedding, needed for decoder-style models such as Qwen3-Embedding; it
@@ -518,8 +528,8 @@ wrong because a quick check does not expose them:
   restarted an in-progress corpus re-encode from the beginning (re-encodes are strictly
   serial, so there is no partial-progress checkpoint to resume from). With enough headroom the
   same workload plateaus at 10.79 GiB. Budget `mem_limit` from a measured plateau at your
-  `MAX_LENGTH`, not from the model's on-disk size — production runs `mem_limit: 14g` for this
-  reason.
+  `MAX_LENGTH`, not from the model's on-disk size — `mem_limit: 14g` left enough room in
+  this case.
 - **arctic-embed v2.0 is trained asymmetrically.** Its model card: "For optimal retrieval
   quality, use the CLS token to embed each text portion and use the query prefix below (just
   on the query)", with `query_prefix = 'query: '`. That means `POOLING: cls` and
@@ -529,60 +539,74 @@ wrong because a quick check does not expose them:
   is): changing it takes effect immediately and does not trigger a re-encode of the corpus.
 - **Set `ORT_INTRA_OP_THREADS` explicitly rather than trusting the fallback.** The automatic
   fallback (cgroup quota, then `os.cpu_count()`) is usually right, but `os.cpu_count()` reads
-  the *host's* core count, not the container's — on the production host it reported 12 while
+  the *host's* core count, not the container's — on one host it reported 12 while
   the container's actual `/sys/fs/cgroup/cpu.max` quota was 2 cores, a 6x oversubscription
   that the fallback chain would have used if the cgroup read had failed. Set it to match
   `cpus:` in the compose file.
 
 ## Security & Compliance
 
-- **Privacy First:** HiveMem is 100% self-hosted. Your data never leaves your infrastructure.
-- **Auditability:** All tool calls and authentication events are logged to `/data/audit.log`.
+- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. Optional
+  features do send data out: the summarizer, Vision, document separation and the Queen's agents send
+  cell text or images through Vistierie to the model provider it routes to (all off by default), and
+  the instincts hook client calls your own `claude` CLI (see
+  [Instincts](instincts.md#privacy-and-security)). Reverse-geocoding is **on** by default and sends the
+  GPS coordinates of uploaded photos to `nominatim.openstreetmap.org`; set
+  `hivemem.geocoding.enabled=false` to keep them in.
+- **Traceability:** cells and facts carry `created_by`, revisions keep the earlier versions, and the
+  op log (`ops_log`) records most writes. There is no separate audit log file of requests or tool calls.
 - **SafeSkill Score:** **100/100 (Verified Safe)**. See [SafeSkill Report](https://safeskill.dev/scan/visterion-hivemem).
 - **Transparency:** 7/7 points. See [SAFE.md](../SAFE.md) for the security manifest.
 - **Human-in-the-Loop:** All agent writes require manual approval via `approve_pending`.
 
 ## Vistierie Integration (Queen + Bees)
 
-HiveMem delegates agent scheduling and subagent dispatch to **Vistierie** — the agent runtime running on the LXC host. HiveMem is already a Vistierie tenant (used for `/llm/*` summarizer and vision calls); the Queen + Bees feature reuses that tenancy.
+HiveMem delegates agent scheduling and subagent dispatch to **Vistierie** — a separate agent runtime. HiveMem is already a Vistierie tenant (used for `/llm/*` summarizer and vision calls); the Queen + Bees feature reuses that tenancy.
 
 ### Outbound: agent registration
 
-On startup (when `hivemem.queen.enabled=true`), `VistierieAgentBootstrap` (in `com.hivemem.queen`) performs idempotent `PUT`/`POST` calls to Vistierie's `/agents` endpoint via `VistierieAgentClient`, registering two agent definitions:
+On startup (when `hivemem.queen.enabled=true`), `VistierieAgentBootstrap` (in `com.hivemem.queen`) performs idempotent `PUT`/`POST` calls to Vistierie's `/agents` endpoint via `VistierieAgentClient`, registering these agent definitions:
 
-- **`isolated-cell-bee`** — subagent; finds cells with no tunnels and proposes candidate connections.
-- **`queen`** — cron agent; surveys knowledge and dispatches the Bee on a configurable schedule.
+- **`isolated-cell-bee`** — subagent; reads one cell without tunnels and proposes connections.
+- **`queen`** — cron agent; finds such cells and dispatches one Bee per cell on a configurable schedule.
+- **`document-separator`** — cuts multi-page scans into documents (see [Consumption Folder](consumption.md)). The summarizer and Vision calls are booked on this agent too.
+- **`inbox-archivist`** — files cells out of the `inbox` realm (see [Inbox Archivist](archivist.md)).
+- **`contradiction-judge`** and **`predicate-cardinality-judge`** — only with `hivemem.contradiction.enabled=true` (see [Contradiction detection sweep](#contradiction-detection-sweep)).
 
 HiveMem authenticates these calls with the existing `HIVEMEM_VISTIERIE_TOKEN` (the same credential used for LLM calls).
 
 ### Inbound: `/vistierie/**` callbacks
 
-Vistierie calls back into HiveMem over the `hivemem-net` Docker network via three endpoint groups:
+Vistierie calls back into HiveMem over the `hivemem-net` Docker network:
 
 | Path | Auth header | Purpose |
 |---|---|---|
 | `POST /vistierie/tools/find_isolated_cells` | `hivemem.queen.webhook-token` | Returns cells that have no outbound tunnels |
 | `POST /vistierie/tools/read_cell` | `hivemem.queen.webhook-token` | Returns full cell detail for a given cell ID |
 | `POST /vistierie/tools/search_similar_cells` | `hivemem.queen.webhook-token` | Returns cells semantically related to the given cell across all realms (excluding the cell itself) |
+| `POST /vistierie/tools/find_inbox_cells`, `/list_taxonomy` | `hivemem.queen.webhook-token` | Archivist: cells ready to file, and the existing realms and topics |
+| `POST /vistierie/tools/reclassify_cell`, `/skip_inbox_cell` | `hivemem.queen.webhook-token` | Archivist **writes**: move a cell, or leave it in `inbox` with a reason |
 | `POST /vistierie/runs/done` | `hivemem.queen.completion-webhook-token` | Receives the Queen's aggregated output and writes each proposal as a `pending` tunnel |
+| `POST /vistierie/separation/done` | `hivemem.queen.separation-webhook-token` | Receives the cut points of a scan batch |
+| `POST /vistierie/contradiction/done`, `/cardinality/done` | `hivemem.queen.contradiction-webhook-token` | Receives the verdicts of the two judges |
 
-All four endpoints live under `/vistierie/**`, which is **exempt from the global `AuthFilter` and `SessionAuthFilter`**. Each request is authenticated by a constant-time bearer-token check against the respective config property.
+All these endpoints live under `/vistierie/**`, which is **exempt from the global `AuthFilter` and `HumanAuthFilter`**. Each request is authenticated by a constant-time bearer-token check against the respective config property.
 
 ### Queen timeout: `max_run_seconds` and recovery
 
 `queen`'s `max_run_seconds` is 600 (`AgentDefinitions.queen()`; raised from 300 on 2026-08-09, see that method's comment for the measured-duration reasoning). Vistierie's `AgentRunner` never attaches `output` to a run it fails for any reason — including `max_run_seconds_exceeded` — so a completion webhook with `status=failed` always arrives with `output=null`, no matter how many of the Queen's dispatched Bees had already finished.
 
-Each `dispatch_bee` call is its own independent Vistierie run, though, and each is durably marked `done` with its own real output the moment that Bee finishes, regardless of what later happens to the parent Queen run. `POST /vistierie/runs/done` uses this: on **any** `status=failed`, `QueenWebhookService#recoverProposalsFromChildRuns` lists the tenant's recent Vistierie runs (via the plain, non-admin `GET /runs` — the only shape carrying `parent_run_id` and `output`), keeps the `isolated-cell-bee` children of that run that reached `done`, and ingests their proposals as `pending` tunnels exactly as a successful Queen completion would have. This is deliberately not scoped to the literal `max_run_seconds_exceeded` error text: prod evidence (2026-08-09) showed the dominant failure text is actually `tool_error: subagent_failed: ...` — one Bee's own failure (e.g. that Bee hitting its own `max_run_seconds`) kills the whole parent run immediately via `AgentRunner`'s tool_error path, well before the parent's own `max_run_seconds` is anywhere near reached. Matching on the exact `max_run_seconds_exceeded` string alone covered only a minority of failures. The recovery method's own filters (Bee agent name, this run's `parent_run_id`, child `status=done`, output present) already make it a safe no-op for a failed run that never dispatched a Bee. A Vistierie outage during recovery is swallowed (logged, zero proposals recovered) rather than thrown back into the webhook handler.
+Each `dispatch_bee` call is its own independent Vistierie run, though, and each is durably marked `done` with its own real output the moment that Bee finishes, regardless of what later happens to the parent Queen run. `POST /vistierie/runs/done` uses this: on **any** `status=failed`, `QueenWebhookService#recoverProposalsFromChildRuns` lists the tenant's recent Vistierie runs (via the plain, non-admin `GET /runs` — the only shape carrying `parent_run_id` and `output`), keeps the `isolated-cell-bee` children of that run that reached `done`, and ingests their proposals as `pending` tunnels exactly as a successful Queen completion would have. This is deliberately not scoped to the literal `max_run_seconds_exceeded` error text: in practice the dominant failure text is `tool_error: subagent_failed: ...` — one Bee's own failure (e.g. that Bee hitting its own `max_run_seconds`) kills the whole parent run immediately via `AgentRunner`'s tool_error path, well before the parent's own `max_run_seconds` is anywhere near reached. Matching on the exact `max_run_seconds_exceeded` string alone covered only a minority of failures. The recovery method's own filters (Bee agent name, this run's `parent_run_id`, child `status=done`, output present) already make it a safe no-op for a failed run that never dispatched a Bee. A Vistierie outage during recovery is swallowed (logged, zero proposals recovered) rather than thrown back into the webhook handler.
 
 ### Write isolation
 
-HiveMem remains the **sole writer**. The Bee only proposes; `POST /vistierie/runs/done` ingests the aggregated proposals and inserts each as a `pending` tunnel. Those entries then flow through the existing approval workflow (`approve_pending`) before any change is committed to the knowledge graph.
+HiveMem remains the **sole writer**. The Bee only proposes (the archivist is the exception: its two write tools take effect at once and are logged); `POST /vistierie/runs/done` ingests the aggregated proposals and inserts each as a `pending` tunnel. Those entries then flow through the existing approval workflow (`approve_pending`) before any change is committed to the knowledge graph.
 
 ### Audit / scheduling / kill switch
 
 Scheduling (cron ticks), subagent dispatch (context-shielding), per-run cost accounting, and the per-tenant kill switch are all **owned by Vistierie** — stored in its `runs` and `llm_calls` tables, not duplicated in HiveMem. To halt all Queen/Bee activity, issue `POST /admin/tenants/hivemem/kill` on the Vistierie admin API.
 
-> **Budget requirement:** The Vistierie tenant and each agent must have a daily/monthly budget set, or every cron tick returns 403. See the [Operations runbook](operations.md#queen--bees-on-vistierie-lxc-102) for the setup commands.
+> **Budget requirement:** The Vistierie tenant and each agent must have a daily/monthly budget set, or every cron tick returns 403. See the [Operations runbook](operations.md#queen--bees-on-vistierie) for the setup commands.
 
 ### HiveMem → Vistierie task dispatch (new direction)
 
@@ -738,7 +762,7 @@ existing documents without re-deploying or re-ingesting files.
 | `POST /admin/backfill-fact-orphans` | `limit` (default 200), `after_created_at`, `after_id` | `checked`, `invalidated`, `repointed`, `skipped`, `failed`, `remaining`, `after_created_at`, `after_id` | Retro-settles facts left behind by the pre-fix dedup discard: walks discarded (soft-deleted or rejected) cells that still carry both a live committed `duplicate_of` tunnel **and** live committed facts of their own, and settles each the same way the live discard path now does (invalidate or repoint — see *Content dedup (re-scans)* above). Out of scope for fact orphans from any other cause (manual rejection, a revise chain with no `duplicate_of` link). Same paging/cursor/clamp rules as `/admin/dedup-backfill`. Finish condition is `remaining == 0` **and** `skipped == 0` **and** `failed == 0` — skipped/failed cells are already stepped past the cursor and invisible to `remaining` alone. Answers `409 Conflict` instead of 200 when `hivemem.consumption.dedup.enabled=false`, since an all-zero report would otherwise read as "done" while every orphan is still live. This is a production write that rewrites `facts.source_id`/`subject` with no audit trail of its own (see the op-log limitation above) — get explicit authorization before running it. |
 | `POST /admin/backfill-event-time` | `dry_run` (default `true`), `limit` (default 200) | dry run: `dry_run`, `candidates`, `by_status`, `shift`, `cells`; real run: `dry_run`, `updated`, `skipped`, `failed`, `remaining`, `cells` | Restores the event time (`valid_from`) that revisions made before the keep-event-time rule replaced with the revision time: for each current cell row the event time is walked down its lineage from the root, and rows whose `valid_from` differs get it back. A dry run unless `dry_run=false`; the real run updates each cell in its own transaction with a compare-and-set (a cell revised or re-dated since the query is skipped; one that throws is rolled back and counted as failed) and appends one `update_cell_meta` op per updated cell. `limit` is clamped to 1…1000. Idempotent. |
 
-The summarizer-dependent endpoints (`backfill-titles`, `backfill-tax-date`) return HTTP 503 `{"error":"summarizer disabled"}` when the summarizer bean is not available (i.e. `HIVEMEM_VISTIERIE_URL` is unset).
+The summarizer-dependent endpoints (`backfill-titles`, `backfill-tax-date`) return HTTP 503 `{"error":"summarizer disabled"}` when the summarizer bean is not available (`HIVEMEM_SUMMARIZE_ENABLED` is not `true`).
 
 ### Self-healing embedding backfill
 
@@ -748,7 +772,7 @@ On startup, `SummarizeBackfillStartupRunner` tags any live committed cell with `
 
 The consumption pipeline is designed to tolerate transient failures without data loss and without operator intervention.
 
-**Embedding client resilience.** `EmbeddingClient` uses a configurable timeout (default 30 s) and retry-with-exponential-backoff (default 3 retries, 500 ms base). If all retries are exhausted the client throws, and the ingest path commits the cell **without an embedding**, tagging it `embedding_pending`. Embeddings are therefore nullable — their absence never blocks ingestion.
+**Embedding client resilience.** `EmbeddingClient` uses a configurable timeout (default 5 s, 30 s with the shipped `docker-compose.yml`) and retry-with-exponential-backoff (default 3 retries, 500 ms base). If all retries are exhausted the client throws, and the ingest path commits the cell **without an embedding**, tagging it `embedding_pending`. Embeddings are therefore nullable — their absence never blocks ingestion.
 
 **Migration window: raise the timeout and disable retries together.** A model/dimension
 change makes `EmbeddingMigrationService` re-encode the whole corpus serially at startup (see
@@ -771,7 +795,7 @@ raise `HIVEMEM_EMBEDDING_TIMEOUT` above the slowest single cell you expect (the 
 `HIVEMEM_EMBEDDING_MAX_RETRIES=0` so a slow call fails once and lets the migration runner's
 own bookkeeping handle it, instead of multiplying it into a crash loop.
 
-**Embedding backfill sweep.** `EmbeddingBackfillService` runs on a fixed schedule (default every 5 min) and finds all committed cells tagged `embedding_pending`. Once the embedding service is healthy again it backfills them in configurable batches (default 50 per cycle) and removes the tag. Semantic search is restored automatically — no operator action needed.
+**Embedding backfill sweep.** `EmbeddingBackfillService` runs on a fixed schedule (default every 5 min) and finds the committed cells and facts that have no embedding and can be embedded now. It exists only with `hivemem.consumption.enabled=true`; on an instance without the consumption folder such cells stay without an embedding. Once the embedding service is healthy again it backfills them in configurable batches (default 50 per cycle) and removes the tag. Semantic search is restored automatically — no operator action needed.
 
 **Exactly-once file staging via the `consumption_file` ledger.** Every file the watcher picks up is recorded in the `consumption_file` table with its SHA-256 content hash, in state `staged`, **before** the file is moved out of the watch root — this closes the window where a crash between the move and the (previously later) ledger write could strand a file that no recovery path could ever find again. State transitions: `staged` (registered, not yet picked up by a worker) → `processing` (a worker has started reading it) → `done` (committed) or `failed` (ingest error). Two edges are easy to miss: `staged → failed` when the recovery sweep finds a stale `staged` row with no physical file anywhere (retry budget exhausted at the same time, since retrying cannot help), and `done → failed` when a separation batch was marked `done` at dispatch and its later `apply` fails — the row is flipped back so the bounded retry owns it instead of leaving a terminal dead end. The `attempts` counter increments only when a row transitions into `processing`; staging (including re-staging an existing row) never counts as an attempt. Content-based dedup (`DocumentDedupService`) means re-queuing an already-committed file is safe — the second ingest is discarded as a duplicate.
 

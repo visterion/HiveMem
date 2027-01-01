@@ -127,6 +127,8 @@ replaced with `***`, and request headers are never printed at all. Output goes
 to stderr, so it stays out of the way of `--json` and of `mcp-serve`'s
 transport.
 
+`--timeout <duration>` (for example `--timeout 2m`) overrides the request timeout.
+
 ## As an MCP server
 
 ```json

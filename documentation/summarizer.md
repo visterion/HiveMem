@@ -9,8 +9,8 @@ one case below: content longer than the embedding backend can embed.
 ## Why summaries still matter
 
 Cells are embedded from their own content, up to the configured embedding backend's
-character cap (`EmbeddingClient.maxChars()` — 500 characters on the default ONNX backend,
-up to 8000 on the optional GPU/Ollama backend; see [architecture](architecture.md#gpu-embedding-backend-optional)
+character cap (`EmbeddingClient.maxChars()` — the sidecar's `EMBEDDING_MAX_CHARS`, 8000 by default on both
+backends; the small default ONNX model reads only the first 128 tokens of that; see [architecture](architecture.md#gpu-embedding-backend-optional)
 for the backend options). A summary is the fallback *above* that cap: for content longer
 than the backend can embed, HiveMem embeds the summary instead once one exists, so even a
 whitepaper or a long scanned document stays findable by meaning rather than being silently
@@ -32,6 +32,8 @@ committed.
 
 Each successful run persists, on a new revision of the cell:
 
+- a short title, stored as the cell's `topic` — and, for a document that may matter for a tax
+  return, a tax tag (see [Architecture](architecture.md#document-enrichment--summarizer-output-fields))
 - `summary` — a curated 1–2 sentence summary (embedded as a fallback only when the cell's
   content exceeds the embedding backend's character cap)
 - `key_points`, `insight`, `tags` — the curated metadata the LLM returns
@@ -57,7 +59,7 @@ committed, live cell (`valid_until IS NULL`) that has **no embedding at all**
 (`embedding IS NULL`) and content longer than `summary-threshold-chars` (500 by default) —
 this only catches cells that missed embedding entirely, not every long cell. A cell that
 already has an embedding (e.g. any content that fit under the active backend's `maxChars()`
-at write time — up to 8000 characters on the Ollama backend) is not tagged by this sweep,
+at write time) is not tagged by this sweep,
 even if its content is well over 500 characters. The backfill scheduler picks up tagged
 cells over the next minutes. New cells trigger the summarizer within seconds via the
 AFTER_COMMIT event.
@@ -109,12 +111,11 @@ Cells throttled by the API:
 
 ## Logging & cost visibility
 
-Each summarize call emits one INFO line per Vistierie call plus one summary line, so
+Each summarize run emits one INFO line for the Vistierie call and one summary line, so
 per-document model, token counts, cost, running daily spend vs. budget, and latency are
-readable straight from the application logs without a DB query. A full document pass makes
-several Vistierie calls (the main summarize plus the cheap `title_cell` / `classify_tax`
-completions), each logging its own `Vistierie /llm/complete` line, followed by the single
-`Summarize LLM call` summary line:
+readable straight from the application logs without a DB query. A document takes
+one call; title and tax relevance come with it. The purposes `title_cell` and `classify_tax` appear
+only when an admin runs the [backfill endpoints](architecture.md#admin-backfill-endpoints):
 
     Vistierie /llm/complete purpose=<purpose> provider=<provider> model=<model> in=<uncached> cacheW=<tokens> cacheR=<tokens> out=<tokens> took=<ms>ms
     Summarize LLM call cell=<uuid> provider=<provider> model=<model> in=<uncached> cacheW=<tokens> cacheR=<tokens> out=<tokens> cost=€<cost> day=€<spend>/<budget> took=<ms>ms
@@ -146,18 +147,18 @@ detail, or `WARN` to quiet the per-call lines during a large backfill batch.
 
 | Property | Default | Purpose |
 |----------|---------|---------|
-| `hivemem.summarize.enabled` | `false` | Master switch |
+| `hivemem.summarize.enabled` (`HIVEMEM_SUMMARIZE_ENABLED`) | `false` | Master switch |
 | `hivemem.summarize.vistierie-token` (`HIVEMEM_VISTIERIE_TOKEN`) | empty | Tenant token for the Vistierie `/llm/complete` gateway — required to enable |
-| `hivemem.summarize.model` | `claude-haiku-4-5` | The model HiveMem *requests*; Vistierie may route to a different one (see [Logging](#logging--cost-visibility)) |
+| `hivemem.summarize.model` (`HIVEMEM_SUMMARIZE_MODEL`) | `claude-haiku-4-5` | The model HiveMem *requests*; Vistierie may route to a different one (see [Logging](#logging--cost-visibility)) |
 | `hivemem.summarize.language` (`HIVEMEM_SUMMARIZE_LANGUAGE`) | `${HIVEMEM_LANGUAGE:de}` *(inherits global)* | Default output language (ISO 639-1) when the content's language is unclear; source language preserved otherwise |
-| `hivemem.summarize.daily-budget-usd` | `1.00` | Hard cost cap per UTC day, **in EUR** — the `usd` in the key is historical (see [Cost model](#cost-model)) |
-| `hivemem.summarize.backfill-interval` | `PT5M` | Documentation only — see note below |
-| `hivemem.summarize.backfill-batch-size` | `10` | Cells per backfill run |
-| `hivemem.summarize.summary-threshold-chars` | `500` | Min content length for the one-shot startup backfill sweep to tag an unembedded cell `needs_summary` (see [Enabling](#enabling)) — does **not** affect write-path tagging, which always uses the hardcoded 500-char `NeedsSummaryDecider` threshold regardless of this property |
-| `hivemem.summarize.max-input-chars` | `8000` | Cap on prompt input length |
-
-To change the actual scheduler interval, set `HIVEMEM_SUMMARIZE_BACKFILL_INTERVAL_MS`
-(milliseconds). Default is `300000` (5 min).
+| `hivemem.summarize.daily-budget-usd` (`HIVEMEM_SUMMARIZE_DAILY_BUDGET`) | `1.00` | Hard cost cap per UTC day, **in EUR** — the `usd` in the key is historical (see [Cost model](#cost-model)) |
+| `hivemem.summarize.agent-name` (`HIVEMEM_SUMMARIZE_AGENT`) | `document-separator` | Vistierie agent the calls are booked on; it needs a budget there |
+| `hivemem.summarize.backfill-interval` (`HIVEMEM_SUMMARIZE_BACKFILL_INTERVAL`) | `PT5M` | Time between two backfill runs (ISO-8601 duration) |
+| `hivemem.summarize.backfill-batch-size` (`HIVEMEM_SUMMARIZE_BATCH`) | `10` | Cells per backfill run |
+| `hivemem.summarize.call-timeout-seconds` (`HIVEMEM_SUMMARIZE_TIMEOUT`) | `30` | HTTP timeout of one call |
+| `hivemem.summarize.summary-threshold-chars` (`HIVEMEM_SUMMARIZE_THRESHOLD`) | `500` | Min content length for the one-shot startup backfill sweep to tag an unembedded cell `needs_summary` (see [Enabling](#enabling)) — does **not** affect write-path tagging, which always uses the hardcoded 500-char `NeedsSummaryDecider` threshold regardless of this property |
+| `hivemem.summarize.max-input-chars` (`HIVEMEM_SUMMARIZE_MAX_INPUT`) | `8000` | Cap on prompt input length; the model sees only this much of a longer cell |
+| `hivemem.summarize.max-output-tokens` (`HIVEMEM_SUMMARIZE_MAX_OUTPUT`) | `4096` | Cap on the answer |
 
 ## Disabling
 
@@ -166,17 +167,15 @@ tags they already had. Re-enabling resumes processing.
 
 ## Troubleshooting
 
-**Cells stay tagged `summarize_throttled`:** Anthropic returned 429. The backfill
+**Cells stay tagged `summarize_throttled`:** the gateway returned 429. The backfill
 skips throttled cells for 15 minutes, then retries.
 
 **Cells stuck `needs_summary` forever:** Check `summarize_usage` — daily budget might
-be exhausted. Check application logs for stack traces from the Anthropic call.
+be exhausted. Check application logs for `Summarize failed for cell`.
 
-**Disabling for sensitive realms:** the summarizer is a global on/off switch in
-Phase 1. Realm-scoped routing comes with the planned Provider-Abstraction feature
-(see SP3 backlog Item I). If you have realms that must never go through Claude
-(e.g., `legal`, `medical`), keep the summarizer disabled until Item I lands —
-or only enable it on a separate HiveMem instance for the realms that may use it.
+**Sensitive realms:** the summarizer is one switch for the whole instance. If you have realms whose
+text must never reach a model provider (e.g., `legal`, `medical`), keep it disabled, or enable it only
+on a separate HiveMem instance for the realms that may use it.
 
 ## Language
 
@@ -193,6 +192,6 @@ falls back to the backend default language.
   `object` values are data and are unaffected.
 - Applies to newly written and newly re-summarized cells; existing cells are not reprocessed.
 
-## Verwandte Pipeline-Schritte
+## Related
 
-Siehe [Document-Type Extraction](extraction.md) — Profile-basierte Fakten-Extraktion läuft im selben Anthropic-Call wie der Summarizer.
+[Document-Type Extraction](extraction.md) — the facts are extracted by profile, in the same model call as the summary.

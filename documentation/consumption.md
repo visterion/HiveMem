@@ -13,14 +13,14 @@ or separator sheets.
 | Separator sheet required | No | Yes (unless using ASN barcodes) |
 | LLM requirement | Vistierie `document-separator` agent (Sonnet via `model_purpose = "separator"`) | None |
 | Low-confidence splits | Land as `pending` → approval queue | Not applicable |
-| Works without Vistierie | Yes — multi-page PDFs are ingested as one `pending` document (graceful degradation) | Yes |
+| Works without Vistierie | Yes — with the Queen disabled, a multi-page PDF becomes one `committed` document; when a separation run fails, one `pending` document | Yes |
 
 ## Hardware / ingress setup
 
 The typical setup uses a **Brother ADS-2400N** (or any network scanner that
 supports Scan-to-Network-Folder / SMB):
 
-1. On the HiveMem LXC, install Samba and export the consumption directory:
+1. On the machine that runs HiveMem, install Samba and export the consumption directory:
 
    ```ini
    # /etc/samba/smb.conf — minimal share stanza
@@ -45,13 +45,14 @@ supports Scan-to-Network-Folder / SMB):
    configured a different path.
 
 3. Configure the scanner's Scan-to-Network-Folder destination to the Samba
-   share (IP of the LXC, share name `scans`, credentials matching `valid users`
+   share (address of that machine, share name `scans`, credentials matching `valid users`
    above).
 
 4. Enable the pipeline in your environment:
 
    ```
    HIVEMEM_CONSUMPTION_ENABLED=true
+   HIVEMEM_ATTACHMENT_ENABLED=true    # files are stored as attachments; the shipped compose file sets it
    ```
 
 ## How it works
@@ -74,7 +75,7 @@ directly:
 
 - MIME type is guessed from the filename.
 - `AttachmentService.ingest` creates a `committed` cell in the configured
-  `realm` with `source = "consumption"`.
+  `realm` with `source = "consumption:<attachment id>"`.
 - The file moves to `processed/`.
 
 ### Multi-page PDF batch-separation path (M2)
@@ -211,13 +212,11 @@ consumption executor, never throws to the caller):
    the surviving draw before it is accepted: a batch of more than 20 pages
    where one group holds 90% or more of them is rejected with an
    `IllegalStateException`, and the batch degrades to `pending` like any other
-   assembly failure. This guard exists because on 2026-08-15 exactly this
-   shape — an unvoted single draw collapsing a 41-page scan into one 39-page
-   mailing — overwrote five correctly separated documents. The guard
+   assembly failure. This guard exists because an unvoted single draw can
+   collapse a long scan of several documents into one big mailing. The guard
    deliberately does **not** apply once two or more draws survive and go
-   through the pairwise-majority vote: long single documents genuinely exist
-   in this corpus (a 20-page loan contract, a 17-page deed each correctly fill
-   their whole batch), and an unconditional rule would reject those every
+   through the pairwise-majority vote: a long contract can
+   correctly fill its whole batch, and an unconditional rule would reject it every
    time. Scoped to the unvoted path, a correct long contract only reaches
    manual review in the rare case where a batch has already lost two of three
    draws.
@@ -257,7 +256,7 @@ consumption executor, never throws to the caller):
      one so a label prefix cannot split a letter, and the edit distance must exceed a
      quarter of the reference length. The same containment test also runs on the digit
      runs alone: the extractor re-words the label per page, so one page carries
-     `Konto-Nr. 6100000` and the next `Kontonummer 6100000`, and comparing digits
+     `Ref. 0000001` and the next `Reference number 0000001`, and comparing digits
      survives a re-wording that the full strings would not. A reference shorter than
      four characters after normalization is treated as absent and can never split two
      letters. In doubt the pages stay in one mailing: a wrongly merged document is
@@ -296,7 +295,7 @@ consumption executor, never throws to the caller):
    confidence as before.
 7. **Split + ingest.** `BatchSplitter.assemble` builds one PDF per mailing
    (arbitrary page order supported, in the normalized order step 4 produced), and
-   each is ingested with `source = "consumption:"`. The staged source moves to
+   each is ingested with a `consumption:` source. The staged source moves to
    `processed/`.
 
 **Degrade-safe (batch level, "degrade to pending").** On any error
@@ -522,7 +521,7 @@ the initial dispatch and the sweep — the sweep degrades rather than retries.
 | `realm` | `HIVEMEM_CONSUMPTION_REALM` | `documents` | HiveMem realm cells are created in. |
 | `poll-interval` | `HIVEMEM_CONSUMPTION_POLL_INTERVAL` | `PT10S` | How often the watcher scans the directory (ISO 8601 duration). |
 | `stable-seconds` | `HIVEMEM_CONSUMPTION_STABLE_SECONDS` | `5` | Seconds a file must be size+mtime-unchanged before ingest begins. |
-| `max-pages` | `HIVEMEM_CONSUMPTION_MAX_PAGES` | `200` | Maximum pages rasterized + OCR'd per batch PDF. Pages beyond this limit are not included in the digest. |
+| `max-pages` | `HIVEMEM_CONSUMPTION_MAX_PAGES` | `200` | Maximum pages of a multi-page PDF, in both modes. A larger file is rejected and moved to `failed/`. |
 | `confidence-threshold` | `HIVEMEM_CONSUMPTION_CONFIDENCE` | `0.80` | Minimum confidence for a split boundary to produce a `committed` cell. Below this value the part is `pending`. |
 | `max-dispatch-retries` | `HIVEMEM_CONSUMPTION_MAX_RETRIES` | `3` | Reserved; re-dispatch is not implemented (see degradation note). |
 | `reconcile-interval-ms` | `HIVEMEM_CONSUMPTION_RECONCILE_MS` | `300000` | Interval in ms for the stale-job reconcile sweep (default 5 min). |
@@ -539,7 +538,11 @@ the initial dispatch and the sweep — the sweep degrades rather than retries.
 | `min-degraded-pages` | `HIVEMEM_CONSUMPTION_MIN_DEGRADED_PAGES` | `1` | Floor for the review queue's degraded-page branch (see *Page statistics* above). A batch needs at least this many degraded pages, and more than 2 % of its pages degraded, to be flagged on that branch. |
 | `blank-ratio-alert` | `HIVEMEM_CONSUMPTION_BLANK_RATIO_ALERT` | `0.60` | Threshold for the review queue's blank-ratio branch: a batch is flagged when `blank_pages / total_pages` exceeds this value, independently of `degraded_pages`. |
 
-### New `hivemem.queen.*` keys added by this feature
+| `recovery-interval` | `HIVEMEM_CONSUMPTION_RECOVERY_INTERVAL` | `5m` | How often the recovery sweep looks for stranded and failed files (see [Operations](operations.md#automatic-recovery)). |
+| `recovery-stale-threshold` | `HIVEMEM_CONSUMPTION_RECOVERY_STALE_THRESHOLD` | `30m` | Age at which a file without progress counts as stranded. |
+| `failed-retry-limit` | `HIVEMEM_CONSUMPTION_FAILED_RETRY_LIMIT` | `3` | Attempts before a file stays in `failed/`. |
+
+### `hivemem.queen.*` keys of this feature
 
 | Property | Env var | Default | Description |
 |---|---|---|---|
@@ -572,6 +575,5 @@ the initial dispatch and the sweep — the sweep degrades rather than retries.
    `approve_pending` workflow. A dedicated correction UI (merge/re-split) is not
    yet implemented.
 
-5. **Page-digest truncation.** Batches larger than `max-pages` are rasterized
-   only up to that limit. Boundaries beyond the limit are never detected; those
-   pages are folded into the last split part.
+5. **Page limit.** A batch with more pages than `max-pages` is not processed at
+   all; it lands in `failed/`. Scan it in smaller batches or raise the limit.

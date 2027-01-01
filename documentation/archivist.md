@@ -7,8 +7,9 @@ reversed.
 
 ## Why an inbox realm
 
-Cells created via upload or capture without an explicit classification land in
-`inbox` first, not directly in a life-area realm. This gives enrichment (OCR,
+`inbox` is an ordinary realm that a client chooses: a capture or upload with `realm: inbox`, or the
+consumption folder with `HIVEMEM_CONSUMPTION_REALM=inbox` (its default is `documents`). The server
+puts nothing there on its own, and cells in other realms are never touched. The detour gives enrichment (OCR,
 Vision, Kroki, the auto-summarizer) time to finish before anything tries to
 classify the cell — classifying on raw, un-enriched content produces worse
 placements than classifying once the cell has a summary, key points, and
@@ -57,8 +58,8 @@ Vistierie-agent tools/webhooks, separate from the general-purpose MCP tool
 surface:
 
 - `find_inbox_cells` — list cells currently sitting in `inbox`.
-- `read_cell` — read one cell's content/summary/facts.
-- `list_taxonomy` — list existing realms/signals/topics, so the agent can
+- `read_cell` — read one cell's content, summary, key points and insight.
+- `list_taxonomy` — list existing realms and topics with their counts and the five signals, so the agent can
   reuse them instead of inventing new ones.
 - `reclassify_cell` *(guarded write)* — move a cell to a new
   realm/signal/topic; requires a `reason`. Refuses to "reclassify" a cell
@@ -78,8 +79,7 @@ about a move is destructive:
 - The cell's content, embeddings, tunnels, and facts are untouched — only its
   realm/signal/topic classification changes, without creating a new
   revision.
-- The move is visible in the cell's own history and via time-machine
-  point-in-time queries, same as any other classification change.
+- Because there is no new revision, the `history` tool does not show a move; the op log does.
 - The admin-only `archivist_log` MCP tool (see [Tools](tools.md)) surfaces
   the full move/skip log, newest first, so an admin can review — or manually
   correct — anything the archivist did.
@@ -94,8 +94,9 @@ reversible.
 
 | Property | Default | Purpose |
 |----------|---------|---------|
-| `hivemem.queen.archivist-schedule` | `0 0 4 * * *` | Safety-net cron (Spring 6-field), offset from the Queen's own 03:00 schedule |
-| `hivemem.queen.archivist-debounce-seconds` | `60` | Minimum seconds between on-demand triggers (per instance), so a burst of enrichment completions collapses into one run |
+| `hivemem.queen.archivist-schedule` (`HIVEMEM_QUEEN_ARCHIVIST_SCHEDULE`) | `0 0 4 * * *` | Safety-net cron (Spring 6-field), offset from the Queen's own 03:00 schedule |
+| `hivemem.queen.inbox-batch-limit` (`HIVEMEM_QUEEN_INBOX_BATCH_LIMIT`) | `20` | Most cells per run |
+| `hivemem.queen.archivist-debounce-seconds` (`HIVEMEM_QUEEN_ARCHIVIST_DEBOUNCE_SECONDS`) | `60` | Minimum seconds between on-demand triggers (per instance), so a burst of enrichment completions collapses into one run |
 
 The archivist shares its enable switch (`hivemem.queen.enabled` /
 `HIVEMEM_QUEEN_ENABLED`) and Vistierie connection settings with the rest of

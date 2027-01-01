@@ -5,7 +5,7 @@ All properties under `hivemem.hooks.*` in `application.yml`:
 | Property | Default | Description |
 |---|---|---|
 | `enabled` | `true` | Master switch |
-| `relevance-threshold` | `0.65` | Minimum `score_total` to inject (the keyword signal is BM25: when the prompt also contains a rarer word that occurs in the store, a candidate that shares only common words with it loses up to about 0.09 of its total compared with the earlier full-text signal, so the value may need re-tuning; a prompt of common words only still gives its best matches a keyword score up to 1.0) |
+| `relevance-threshold` | `0.65` | Environment variable `HIVEMEM_HOOKS_RELEVANCE_THRESHOLD`. Minimum `score_total` to inject (the keyword signal is BM25: when the prompt also contains a rarer word that occurs in the store, a candidate that shares only common words with it loses up to about 0.09 of its total compared with the earlier full-text signal, so the value may need re-tuning; a prompt of common words only still gives its best matches a keyword score up to 1.0) |
 | `min-semantic-score` | `0.35` | Minimum `score_semantic` to inject |
 | `max-cells` | `3` | Maximum cells injected per turn |
 | `dedup-window-turns` | `5` | Turns before a cell can be re-injected |
@@ -74,5 +74,5 @@ can be set in `application.yml` or through Spring Boot's usual environment bindi
 | `sweep-interval` | `24h` | — | Interval of the sweep (switch-off marking and dormant retirement) |
 
 Fixed in code, not configurable: at most five notice lines per answer, 1,200 characters for all
-digest lines together, and the capture warning after five failed model calls in a row or three
-days without a classification.
+digest lines together, and the capture warning after five failed prompts in a row or three
+days without a success although prompts were eligible.

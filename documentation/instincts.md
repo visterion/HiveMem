@@ -26,6 +26,7 @@ that follow a tool error. Only the first is implemented. The server accepts the 
 - [Injection and its caps](#injection-and-its-caps)
 - [Notices](#notices)
 - [Setup](#setup)
+- [Switching it off](#switching-it-off)
 - [What it costs](#what-it-costs)
 - [Privacy and security](#privacy-and-security)
 - [Looking at and changing rules](#looking-at-and-changing-rules)
@@ -237,7 +238,8 @@ learned. `hivemem.instincts.notice-language` switches the wording between `en` (
 
 ## Setup
 
-Requirements: a HiveMem server with the [hook integration](hook/README.md) (`hivemem.hooks.enabled`,
+Requirements: a HiveMem server from version 9.46.0 on (`import-sessions` came with 9.47.0) with the
+[hook integration](hook/README.md) (`hivemem.hooks.enabled`,
 on by default); on the client Linux or WSL (the script uses `fcntl`), Python 3.9 or newer, and the
 `claude` CLI logged in in a way that a child process started by a hook can use (the same user, the
 same home directory). The `Interrupt` hook event needs a Claude Code version that has it.
@@ -335,8 +337,23 @@ same home directory). The `Interrupt` hook event needs a Claude Code version tha
    `instincts-import-command.md` to `~/.claude/commands/instincts-import.md` (see
    [Importing rules from old chats](#importing-rules-from-old-chats)).
 
-6. Start a new session. `python3 ~/.claude/hooks/hivemem_instincts.py status` (with the same
-   variables set) shows the capture counters.
+6. Start a new session. `python3 ~/.claude/hooks/hivemem_instincts.py status` shows the capture
+   counters, the queued observations and the project key. To see the whole path once, type
+   `new rule: <a rule you mean>` as a prompt: the next hook answer announces it (`HiveMem learned: …`).
+
+## Switching it off
+
+| What should stop | How |
+|---|---|
+| Recognition on one machine | `HIVEMEM_INSTINCT_CAPTURE=off` in the `env` block. Context, digest and injection go on. |
+| Everything on one machine | Remove the five entries from the `hooks` block of `settings.json`. To keep the memory cells, put the [`http` hook](hook/README.md#setup) in their place. |
+| The feature on the server | `HIVEMEM_INSTINCTS_ENABLED=false` (or remove it) and restart. Rules and evidence stay in the database. The endpoints answer 404 and the clients go quiet, so their hooks can stay. |
+| One rule | `/instincts`, or `instinct_update` with `retire`. |
+| One prompt | Start it with `!nomem`: no cells, no rules, and it is not read for rules. |
+
+A running session keeps the `env` values it was started with. `hivemem.hooks.enabled=false` is not the switch
+for instincts: it empties `/hooks/context` (cells and the rules that come with a prompt), while the
+digest and the recording of rules go on.
 
 ## What it costs
 
@@ -412,8 +429,8 @@ The project key is the first 16 hex characters of a SHA-256 of the normalised `o
   reports of a run that stopped, until a later one comes to its end.
 
 **Secrets.** The client scrubs credential-shaped values (keys, tokens and passwords in assignments
-such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, JWTs, private
-key blocks, URLs with credentials) and its own tokens before anything is sent to the model or
+such as `password=…`, `"password": "…"` or `password => …`, GitHub and Slack tokens, AWS keys, `sk-…` keys, bearer
+tokens, JWTs, private key blocks, URLs with credentials) and its own tokens before anything is sent to the model or
 stored. In an assignment the value must have 12 or more characters, one of them a digit, so a plain
 word after `password:` stays: do not rely on the scrubbing for a short password. The server refuses
 an observation (`secret_detected`) whose texts match the same patterns, contain the caller's own
@@ -454,7 +471,7 @@ Two MCP tools, registered only with `hivemem.instincts.enabled=true` (details in
 
 - **`instincts`** (read; every role except `hook`, not with a realm-scoped token): lists rules with
   their strength, support and doubt counts, whether they are on and their newest evidence.
-  Arguments: `status` (`on` default, `off`, `retired`, `all`), `project_key`, `limit` (default 50,
+  Arguments: `status` (`on` default, `off` (scaled down or replaced), `retired`, `all`), `project_key`, `limit` (default 50,
   at most 200).
 - **`instinct_update`** (admin only, not with a realm-scoped token): `id` and `decision`:
   `retire`, `restore` (counts as you stating the rule again: lifts a retirement, a switch-off and a
@@ -688,7 +705,8 @@ prompts seen, classified, rules, doubts, dropped and failed (with reasons). `sta
 
 The server turns them into a notice at session start (**`HiveMem capture is failing on …`**) when
 five prompts in a row have failed (a prompt fails when any model call it needed failed), or when
-nothing was classified for three days although prompts were eligible.
+the last success is more than three days old although prompts were eligible since. A machine on which
+recognition never succeeded is therefore reported only by the first of the two.
 
 | Symptom | Meaning |
 |---|---|
