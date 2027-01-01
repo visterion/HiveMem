@@ -5,6 +5,7 @@ import { useQueenStore } from '../stores/queen'
 import { useUiStore } from '../stores/ui'
 import { fmtCost, fmtDateTime, fmtDuration } from '../composables/queenFormat'
 import { useSignalLabel } from '../composables/useSignalLabel'
+import { vSegScroll } from '../composables/segScroll'
 import ProposalCard from '../components/queen/ProposalCard.vue'
 import LoadError from '../components/shell/LoadError.vue'
 import StateMessage from '../components/shell/StateMessage.vue'
@@ -39,9 +40,7 @@ const tabCount = computed<Record<Tab, number | null>>(() => {
 function selectTab(next: Tab) {
   if (next !== tab.value) confirmingAcceptAll.value = false
   tab.value = next
-  const el = document.getElementById(`queen-tab-${next}`)
-  el?.focus({ preventScroll: true })
-  el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  document.getElementById(`queen-tab-${next}`)?.focus({ preventScroll: true }) // v-seg-scroll shows it
 }
 function onTabKey(e: KeyboardEvent) {
   const i = TABS.indexOf(tab.value), last = TABS.length - 1
@@ -223,7 +222,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     <div class="queen-wrap">
       <h1 class="page-title">{{ t('nav.queen') }}</h1>
 
-      <div class="tabs hm-seg" role="tablist" :aria-label="t('queen.tabs.label')">
+      <div v-seg-scroll class="tabs hm-seg" role="tablist" :aria-label="t('queen.tabs.label')">
         <button v-for="k in TABS" :id="`queen-tab-${k}`" :key="k" type="button" role="tab"
                 :data-test="`tab-${k}`" :aria-selected="tab === k" aria-controls="queen-panel"
                 :tabindex="tab === k ? 0 : -1" @click="selectTab(k)" @keydown="onTabKey">
@@ -408,6 +407,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
 }
 @media (max-width: 699px) {
   .tabs { margin-bottom:16px; }
+  .tabs > button { padding:0 10px; }
   .qhead { display:none; }
   .qrow-btn { display:flex; flex-wrap:wrap; gap:4px 16px; padding:12px 16px; }
   .qhead + .qrow-btn { border-top:none; }

@@ -5,6 +5,7 @@ import { useAuthStore } from '../stores/auth'
 import { usePrefsStore, type Density, type Theme } from '../stores/prefs'
 import { useLayout } from '../composables/useLayout'
 import { setLocale, SUPPORTED, type Locale } from '../i18n'
+import { vSegScroll } from '../composables/segScroll'
 import HmIcon from '../components/shell/HmIcon.vue'
 import ObsidianImportDialog from '../components/knowledge/ObsidianImportDialog.vue'
 
@@ -53,7 +54,7 @@ function toggleMock() {
         <div class="set-card glass">
           <div class="set-row">
             <div id="set-theme" class="set-nm">{{ t('tweaks.theme') }}</div>
-            <div class="hm-seg" role="group" aria-labelledby="set-theme">
+            <div v-seg-scroll class="hm-seg" role="group" aria-labelledby="set-theme">
               <button v-for="th in THEMES" :key="th.id" :data-test="'theme-' + th.id"
                       :aria-pressed="prefs.theme === th.id" @click="prefs.setTheme(th.id)">
                 <HmIcon :name="th.icon" :size="16" />{{ t('tweaks.themes.' + th.id) }}
@@ -62,7 +63,7 @@ function toggleMock() {
           </div>
           <div class="set-row">
             <div id="set-lang" class="set-nm">{{ t('tweaks.language') }}</div>
-            <div class="hm-seg" role="group" aria-labelledby="set-lang">
+            <div v-seg-scroll class="hm-seg" role="group" aria-labelledby="set-lang">
               <button v-for="l in SUPPORTED" :key="l" :data-test="'lang-' + l" :lang="l"
                       :aria-pressed="locale === l" @click="setLocale(l)">{{ LANGUAGES[l] }}</button>
             </div>
@@ -73,7 +74,7 @@ function toggleMock() {
               <div id="set-density" class="set-nm">{{ t('tweaks.density') }}</div>
               <div class="set-sub">{{ t('tweaks.densitySub') }}</div>
             </div>
-            <div class="hm-seg" role="group" aria-labelledby="set-density">
+            <div v-seg-scroll class="hm-seg" role="group" aria-labelledby="set-density">
               <button v-for="d in DENSITIES" :key="d" :data-test="'density-' + d"
                       :aria-pressed="prefs.density === d" @click="prefs.setDensity(d)">{{ t('tweaks.densities.' + d) }}</button>
             </div>
@@ -130,6 +131,11 @@ h2 { margin:0 0 10px 4px; font-family:var(--font-display); font-size:var(--fs-h3
 .switch span::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:var(--text-2); transition:transform .18s; }
 .switch[aria-checked="true"] span { border-color:transparent; background:var(--grad-action) border-box var(--honey); }
 .switch[aria-checked="true"] span::before { background:var(--on-honey); transform:translateX(22px); }
+@media (forced-colors:active) {
+  .switch span::before { background:CanvasText; }
+  .switch[aria-checked="true"] span { background:Highlight; }
+  .switch[aria-checked="true"] span::before { background:HighlightText; }
+}
 @media (prefers-reduced-motion:reduce) { .switch span::before { transition:none; } }
 
 button:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }

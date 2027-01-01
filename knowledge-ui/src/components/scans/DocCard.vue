@@ -40,7 +40,7 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
       <span class="dc-meta">{{ t('scans.date') }} {{ docDate(d.created_at, locale) }}</span>
       <Snippet :text="d.summary || ''" :q="q" />
       <span v-if="tag || (d.status && d.status !== 'committed')" class="dc-foot">
-        <span v-if="d.status && d.status !== 'committed'" :class="['dc-status', 'hm-chip', d.status]" data-test="dc-status">
+        <span v-if="d.status && d.status !== 'committed'" :class="['dc-status', 'hm-chip', { warn: d.status === 'pending', bad: d.status === 'rejected' }]" data-test="dc-status">
           {{ t('scans.' + d.status) }}
         </span>
         <span v-if="tag" class="dc-tag hm-chip"><span>{{ tagLabel(tag) }}</span></span>
@@ -134,8 +134,6 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
 .dc-tag { flex: 0 1 auto; min-width: 0; }
 .dc-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-status { font-weight: 600; white-space: nowrap; }
-.dc-status.pending { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background-color: color-mix(in srgb, var(--warn) 14%, var(--field)); color: var(--warn-text); }
-.dc-status.rejected { border-color: color-mix(in srgb, var(--danger) 40%, transparent); background-color: color-mix(in srgb, var(--danger) 12%, var(--field)); color: var(--danger-text); }
 
 @media (prefers-reduced-motion: reduce) { .dc-ring { transition: none; } }
 /* Phone, portrait or landscape: the page on the left, the text beside it. */

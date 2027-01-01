@@ -7,6 +7,7 @@ import { FACET_KEYS, STATUS_VIEWS } from '../../stores/scans'
 import type { FacetKey, StatusView } from '../../stores/scans'
 import { useUiStore } from '../../stores/ui'
 import { useLayout } from '../../composables/useLayout'
+import { vSegScroll } from '../../composables/segScroll'
 import DocCard from './DocCard.vue'
 import DocTable from './DocTable.vue'
 import SortMenu from './SortMenu.vue'
@@ -200,7 +201,7 @@ onMounted(async () => {
     </div>
 
     <div ref="canvasEl" :class="['scan-canvas', { selecting: store.selectedIds.length > 0 }]" :aria-busy="store.reloading">
-      <div class="seg hm-seg" role="group" :aria-label="t('scans.status')">
+      <div v-seg-scroll class="seg hm-seg" role="group" :aria-label="t('scans.status')">
         <button
           v-for="v in STATUS_VIEWS" :key="v"
           :data-test="'status-' + v"
@@ -375,13 +376,12 @@ onMounted(async () => {
 }
 /* Filter, sort and both views have to fit beside each other. */
 @container (max-width: 389px) {
-  .tools :is(.filter-btn, :deep(.sort-btn)) { padding: 0 10px; }
+  .tools :is(.filter-btn, :deep(.sort-btn)) { padding: 0 8px; }
   .tools :deep(.sort-btn > svg:first-child), .filter-btn.on > svg { display: none; }
   .toggle-btn { width: 44px; }
 }
-@container (max-width: 359px) { .seg-ct { display: none; } }
-
-@media (pointer: coarse) {
-  .toggle { padding: 1px; } /* as high as the field above it */
+@container (max-width: 359px) {
+  .seg-ct { display: none; }
+  .seg > button { padding: 0 7px; }
 }
 </style>

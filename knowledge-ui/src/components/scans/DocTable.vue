@@ -62,7 +62,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
       <span class="dtbl-col">{{ docDate(d.created_at, locale) }}</span>
 
       <!-- A search under "all" can return rows without a known status: no badge then. -->
-      <span v-if="d.status" :class="['sl-status', 'hm-chip', d.status]">{{ t('scans.' + d.status) }}</span>
+      <span v-if="d.status" :class="['sl-status', 'hm-chip', d.status, { warn: d.status === 'pending', bad: d.status === 'rejected' }]">{{ t('scans.' + d.status) }}</span>
       <span v-else class="dtbl-col">—</span>
     </div>
   </div>
@@ -147,8 +147,6 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
 }
 /* Approved is the normal case: no badge, and in the narrow list no word either. */
 .sl-status.committed { display: none; }
-.sl-status.pending { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background-color: color-mix(in srgb, var(--warn) 14%, var(--field)); color: var(--warn-text); }
-.sl-status.rejected { border-color: color-mix(in srgb, var(--danger) 40%, transparent); background-color: color-mix(in srgb, var(--danger) 12%, var(--field)); color: var(--danger-text); }
 
 .mini-tag { flex: 0 1 auto; min-width: 0; }
 .mini-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

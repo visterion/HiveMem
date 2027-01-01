@@ -131,7 +131,7 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
           <li v-for="c in visible" :key="c.id">
             <button class="tm-card" data-test="tm-card" @click="openCell(c.id)">
               <span class="tm-meta">
-                <span class="tm-dot" :style="{ background: realmColorFor(c.realm) }" />
+                <span class="hm-dot" :style="{ background: realmColorFor(c.realm) }" />
                 <span class="tm-realm">{{ c.realm ?? t('knowledge.noRealm') }}</span>
                 <span class="tm-when">{{ cellDate(c.valid_from) }}</span>
               </span>
@@ -170,6 +170,10 @@ h2 { margin:32px 0 10px 4px; font-family:var(--font-display); font-size:var(--fs
 .tm-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:30px; height:34px; margin-top:-13px;
   background:var(--knob); filter:var(--comb-shade); }
 .tm-range::-moz-range-thumb { width:30px; height:34px; border:none; border-radius:0; background:var(--knob); filter:var(--comb-shade); }
+@media (forced-colors:active) {
+  .tm-range::-webkit-slider-runnable-track { border:1px solid CanvasText; }
+  .tm-range::-moz-range-track { border:1px solid CanvasText; }
+}
 .tm-marks { position:relative; height:24px; margin:-6px calc(var(--thumb) / 2) 0; font-size:var(--fs-label); color:var(--text-2); }
 .tm-mark { position:absolute; left:calc(100% * var(--at)); transform:translateX(-50%); padding-top:8px; line-height:1.3; white-space:nowrap; }
 .tm-mark::before { content:''; position:absolute; top:0; left:50%; width:1px; height:5px; background:var(--text-3); }
@@ -180,7 +184,6 @@ h2 { margin:32px 0 10px 4px; font-family:var(--font-display); font-size:var(--fs
 .tm-card { display:block; width:100%; padding:14px 20px; border:none; background:none; color:inherit; text-align:left; cursor:pointer; }
 @media (hover:hover) { .tm-card:hover { background:var(--line); } }
 .tm-meta { display:flex; align-items:center; gap:8px; margin-bottom:2px; font-size:var(--fs-small); color:var(--text-2); }
-.tm-dot { flex:none; width:11px; height:12.5px; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
 .tm-realm { min-width:0; color:var(--text-1); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tm-when { flex:none; margin-left:auto; font-variant-numeric:tabular-nums; }
 .tm-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:var(--fs-body); overflow-wrap:anywhere; }

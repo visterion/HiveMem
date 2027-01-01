@@ -108,15 +108,47 @@ for (const theme of ['dark', 'light'] as const) {
       expect(box.right).toBeLessThanOrEqual(320)
     })
 
-    test('scans at 320px: both views and every bulk action fit', async ({ page }) => {
+    test('scans at 320px: every status, both views and every bulk action fit', async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 700 })
       await gotoMock(page, theme, '/scans')
       await page.locator('[data-test="status-pending"]').click()
       await page.locator('.dc-check').first().click()
       await expect(page.locator('[data-test="bulk-approve"]')).toBeVisible()
-      const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.toggle, .tools button, .bulk-actions button')]
+      const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.seg, .toggle, .tools button, .bulk-actions button')]
         .filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > innerWidth).map((el) => el.className))
       expect(cut).toEqual([])
+    })
+
+    test('the Queen tabs fade where more of them wait, and never over the chosen or focused one', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 700 })
+      await gotoMock(page, theme, '/queen')
+      const tabs = page.getByRole('tablist')
+      const state = () => tabs.evaluate((el) => {
+        const box = el.getBoundingClientRect(), more = el.dataset.more ?? ''
+        const clear = (b: Element | null) => {
+          const r = b!.getBoundingClientRect()
+          return r.left >= box.left + (more.includes('start') ? 28 : 0) && r.right <= box.right - (more.includes('end') ? 28 : 0)
+        }
+        return { more, mask: getComputedStyle(el).maskImage !== 'none', clear: clear(el.querySelector('[aria-selected="true"]')) }
+      })
+      await expect.poll(state).toEqual({ more: 'end', mask: true, clear: true })
+      await page.locator('[data-test="tab-proposals"]').focus()
+      for (const more of ['start end', 'start end', 'start']) {
+        await page.keyboard.press('ArrowRight')
+        await expect.poll(state).toEqual({ more, mask: true, clear: true })
+      }
+      await page.setViewportSize({ width: 820, height: 700 })
+      await expect.poll(state).toEqual({ more: '', mask: false, clear: true })
+    })
+
+    test('forced colours: the switch shows whether it is on', async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active' })
+      await gotoMock(page, theme, '/settings')
+      const track = page.locator('[data-test="mock-switch"] span')
+      const colour = () => track.evaluate((el) => getComputedStyle(el).backgroundColor)
+      const on = await colour()
+      await track.evaluate((el) => el.parentElement!.setAttribute('aria-checked', 'false'))
+      expect(await colour()).not.toBe(on)
     })
 
     test('the combs of the drop zone light up while a file is over the window', async ({ page }) => {
