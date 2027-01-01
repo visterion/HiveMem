@@ -37,10 +37,14 @@ None of this changes the text of a cell.
 With a token of the role `agent`, new cells, facts and links are stored as `pending` and count only
 after an admin has approved them with `approve_pending`.
 
+A revision of a committed cell or fact (`revise_cell`, `revise_fact`) is a proposal as well: the
+committed version stays live until the proposal is approved, and a rejection leaves it untouched. If
+the committed version has changed in the meantime, the proposal is not approved but reported as
+outdated. Proposals from servers up to version 9.51 had already closed the committed version;
+rejecting one of those does not bring it back.
+
 The role is not a full write protection. These calls of an `agent` token take effect at once, without
 review:
-- `revise_cell` and `revise_fact` close the current version immediately; the new one waits as
-  `pending`. Until it is approved neither is live, and a rejection does not bring the old one back.
 - `kg_add` with `on_conflict=supersede` invalidates the conflicting facts immediately.
 - `kg_invalidate`, `kg_rename_predicate`, `kg_alias`, `reject_cell`, `remove_tunnel`, `reclassify`,
   `manage_tags`, `update_identity`, `update_blueprint`, `add_reference`, `link_reference`,

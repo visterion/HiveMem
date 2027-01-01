@@ -112,37 +112,48 @@ public class WriteToolRepository {
     /**
      * Update derived metadata on the current revision of a cell. Null arguments leave the
      * corresponding column unchanged; {@code addTagsList} entries are unioned into tags.
-     * Returns the number of cells touched (0 or 1).
+     * Returns the number of cells touched (0 or 1); open change proposals for the cell get the same
+     * change but are not counted.
      */
     public int updateCellMeta(UUID cellId, String documentType, String topic,
             OffsetDateTime validFrom, List<String> addTagsList) {
-        int updated = dslContext.execute("""
+        int updated = withOpenProposals(cellId, id -> dslContext.execute("""
                 UPDATE cells
                 SET document_type = COALESCE(?, document_type),
                     topic = COALESCE(?, topic),
                     valid_from = COALESCE(?::timestamptz, valid_from)
                 WHERE id = ?
                   AND valid_until IS NULL
-                """, documentType, topic, validFrom, cellId);
+                """, documentType, topic, validFrom, id));
         if (addTagsList != null && !addTagsList.isEmpty()) {
             updated = Math.max(updated, addTags(cellId, addTagsList));
         }
         return updated;
     }
 
-    public int addTags(UUID id, List<String> tags) {
+    /** Applies an in-place change to a cell and to its open change proposals; returns the cell's count. */
+    private int withOpenProposals(UUID cellId, java.util.function.ToIntFunction<UUID> change) {
+        // The cell first: its row lock keeps new proposals from copying the old values.
+        int updated = change.applyAsInt(cellId);
+        for (UUID proposal : ChangeProposals.openFor(dslContext, cellId)) {
+            change.applyAsInt(proposal);
+        }
+        return updated;
+    }
+
+    public int addTags(UUID cellId, List<String> tags) {
         String[] tagArray = tags == null ? new String[0] : tags.toArray(String[]::new);
-        return dslContext.execute("""
+        return withOpenProposals(cellId, id -> dslContext.execute("""
                 UPDATE cells
                 SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(array_cat(tags, ?::text[])) t)
                 WHERE id = ?
                   AND valid_until IS NULL
-                """, tagArray, id);
+                """, tagArray, id));
     }
 
-    public int removeTags(UUID id, List<String> tags) {
+    public int removeTags(UUID cellId, List<String> tags) {
         String[] tagArray = tags == null ? new String[0] : tags.toArray(String[]::new);
-        return dslContext.execute("""
+        return withOpenProposals(cellId, id -> dslContext.execute("""
                 UPDATE cells
                 SET tags = CASE
                     WHEN tags IS NULL THEN NULL
@@ -150,7 +161,7 @@ public class WriteToolRepository {
                 END
                 WHERE id = ?
                   AND valid_until IS NULL
-                """, tagArray, id);
+                """, tagArray, id));
     }
 
     public void tagNeedsSummary(UUID id) {
@@ -188,11 +199,11 @@ public class WriteToolRepository {
                 + "WHERE id = ?", id);
     }
 
-    public void tagArchivistSkipped(UUID id) {
-        dslContext.execute(
+    public void tagArchivistSkipped(UUID cellId) {
+        withOpenProposals(cellId, id -> dslContext.execute(
                 "UPDATE cells SET tags = "
                 + "  CASE WHEN 'archivist_skipped' = ANY(tags) THEN tags ELSE array_append(tags, 'archivist_skipped') END "
-                + "WHERE id = ?", id);
+                + "WHERE id = ?", id));
     }
 
     public int upsertIdentity(String key, String content, int tokenCount) {
@@ -356,6 +367,10 @@ public class WriteToolRepository {
                 """, factId);
     }
 
+    /**
+     * Revise a fact. A pending revision of a committed fact leaves the committed one live until the
+     * proposal is approved; see {@link ChangeProposals}.
+     */
     public Map<String, Object> reviseFact(
             UUID oldId,
             String newObject,
@@ -368,21 +383,14 @@ public class WriteToolRepository {
             DSLContext tx = DSL.using(configuration);
             Record timestampRow = tx.fetchOne("SELECT now() AS ts");
             OffsetDateTime revisionTimestamp = timestampRow.get("ts", OffsetDateTime.class);
+            if (!ChangeProposals.closeReplaced(tx, ChangeProposals.Versioned.FACTS, oldId, status)) {
+                throw new IllegalArgumentException("Fact " + oldId + " not found or already revised");
+            }
             Record oldRow = tx.fetchOne("""
                     SELECT subject, predicate, confidence, source_id
                     FROM facts
-                    WHERE id = ? AND valid_until IS NULL
-                    FOR UPDATE
-                    """, oldId);
-            if (oldRow == null) {
-                throw new IllegalArgumentException("Fact " + oldId + " not found or already revised");
-            }
-
-            tx.execute("""
-                    UPDATE facts
-                    SET valid_until = ?::timestamptz
                     WHERE id = ?
-                    """, revisionTimestamp, oldId);
+                    """, oldId);
 
             Record newRow = tx.fetchOne("""
                     INSERT INTO facts (parent_id, subject, predicate, "object", confidence, source_id, status, created_by, valid_from, embedding)
@@ -423,6 +431,9 @@ public class WriteToolRepository {
      * {@code newKeyPoints} or {@code newInsight} carries the old value over; {@code newTags}
      * are merged (union) with the existing tags. Used by the summarizer so the LLM-produced
      * key_points/insight/tags are persisted, not just the summary.
+     *
+     * <p>A pending revision of a committed cell leaves the committed one live until the proposal is
+     * approved; see {@link ChangeProposals}.
      */
     public Map<String, Object> reviseCell(
             UUID oldId,
@@ -438,24 +449,15 @@ public class WriteToolRepository {
         Float[] embeddingArray = embedding == null ? null : embedding.toArray(Float[]::new);
         return dslContext.transactionResult(configuration -> {
             DSLContext tx = DSL.using(configuration);
-            Record timestampRow = tx.fetchOne("SELECT now() AS ts");
-            OffsetDateTime revisionTimestamp = timestampRow.get("ts", OffsetDateTime.class);
+            if (!ChangeProposals.closeReplaced(tx, ChangeProposals.Versioned.CELLS, oldId, status)) {
+                throw new IllegalArgumentException("Cell " + oldId + " not found or already revised");
+            }
             Record oldRow = tx.fetchOne("""
                     SELECT realm, signal, topic, source, tags, importance, summary, key_points, insight, actionability,
                            valid_from
                     FROM cells
-                    WHERE id = ? AND valid_until IS NULL
-                    FOR UPDATE
-                    """, oldId);
-            if (oldRow == null) {
-                throw new IllegalArgumentException("Cell " + oldId + " not found or already revised");
-            }
-
-            tx.execute("""
-                    UPDATE cells
-                    SET valid_until = ?::timestamptz
                     WHERE id = ?
-                    """, revisionTimestamp, oldId);
+                    """, oldId);
 
             String[] keyPointsArray = newKeyPoints != null
                     ? newKeyPoints.toArray(String[]::new)
@@ -561,6 +563,15 @@ public class WriteToolRepository {
                     """, realm, topic, signal, cellId);
             if (updated == null) {
                 throw new IllegalArgumentException("cell not found, closed, or rejected");
+            }
+            for (UUID proposal : ChangeProposals.openFor(tx, cellId)) {
+                tx.execute("""
+                        UPDATE cells
+                        SET realm  = COALESCE(?, realm),
+                            topic  = COALESCE(?, topic),
+                            signal = COALESCE(?, signal)
+                        WHERE id = ?
+                        """, realm, topic, signal, proposal);
             }
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("id", uuidValue(updated, "id"));
@@ -720,30 +731,9 @@ public class WriteToolRepository {
         return row == null ? 0 : row.get("n", Long.class).intValue();
     }
 
-    public int approvePending(List<UUID> ids, String decision) {
-        UUID[] idArray = ids.toArray(UUID[]::new);
-        return dslContext.transactionResult(configuration -> {
-            DSLContext tx = DSL.using(configuration);
-            int cellCount = tx.execute("""
-                    UPDATE cells
-                    SET status = ?
-                    WHERE id = ANY(?::uuid[])
-                      AND status = 'pending'
-                    """, decision, idArray);
-            int factCount = tx.execute("""
-                    UPDATE facts
-                    SET status = ?
-                    WHERE id = ANY(?::uuid[])
-                      AND status = 'pending'
-                    """, decision, idArray);
-            int tunnelCount = tx.execute("""
-                    UPDATE tunnels
-                    SET status = ?
-                    WHERE id = ANY(?::uuid[])
-                      AND status = 'pending'
-                    """, decision, idArray);
-            return cellCount + factCount + tunnelCount;
-        });
+    public ChangeProposals.Decision approvePending(List<UUID> ids, String decision) {
+        return dslContext.transactionResult(configuration ->
+                ChangeProposals.decide(DSL.using(configuration), ids, decision));
     }
 
     public Optional<String[]> findFactSubjectPredicate(UUID id) {

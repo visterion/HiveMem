@@ -1,5 +1,6 @@
 package com.hivemem.sync;
 
+import com.hivemem.write.ChangeProposals;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import org.jooq.DSLContext;
@@ -42,6 +43,10 @@ public class OpLogBackfillRunner {
     private static final java.util.Set<String> VERSIONED_TABLES =
             java.util.Set.of("cells", "facts", "tunnels", "blueprints");
 
+    /** Tables with pending revisions, see {@link ChangeProposals}. */
+    private static final Map<String, ChangeProposals.Versioned> REVISED_TABLES = Map.of(
+            "cells", ChangeProposals.Versioned.CELLS, "facts", ChangeProposals.Versioned.FACTS);
+
     private final DSLContext dsl;
     private final OpLogWriter opLogWriter;
     private final ObjectMapper objectMapper;
@@ -80,6 +85,10 @@ public class OpLogBackfillRunner {
             if (VERSIONED_TABLES.contains(tableName)) {
                 sql += " WHERE valid_until IS NULL";
             }
+            if (REVISED_TABLES.containsKey(tableName)) {
+                // A change proposal must reach the peer after the committed version it names.
+                sql += " ORDER BY created_at, id";
+            }
             rows = dsl.fetch(sql);
         } catch (Exception e) {
             log.error("Backfill failed for table '{}' (op_type='{}')", tableName, opType, e);
@@ -87,6 +96,7 @@ public class OpLogBackfillRunner {
         }
         for (Record row : rows) {
             Map<String, Object> payload = new LinkedHashMap<>();
+            UUID base = proposalBase(tableName, row);
             for (var f : row.fields()) {
                 if ("embedding".equals(f.getName())) continue;
                 Object value = row.get(f);
@@ -94,8 +104,21 @@ public class OpLogBackfillRunner {
                 String key = keyOverrides.getOrDefault(f.getName(), f.getName());
                 payload.put(key, toPayloadValue(f, value));
             }
+            if (base != null) {
+                // The direct parent may be a closed earlier proposal, which is not backfilled.
+                payload.put("parent_id", base.toString());
+            }
             opLogWriter.append(opType, payload);
         }
+    }
+
+    private UUID proposalBase(String tableName, Record row) {
+        ChangeProposals.Versioned kind = REVISED_TABLES.get(tableName);
+        if (kind == null || !"pending".equals(row.get("status", String.class)) || row.get("parent_id") == null) {
+            return null;
+        }
+        return dsl.fetchOne("SELECT " + ChangeProposals.baseIdSql(kind, "x") + " AS base FROM " + tableName
+                + " x WHERE x.id = ?", row.get("id", UUID.class)).get("base", UUID.class);
     }
 
     private Object toPayloadValue(Field<?> field, Object value) {

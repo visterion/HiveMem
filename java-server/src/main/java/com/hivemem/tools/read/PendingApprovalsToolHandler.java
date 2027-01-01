@@ -23,7 +23,7 @@ public class PendingApprovalsToolHandler implements ToolHandler {
 
     @Override
     public String description() {
-        return "Pending cells, facts, and tunnels awaiting approval.";
+        return "Pending cells, facts, and tunnels awaiting approval. revises is the id of the committed version an item proposes to change, null for a new item.";
     }
 
     @Override

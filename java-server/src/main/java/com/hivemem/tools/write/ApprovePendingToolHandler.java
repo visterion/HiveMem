@@ -32,7 +32,7 @@ public class ApprovePendingToolHandler implements ToolHandler {
 
     @Override
     public String description() {
-        return "Approve or reject pending cells, facts, and tunnels by ID.";
+        return "Approve or reject pending cells, facts, and tunnels by ID. Approving a proposed change replaces the version it is based on; rejecting leaves that version untouched. A proposal whose base changed in the meantime stays pending and is listed in outdated; count is what really changed.";
     }
 
     @Override

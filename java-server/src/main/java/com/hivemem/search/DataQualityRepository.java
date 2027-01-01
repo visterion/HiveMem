@@ -1,5 +1,6 @@
 package com.hivemem.search;
 
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,8 @@ import java.util.UUID;
 public class DataQualityRepository {
 
     private static final int SAMPLE_LIMIT = 10;
+    /** A change proposal is the same item a second time, not one more cell with a problem. */
+    private static final String NOT_A_PROPOSAL = "NOT " + ChangeProposals.isProposalSql("c");
     private static final int MAX_SUBJECTS_FOR_PAIRS = 50;
 
     private final DSLContext dslContext;
@@ -43,7 +46,7 @@ public class DataQualityRepository {
         long count = countCells(condition);
         List<Map<String, Object>> sample = new ArrayList<>();
         for (Record row : dslContext.fetch(
-                "SELECT id, realm, signal, topic, summary FROM cells WHERE valid_until IS NULL AND "
+                "SELECT id, realm, signal, topic, summary FROM cells c WHERE valid_until IS NULL AND " + NOT_A_PROPOSAL + " AND "
                         + condition + " ORDER BY created_at DESC LIMIT ?",
                 SAMPLE_LIMIT)) {
             sample.add(cellRow(row));
@@ -56,7 +59,7 @@ public class DataQualityRepository {
 
     private long countCells(String condition) {
         Record row = dslContext.fetchOne(
-                "SELECT count(*) AS n FROM cells WHERE valid_until IS NULL AND " + condition);
+                "SELECT count(*) AS n FROM cells c WHERE valid_until IS NULL AND " + NOT_A_PROPOSAL + " AND " + condition);
         return row == null ? 0L : row.get("n", Long.class);
     }
 
@@ -69,7 +72,8 @@ public class DataQualityRepository {
                                   WHERE (t.from_cell = c.id OR t.to_cell = c.id) AND t.valid_until IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM facts f
                                   WHERE f.source_id = c.id AND f.valid_until IS NULL)
-                """);
+                  AND\s
+                """ + NOT_A_PROPOSAL);
         count = countRow == null ? 0L : countRow.get("n", Long.class);
 
         List<Map<String, Object>> sample = new ArrayList<>();
@@ -80,8 +84,8 @@ public class DataQualityRepository {
                                   WHERE (t.from_cell = c.id OR t.to_cell = c.id) AND t.valid_until IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM facts f
                                   WHERE f.source_id = c.id AND f.valid_until IS NULL)
-                ORDER BY c.created_at DESC LIMIT ?
-                """, SAMPLE_LIMIT)) {
+                  AND\s
+                """ + NOT_A_PROPOSAL + " ORDER BY c.created_at DESC LIMIT ?", SAMPLE_LIMIT)) {
             sample.add(cellRow(row));
         }
 
@@ -110,10 +114,12 @@ public class DataQualityRepository {
                 + "SELECT n.id, n.summary, (1 - (" + vectorExprN + " <=> " + vectorExprA + "))::real AS similarity "
                 + "FROM cells n "
                 + "WHERE n.valid_until IS NULL AND n.embedding IS NOT NULL AND n.id <> a.id "
+                + "AND NOT " + ChangeProposals.isProposalSql("n") + " "
                 + "ORDER BY " + vectorExprN + " <=> " + vectorExprA + " "
                 + "LIMIT " + DUPLICATE_KNN_NEIGHBOURS
                 + ") b "
                 + "WHERE a.valid_until IS NULL AND a.embedding IS NOT NULL "
+                + "AND NOT " + ChangeProposals.isProposalSql("a") + " "
                 + "AND a.id < b.id "
                 + "AND b.similarity >= ? "
                 + "ORDER BY b.similarity DESC, id_a, id_b LIMIT ?";

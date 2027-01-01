@@ -73,7 +73,7 @@ class ApprovePendingAfterReencodeIT {
 
         migrationService.run(null); // stub client reports dimension 1024
 
-        int updated = writeToolRepository.approvePending(List.of(id), "committed");
+        int updated = writeToolRepository.approvePending(List.of(id), "committed").changed();
         assertThat(updated).as("approvePending must actually flip the pending row").isEqualTo(1);
 
         String status = dsl.fetchOne("SELECT status FROM cells WHERE id = ?", id).get("status", String.class);

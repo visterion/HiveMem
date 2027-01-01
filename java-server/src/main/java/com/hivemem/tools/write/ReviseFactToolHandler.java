@@ -29,13 +29,13 @@ public class ReviseFactToolHandler implements ToolHandler {
 
     @Override
     public String description() {
-        return "Revise a fact by closing the current version and inserting a new one.";
+        return "Revise a fact by inserting a new version, which replaces the current one. With the agent role the new version is a pending proposal: the current version stays live until approve_pending commits it.";
     }
 
     @Override
     public Map<String, Object> inputSchema() {
         return ToolInputSchema.object()
-                .requiredUuid("old_id", "UUID of the fact version to close")
+                .requiredUuid("old_id", "UUID of the fact version to revise")
                 .requiredString("new_object", "New object value for the revised fact")
                 .build();
     }

@@ -949,17 +949,34 @@ public class WriteToolService {
         return Map.of("id", tunnelId.toString(), "removed", true);
     }
 
+    /**
+     * Commit or reject pending items. {@code count} is what really changed. {@code outdated} (only
+     * present when not empty) names proposals left pending because the version they change is no
+     * longer current; they are also left out of the op, so a peer on an older server does not
+     * commit them either.
+     */
     @Transactional
     public Map<String, Object> approvePending(List<UUID> ids, String decision) {
-        int count = writeToolRepository.approvePending(ids, decision);
+        ChangeProposals.Decision outcome = writeToolRepository.approvePending(ids, decision);
+        List<UUID> outdated = outcome.outdated();
 
-        Map<String, Object> opPayload = new java.util.LinkedHashMap<>();
-        opPayload.put("ids", ids.stream().map(UUID::toString).toList());
-        opPayload.put("decision", decision);
-        opPayload.put("count", count);
-        UUID opId = opLogWriter.append("approve_pending", opPayload);
-        pushDispatcher.dispatch(opId);
-        return Map.of("decision", decision, "count", count);
+        List<String> decidedIds = ids.stream().filter(id -> !outdated.contains(id)).map(UUID::toString).toList();
+        if (outdated.isEmpty() || !decidedIds.isEmpty()) {
+            Map<String, Object> opPayload = new java.util.LinkedHashMap<>();
+            opPayload.put("ids", decidedIds);
+            opPayload.put("decision", decision);
+            opPayload.put("count", outcome.changed());
+            UUID opId = opLogWriter.append("approve_pending", opPayload);
+            pushDispatcher.dispatch(opId);
+        }
+
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("decision", decision);
+        result.put("count", outcome.changed());
+        if (!outdated.isEmpty()) {
+            result.put("outdated", outdated.stream().map(UUID::toString).toList());
+        }
+        return result;
     }
 
     private static String effectiveStatus(AuthRole role, String requestedStatus) {

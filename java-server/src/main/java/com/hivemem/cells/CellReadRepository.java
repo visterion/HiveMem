@@ -1,6 +1,7 @@
 package com.hivemem.cells;
 
 import com.hivemem.tools.read.CellFieldSelection;
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -23,6 +24,18 @@ public class CellReadRepository {
 
     private final DSLContext dslContext;
 
+    /**
+     * What is waiting for a decision. The pending_approvals view also lists pending cells and facts
+     * that a later revision already replaced (an upload after OCR, a proposal the agent revised
+     * again); there is nothing left to decide about those.
+     */
+    private static final String OPEN_APPROVALS = """
+            FROM pending_approvals pa
+            LEFT JOIN cells c ON pa.type = 'cell' AND c.id = pa.id
+            LEFT JOIN facts f ON pa.type = 'fact' AND f.id = pa.id
+            WHERE c.valid_until IS NULL AND f.valid_until IS NULL
+            """;
+
     public CellReadRepository(DSLContext dslContext) {
         this.dslContext = dslContext;
     }
@@ -33,9 +46,9 @@ public class CellReadRepository {
                     (SELECT count(*) FROM active_cells) AS cells,
                     (SELECT count(*) FROM active_facts) AS facts,
                     (SELECT count(*) FROM active_tunnels) AS tunnels,
-                    (SELECT count(*) FROM pending_approvals) AS pending,
+                    (SELECT count(*) %s) AS pending,
                     (SELECT max(created_at) FROM cells) AS last_activity
-                """);
+                """.formatted(OPEN_APPROVALS));
 
         List<String> realms = dslContext.fetch("""
                         SELECT DISTINCT realm
@@ -371,11 +384,15 @@ public class CellReadRepository {
     public List<Map<String, Object>> pendingApprovals() {
         List<Map<String, Object>> results = new ArrayList<>();
         for (Record row : dslContext.fetch("""
-                SELECT type, id, title, description, realm, signal, from_cell, to_cell,
-                       created_by, created_at
-                FROM pending_approvals
-                ORDER BY created_at ASC
-                """)) {
+                SELECT pa.type, pa.id, pa.title, pa.description, pa.realm, pa.signal, pa.from_cell, pa.to_cell,
+                       pa.created_by, pa.created_at,
+                       CASE pa.type WHEN 'cell' THEN %s WHEN 'fact' THEN %s END AS revises
+                %s
+                ORDER BY pa.created_at ASC
+                """.formatted(
+                        ChangeProposals.baseIdSql(ChangeProposals.Versioned.CELLS, "c"),
+                        ChangeProposals.baseIdSql(ChangeProposals.Versioned.FACTS, "f"),
+                        OPEN_APPROVALS))) {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("type", row.get("type", String.class));
             result.put("id", uuidValue(row, "id"));
@@ -387,6 +404,8 @@ public class CellReadRepository {
             // the user can read the two sides before deciding.
             result.put("from_cell", uuidValue(row, "from_cell"));
             result.put("to_cell", uuidValue(row, "to_cell"));
+            // The committed version a cell or fact proposes to change; null for a new item.
+            result.put("revises", uuidValue(row, "revises"));
             result.put("created_by", row.get("created_by", String.class));
             result.put("created_at", timestampValue(row, "created_at"));
             results.add(result);

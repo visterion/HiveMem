@@ -2,6 +2,7 @@ package com.hivemem.sync;
 
 import com.hivemem.embedding.EmbeddingClient;
 import com.hivemem.summarize.NeedsSummaryDecider;
+import com.hivemem.write.ChangeProposals;
 import tools.jackson.databind.JsonNode;
 import org.jooq.DSLContext;
 import org.slf4j.Logger;
@@ -129,12 +130,13 @@ public class OpReplayer {
                 ? OffsetDateTime.parse(p.get("valid_from").asText()) : null;
 
         dsl.execute("""
-                INSERT INTO cells (id, content, embedding, realm, signal, topic, source, tags, importance,
+                INSERT INTO cells (id, parent_id, content, embedding, realm, signal, topic, source, tags, importance,
                                    summary, key_points, insight, actionability, status, created_by, valid_from)
-                VALUES (?::uuid, ?, ?::vector, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                VALUES (?::uuid, (SELECT id FROM cells WHERE id = ?::uuid), ?, ?::vector, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         COALESCE(?::timestamptz, now()))
                 """,
-                cellId, content, embArr,
+                // A backfilled proposal names the committed version it changes.
+                cellId, uuid(p, "parent_id"), content, embArr,
                 text(p, "realm"), text(p, "signal"), text(p, "topic"), text(p, "source"),
                 tags, intField(p, "importance"),
                 text(p, "summary"), keyPoints, text(p, "insight"), text(p, "actionability"),
@@ -177,9 +179,7 @@ public class OpReplayer {
         String[] tags = NeedsSummaryDecider.needsSummary(newContent, newSummary)
                 ? appendIfMissing(mergedTags, "needs_summary") : mergedTags;
 
-        dsl.transaction(ctx -> {
-            var tx = ctx.dsl();
-            tx.execute("UPDATE cells SET valid_until = now() WHERE id = ? AND valid_until IS NULL", oldId);
+        return replaceVersion(ChangeProposals.Versioned.CELLS, "revise_cell", oldId, status, tx -> {
             tx.execute("""
                     INSERT INTO cells (id, parent_id, content, embedding, realm, signal, topic, source, tags,
                                        importance, summary, key_points, insight, actionability, status, created_by, valid_from)
@@ -195,7 +195,28 @@ public class OpReplayer {
                     // A revision keeps the event time of the version it replaces.
                     meta.get("valid_from", OffsetDateTime.class));
         });
-        return ReplayResult.REPLAYED;
+    }
+
+    /**
+     * Inserts a replayed revision after closing what it replaces, by the same rules as the local
+     * write path. SKIPPED when this peer's own state does not allow it: the old version is closed,
+     * or the op commits a proposal whose committed version was replaced here in the meantime.
+     */
+    private ReplayResult replaceVersion(ChangeProposals.Versioned kind, String opType, UUID oldId, String status,
+                                        java.util.function.Consumer<DSLContext> insert) {
+        return dsl.transactionResult(ctx -> {
+            var tx = ctx.dsl();
+            try {
+                if (!ChangeProposals.closeReplaced(tx, kind, oldId, status)) {
+                    return ReplayResult.SKIPPED;
+                }
+            } catch (ChangeProposals.OutdatedProposalException e) {
+                log.warn("{} replay skipped: {}", opType, e.getMessage());
+                return ReplayResult.SKIPPED;
+            }
+            insert.accept(tx);
+            return ReplayResult.REPLAYED;
+        });
     }
 
     private ReplayResult replayKgAdd(JsonNode p) {
@@ -205,10 +226,11 @@ public class OpReplayer {
                 ? OffsetDateTime.parse(p.get("valid_from").asText()) : null;
         UUID sourceId = p.hasNonNull("source_id") ? UUID.fromString(p.get("source_id").asText()) : null;
         dsl.execute("""
-                INSERT INTO facts (id, subject, predicate, "object", confidence, source_id, status, created_by, valid_from)
-                VALUES (?::uuid, ?, ?, ?, ?, ?::uuid, ?, ?, COALESCE(?::timestamptz, now()))
+                INSERT INTO facts (id, parent_id, subject, predicate, "object", confidence, source_id, status, created_by, valid_from)
+                VALUES (?::uuid, (SELECT id FROM facts WHERE id = ?::uuid), ?, ?, ?, ?, ?::uuid, ?, ?,
+                        COALESCE(?::timestamptz, now()))
                 """,
-                factId, text(p, "subject"), text(p, "predicate"), text(p, "object"),
+                factId, uuid(p, "parent_id"), text(p, "subject"), text(p, "predicate"), text(p, "object"),
                 p.hasNonNull("confidence") ? p.get("confidence").asDouble() : 1.0,
                 sourceId,
                 textOrDefault(p, "status", "committed"), text(p, "agent_id"), validFrom);
@@ -231,18 +253,15 @@ public class OpReplayer {
                 oldId);
         if (old == null) return ReplayResult.SKIPPED;
         String status = textOrDefault(p, "status", "committed");
-        dsl.transaction(ctx -> {
-            var tx = ctx.dsl();
-            tx.execute("UPDATE facts SET valid_until = now() WHERE id = ? AND valid_until IS NULL", oldId);
+        return replaceVersion(ChangeProposals.Versioned.FACTS, "revise_fact", oldId, status, tx -> {
             tx.execute("""
-                    INSERT INTO facts (id, subject, predicate, "object", confidence, source_id, status, created_by, valid_from)
-                    VALUES (?::uuid, ?, ?, ?, ?, ?::uuid, ?, ?, now())
+                    INSERT INTO facts (id, parent_id, subject, predicate, "object", confidence, source_id, status, created_by, valid_from)
+                    VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?::uuid, ?, ?, now())
                     """,
-                    newId, old.get("subject", String.class), old.get("predicate", String.class),
+                    newId, oldId, old.get("subject", String.class), old.get("predicate", String.class),
                     text(p, "new_object"), old.get("confidence", Double.class),
                     old.get("source_id", UUID.class), status, text(p, "agent_id"));
         });
-        return ReplayResult.REPLAYED;
     }
 
     private ReplayResult replayAddTunnel(JsonNode p) {
@@ -287,7 +306,7 @@ public class OpReplayer {
         String realm = text(p, "new_realm");
         String topic = text(p, "new_topic");
         String signal = text(p, "new_signal");
-        dsl.execute("""
+        withOpenProposals(cellId, (tx, id) -> tx.execute("""
                 UPDATE cells
                 SET realm  = COALESCE(?, realm),
                     topic  = COALESCE(?, topic),
@@ -295,7 +314,7 @@ public class OpReplayer {
                 WHERE id = ?
                   AND valid_until IS NULL
                   AND status IN ('committed', 'pending')
-                """, realm, topic, signal, cellId);
+                """, realm, topic, signal, id));
         return ReplayResult.REPLAYED;
     }
 
@@ -378,14 +397,13 @@ public class OpReplayer {
     private ReplayResult replayApprovePending(JsonNode p) {
         String decision = text(p, "decision");
         String[] idStrings = arrayField(p, "ids");
-        UUID[] ids = new UUID[idStrings.length];
-        for (int i = 0; i < idStrings.length; i++) ids[i] = UUID.fromString(idStrings[i]);
-        dsl.transaction(ctx -> {
-            var tx = ctx.dsl();
-            tx.execute("UPDATE cells SET status = ? WHERE id = ANY(?::uuid[]) AND status = 'pending'", decision, ids);
-            tx.execute("UPDATE facts SET status = ? WHERE id = ANY(?::uuid[]) AND status = 'pending'", decision, ids);
-            tx.execute("UPDATE tunnels SET status = ? WHERE id = ANY(?::uuid[]) AND status = 'pending'", decision, ids);
-        });
+        List<UUID> ids = java.util.Arrays.stream(idStrings).map(UUID::fromString).toList();
+        // Same rules as the local path: a proposal whose committed version was replaced on this
+        // peer stays pending here instead of producing two live versions.
+        ChangeProposals.Decision outcome = dsl.transactionResult(ctx -> ChangeProposals.decide(ctx.dsl(), ids, decision));
+        if (!outcome.outdated().isEmpty()) {
+            log.warn("approve_pending replay: left pending, outdated on this peer: {}", outcome.outdated());
+        }
         return ReplayResult.REPLAYED;
     }
 
@@ -432,32 +450,41 @@ public class OpReplayer {
         UUID cellId = uuid(p, "cell_id");
         OffsetDateTime validFrom = p.hasNonNull("valid_from")
                 ? OffsetDateTime.parse(p.get("valid_from").asText()) : null;
-        dsl.execute("""
+        withOpenProposals(cellId, (tx, id) -> tx.execute("""
                 UPDATE cells
                 SET document_type = COALESCE(?, document_type),
                     topic = COALESCE(?, topic),
                     valid_from = COALESCE(?::timestamptz, valid_from)
                 WHERE id = ?
                   AND valid_until IS NULL
-                """, text(p, "document_type"), text(p, "topic"), validFrom, cellId);
+                """, text(p, "document_type"), text(p, "topic"), validFrom, id));
         String[] addTags = arrayField(p, "add_tags");
         if (addTags.length > 0) applyAddTags(cellId, addTags);
         return ReplayResult.REPLAYED;
     }
 
+    /** An in-place change also reaches the cell's open change proposals, as on the local write path. */
+    private void withOpenProposals(UUID cellId, java.util.function.BiConsumer<DSLContext, UUID> change) {
+        dsl.transaction(ctx -> {
+            var tx = ctx.dsl();
+            change.accept(tx, cellId);
+            ChangeProposals.openFor(tx, cellId).forEach(proposal -> change.accept(tx, proposal));
+        });
+    }
+
     /** Mirrors WriteToolRepository.addTags (union, de-duplicated; array_cat tolerates NULL tags). */
     private void applyAddTags(UUID cellId, String[] tags) {
-        dsl.execute("""
+        withOpenProposals(cellId, (tx, id) -> tx.execute("""
                 UPDATE cells
                 SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(array_cat(tags, ?::text[])) t)
                 WHERE id = ?
                   AND valid_until IS NULL
-                """, tags, cellId);
+                """, tags, id));
     }
 
     /** Mirrors WriteToolRepository.removeTags. */
     private void applyRemoveTags(UUID cellId, String[] tags) {
-        dsl.execute("""
+        withOpenProposals(cellId, (tx, id) -> tx.execute("""
                 UPDATE cells
                 SET tags = CASE
                     WHEN tags IS NULL THEN NULL
@@ -465,7 +492,7 @@ public class OpReplayer {
                 END
                 WHERE id = ?
                   AND valid_until IS NULL
-                """, tags, cellId);
+                """, tags, id));
     }
 
     private UUID findLocalOpForCell(UUID cellId) {

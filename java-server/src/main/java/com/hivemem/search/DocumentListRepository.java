@@ -1,5 +1,6 @@
 package com.hivemem.search;
 
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -39,7 +40,8 @@ public class DocumentListRepository {
      * @param status  optional status filter; defaults to "committed" when null/blank.
      *                Pass the sentinel {@code "all"} to bypass the status filter entirely
      *                (all statuses returned) — used by the Scans grid so its count basis
-     *                matches facet_count's unfiltered default.
+     *                matches facet_count's unfiltered default. Open change proposals are left
+     *                out of "all"; they are listed under "pending".
      * @param sort    sort order: newest | oldest | title (default newest)
      * @param limit   maximum rows to return
      * @param offset  number of rows to skip
@@ -76,6 +78,8 @@ public class DocumentListRepository {
                 "WHERE (c.valid_until IS NULL OR c.valid_until > now()) " +
                 "AND c.realm IS NOT DISTINCT FROM ? " +
                 "AND (? = 'all' OR c.status = COALESCE(?, 'committed')) " +
+                // Over all statuses a change proposal would show its document a second time.
+                "AND (? IS DISTINCT FROM 'all' OR NOT " + ChangeProposals.isProposalSql("c") + ") " +
                 // No cast on c.tags: the column is text[] and a varchar[] cast would defeat
                 // the idx_cells_tags GIN index.
                 "AND (?::text[] IS NULL OR c.tags && ?::text[]) " +
@@ -88,6 +92,7 @@ public class DocumentListRepository {
         // the ?::text[] literal casts rather than auto-casting String[] → varchar[].
         List<Object> binds = new ArrayList<>();
         binds.add(realm);
+        binds.add(status);
         binds.add(status);
         binds.add(status);
         binds.add(tagsArr);  binds.add(tagsArr);

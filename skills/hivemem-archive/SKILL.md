@@ -32,6 +32,6 @@ This skill guides the agent in systematically persisting knowledge into the Hive
 
 ## Security & Transparency
 - **Bounded Scope:** This skill only uses `hivemem_*` tools and the current project context.
-- **Human-in-the-Loop:** Agents must use the `agent` token role, which puts new cells, facts and tunnels into the `pending` queue for admin approval. Revising, invalidating and retagging existing entries takes effect at once.
+- **Human-in-the-Loop:** Agents must use the `agent` token role, which puts new cells, facts and tunnels into the `pending` queue for admin approval. Revisions of cells and facts wait there too, and the committed version stays live until they are approved. Invalidating, rejecting, reclassifying and retagging existing entries takes effect at once.
 
 ---

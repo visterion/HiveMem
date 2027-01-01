@@ -1,5 +1,6 @@
 package com.hivemem.attachment;
 
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -115,6 +116,8 @@ public class AttachmentRepository {
                 + "FROM attachments a "
                 + "JOIN cell_attachments ca ON ca.attachment_id = a.id AND ca.extraction_source = true "
                 + "JOIN cells c ON c.id = ca.cell_id AND c.valid_until IS NULL "
+                // The thumbnail shows the committed diagram, not a proposed one.
+                + "  AND NOT " + ChangeProposals.isProposalSql("c") + " "
                 + "WHERE a.s3_key_thumbnail IS NULL "
                 + "  AND a.deleted_at IS NULL "
                 + "  AND a.mime_type = ANY(?) "

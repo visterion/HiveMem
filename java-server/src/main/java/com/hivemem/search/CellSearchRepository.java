@@ -1,5 +1,6 @@
 package com.hivemem.search;
 
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -14,6 +15,11 @@ import java.util.UUID;
 
 @Repository
 public class CellSearchRepository {
+
+    /** Over all statuses a change proposal would show its cell a second time. */
+    private static final String NO_PROPOSALS =
+            "%s NOT EXISTS (SELECT 1 FROM cells p WHERE p.id = %s.id AND "
+                    + ChangeProposals.isProposalSql("p") + ")\n";
 
     private final DSLContext dslContext;
 
@@ -60,8 +66,8 @@ public class CellSearchRepository {
                        score_total, match_page_from, match_page_to, match_excerpt
                 FROM ranked_search(?::vector, ?, ?, ?, ?, ?,
                                    ?::real, ?::real, ?::real, ?::real, ?::real, ?::real,
-                                   ?::text[], ?, p_realms => ?::text[])
-                """;
+                                   ?::text[], ?, p_realms => ?::text[]) r
+                """ + ("all".equals(status) ? NO_PROPOSALS.formatted("WHERE", "r") : "");
 
         List<RankedRow> rows = new ArrayList<>();
         for (Record row : dslContext.fetch(
@@ -175,6 +181,7 @@ public class CellSearchRepository {
                 FROM cells
                 WHERE (valid_until IS NULL OR valid_until > now())
                   AND (? = 'all' OR status = COALESCE(?, 'committed'))
+                  %s
                   AND (?::text IS NULL OR (?::text = 'none' AND realm IS NULL) OR (?::text <> 'none' AND realm = ?::text))
                   AND (?::text[] IS NULL
                        OR realm = ANY(array_remove(?::text[], 'none'))
@@ -184,7 +191,7 @@ public class CellSearchRepository {
                   AND (?::text[] IS NULL OR tags && ?::text[])
                 ORDER BY created_at DESC, id DESC
                 LIMIT ?
-                """;
+                """.formatted("all".equals(status) ? NO_PROPOSALS.formatted("AND", "cells") : "");
 
         List<BrowseRow> rows = new ArrayList<>();
         for (Record row : dslContext.fetch(

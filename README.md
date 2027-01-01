@@ -148,7 +148,7 @@ An honest snapshot. The [roadmap](documentation/roadmap.md) has the details on e
 | Re-scan content dedup | ✅ Stable | post-embedding pgvector recall + Jaccard gate; soft-deletes `consumption:` re-scans, `duplicate_of` tunnel to the original; `POST /admin/dedup-backfill` retro-dedupes existing scans |
 | [Kroki + Vision](documentation/kroki-vision.md) | ✅ Stable | diagram thumbnails + Claude Haiku image description, opt-in, budget-capped |
 | [Append-Only Versioning + Time Machine](documentation/structure.md) | ✅ Stable | `time_machine` queries by event time and ingestion time |
-| [Agent Approval Workflow](documentation/auth.md) | ✅ Stable | new cells, facts and links written with an `agent` token land as `pending` until an admin approves; [other calls](documentation/auth.md#roles) take effect at once |
+| [Agent Approval Workflow](documentation/auth.md) | ✅ Stable | new cells, facts, links and revisions written with an `agent` token land as `pending` until an admin approves, and the committed version stays live meanwhile; [other calls](documentation/auth.md#roles) take effect at once |
 | [Auto-Inject Hook (Claude Code)](documentation/hook/) | ✅ Stable | 6-stage filter pipeline, Bearer-token auth |
 | [Instincts](documentation/instincts.md) | 🆕 New | working rules you state to Claude Code, learned with their evidence and brought back in later sessions; live since 9.46.0 and still young. Opt-in (`hivemem.instincts.enabled=false` by default); needs the command hooks, not the plain `http` hook |
 | [Full Instance Portability](documentation/backup.md) | ✅ Stable | one-command tar.gz of Postgres + attachments + identity |

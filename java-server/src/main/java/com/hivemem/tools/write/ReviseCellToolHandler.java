@@ -30,13 +30,13 @@ public class ReviseCellToolHandler implements ToolHandler {
 
     @Override
     public String description() {
-        return "Revise a cell by closing the current version and inserting a new one. The new version keeps the cell's event time (valid_from).";
+        return "Revise a cell by inserting a new version, which replaces the current one. With the agent role the new version is a pending proposal: the current version stays live until approve_pending commits it. The new version keeps the cell's event time (valid_from).";
     }
 
     @Override
     public Map<String, Object> inputSchema() {
         return ToolInputSchema.object()
-                .requiredUuid("old_id", "UUID of the cell version to close")
+                .requiredUuid("old_id", "UUID of the cell version to revise")
                 .requiredString("new_content", "New content for the revised cell")
                 .optionalString("new_summary", "New summary (carried over if omitted)")
                 .optionalStringList("key_points", "Key points (carried over if omitted)")

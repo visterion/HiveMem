@@ -204,6 +204,14 @@ Unknown or blank language falls back to the instance default language (`HIVEMEM_
 - When a valid date is parsed, the cell's `valid_from` is set to that date so that timeline views and sort-by-date reflect the document's own date rather than the ingest timestamp.
 - A revision (summarizer, OCR, enrichment, `revise_cell`) keeps the event time of the version it replaces; a document date written afterwards replaces it.
 
+**Change proposals.** A `pending` revision of a committed cell or fact leaves the committed row open (`valid_until` NULL), so a row with a child is not always closed. The link is `parent_id`, through earlier pending steps if the agent revised its own proposal. `ChangeProposals` holds the rules for the write path and the sync replay alike:
+
+- At most one version per lineage is live and committed. Approvals and revisions lock the proposal and its ancestors, ordered by `(created_at, id)`, before they decide.
+- A revision closes its parent in its own transaction, so `parent.valid_until = child.created_at` tells that this child closed it. That is how a proposal of an older server, whose base is closed, is told apart from one whose base was replaced or invalidated later. Only the first can be approved.
+- Tags, classification and derived metadata written to the committed cell are written to its open proposals too, so an approval does not undo them.
+- Summarizer, OCR, vision, chunking and embedding work on committed cells only. Dedup, the quality report and lists over all statuses leave proposals out.
+- The op for an approval does not name outdated proposals, and a peer checks again against its own state.
+
 ### Image EXIF & geolocation
 
 Image attachments (`image/*`) get a row in `attachment_image_meta` (1:0..1 with
@@ -358,7 +366,7 @@ screen hides the navigation inside the app; it does not use the browser's full-s
 
 ## Security & Capability Matrix
 
-Every HiveMem tool is mapped to a specific role to ensure least privilege. "Yes (for Agents)" means that new entries of an `agent` token wait for approval; the exceptions are listed under [Roles](auth.md#roles).
+Every HiveMem tool is mapped to a specific role to ensure least privilege. "Yes (for Agents)" means that new entries and revisions of an `agent` token wait for approval; the exceptions are listed under [Roles](auth.md#roles).
 
 | Category | Tools | Access Role | Data Flow | HITL Required? | Description |
 |---|---|---|---|---|---|
@@ -366,7 +374,7 @@ Every HiveMem tool is mapped to a specific role to ensure least privilege. "Yes 
 | **Read** | `status`, `get_cell`, `list`, `traverse`, `wake_up`, `get_blueprint`, `history`, `pending_approvals`, `reading_list`, `list_agents`, `diary_read`, `list_attachments`, `get_attachment_info`, `list_media`, `list_documents`, `list_cell_ids`, `blueprints_missing`, `data_quality_report`; `contradictions` and `instincts` when their feature is on | `reader` | Read Only | No | Navigation and context retrieval. `get_cell` supports `include=['confidence']` for the per-document average fact confidence (nullable). |
 | **Write** | `add_cell`, `kg_add`, `kg_invalidate`, `revise_cell`, `revise_fact`, `reclassify`, `update_identity`, `update_blueprint`, `upload_attachment`, `saved_searches`, `manage_tags`, `kg_rename_predicate`, `kg_alias`, `reject_cell` | `writer`, `agent` | Propose Change | Yes (for Agents) | Append-only knowledge capture; tag management; saved-search persistence (the action-multiplexed `saved_searches` tool covers save/list/delete — listing is now `writer`-only). |
 | **Tunnels** | `add_tunnel`, `remove_tunnel` | `writer`, `agent` | Link Discovery | Yes (for Agents) | Cell-to-cell semantic linking. |
-| **Approval** | `approve_pending` | `admin` | Commit Change | Yes | Batch approve or reject pending agent writes. |
+| **Approval** | `approve_pending` | `admin` | Commit Change | Yes | Batch approve or reject pending agent writes; outdated proposals stay pending and are reported. |
 | **Agent** | `register_agent`, `diary_write` (`list_agents` and `diary_read` are in the Read row) | `writer`, `agent` | Fleet Management | No | Agent registry and diaries. |
 | **References** | `add_reference`, `link_reference` | `writer`, `agent` | Metadata | No | Source and citation tracking. |
 | **Admin** | `health`, `queen_runs`, `queen_run_detail`, `archivist_log`, `consumption_queue`, `consumption_retry`; `resolve_contradiction`, `predicate_cardinality` and `instinct_update` when their feature is on | `admin` | System Management | Yes | DB connection, extensions, counts, disk. `queen_runs`/`queen_run_detail` fetch Queen/Bee run history and event timelines from Vistierie. `consumption_queue` reports the scan ingest review queue (failed files, degraded batches, stalled rows, reconciliation counters); `consumption_retry` re-stages one scan file by its content hash. |
@@ -554,7 +562,7 @@ wrong because a quick check does not expose them:
 - **Traceability:** cells and facts carry `created_by`, revisions keep the earlier versions, and the
   op log (`ops_log`) records most writes. There is no separate audit log file of requests or tool calls.
 - **Security statement:** [SAFE.md](../SAFE.md); reporting a vulnerability: [SECURITY.md](../SECURITY.md).
-- **Human-in-the-Loop:** New cells, facts and links of an `agent` token wait for approval via `approve_pending`. Changes to existing entries mostly take effect at once, see [Roles](auth.md#roles).
+- **Human-in-the-Loop:** New cells, facts and links of an `agent` token wait for approval via `approve_pending`, and so do its revisions: the committed version stays live until then. Other changes to existing entries take effect at once, see [Roles](auth.md#roles).
 
 ## Vistierie Integration (Queen + Bees)
 

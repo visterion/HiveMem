@@ -127,14 +127,23 @@ Each token has one of five roles. The role controls which tools the client sees 
 | `admin` | All 50 | `status: committed` | Yes |
 | `writer` | 43 (no admin tools) | `status: committed` | No |
 | `reader` | 23 (read only) | Can't write | No |
-| `agent` | 43 (same as writer) | New cells, facts and links: `status: pending`; exceptions below | No |
+| `agent` | 43 (same as writer) | New cells, facts and links, and revised texts and facts: `status: pending`; exceptions below | No |
 | `hook` | None. Hook endpoints under `/hooks` only; no MCP tools. | Can't write | No |
 
 With `hivemem.instincts.enabled=true`, `instincts` joins the read tools (so `reader` sees 24, `writer` and `agent` 44) and `instinct_update` the admin tools (`admin` sees 52); neither is callable with a realm-scoped token.
 
-The `agent` role is the key constraint: an agent's new cells, facts and links go into a pending queue, and only an admin can approve them. It does not protect existing entries. These calls of an `agent` token take effect at once:
+The `agent` role is the key constraint: an agent's new cells, facts and links go into a pending queue, and only an admin can approve them.
 
-- `revise_cell` and `revise_fact` close the current version; the new one is `pending`, so neither is live until an admin approves it, and a rejection does not bring the old one back.
+The same holds for `revise_cell` and `revise_fact` on a committed entry. The new version is a proposal, and the committed one stays live in search, hooks and lists until an admin decides:
+
+- Approved: the proposal replaces the committed version in one step.
+- Rejected: the committed version stays as it is.
+- Outdated: if the committed version was replaced, invalidated or rejected in the meantime, approving changes nothing. The proposal stays pending and `approve_pending` names it in `outdated`; reject it, or have the agent revise the current version. Of several proposals for one entry, the first approved one wins.
+
+Proposals made on a server up to version 9.51 closed the committed version when they were made. They can still be approved, but rejecting one does not bring the closed version back.
+
+The role does not protect existing entries in every way. These calls of an `agent` token take effect at once:
+
 - `kg_add` with `on_conflict=supersede` invalidates the conflicting facts.
 - `kg_invalidate`, `kg_rename_predicate`, `kg_alias`, `reject_cell`, `remove_tunnel`, `reclassify`, `manage_tags`, `update_identity`, `update_blueprint`, `add_reference`, `link_reference`, `register_agent`, `diary_write` and `saved_searches` have no pending state.
 

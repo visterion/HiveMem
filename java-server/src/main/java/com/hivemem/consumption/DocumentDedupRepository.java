@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
@@ -50,14 +51,19 @@ public class DocumentDedupRepository {
      * not because it is frequent (it is not) but because of the risk: a not-yet-approved re-scan
      * must never become the permanent original of a duplicate group. {@code rejected} stays out
      * everywhere — those cells are not archive content.
+     *
+     * <p>A change proposal of a committed document stays out as well: it is the same document, nearly
+     * the same text and newer, so dedup would discard it as a duplicate of the version it changes.
      */
-    private static final String DEDUP_STATUS_FILTER = "status IN ('committed','pending')";
+    private static String dedupScope(String alias) {
+        return alias + ".status IN ('committed','pending') AND NOT " + ChangeProposals.isProposalSql(alias);
+    }
 
     /** The current (live) cell to evaluate, or empty if it is not current or not in dedup scope. */
     public Optional<TargetCell> findTarget(UUID cellId) {
         Record r = dsl.fetchOne(
-                "SELECT id, content, source, created_at FROM cells "
-                + "WHERE id = ? AND valid_until IS NULL AND " + DEDUP_STATUS_FILTER, cellId);
+                "SELECT id, content, source, created_at FROM cells c "
+                + "WHERE id = ? AND valid_until IS NULL AND " + dedupScope("c"), cellId);
         return r == null ? Optional.empty()
                 : Optional.of(new TargetCell(
                         r.get("id", UUID.class),
@@ -142,7 +148,7 @@ public class DocumentDedupRepository {
                 SELECT c.id, c.content, c.created_at, %2$s AS cosine
                 FROM cells c, target t
                 WHERE c.valid_until IS NULL
-                  AND c.%3$s
+                  AND %3$s
                   AND c.source LIKE 'consumption:%%'
                   AND c.embedding IS NOT NULL
                   AND c.id <> ?
@@ -151,7 +157,7 @@ public class DocumentDedupRepository {
                   AND (1 - (c.embedding::vector(%1$d) <=> t.embedding::vector(%1$d))) >= ?
                 ORDER BY c.embedding::vector(%1$d) <=> t.embedding::vector(%1$d)
                 LIMIT ?
-                """).formatted(dim, cosineExpression(dim), DEDUP_STATUS_FILTER);
+                """).formatted(dim, cosineExpression(dim), dedupScope("c"));
         List<Candidate> out = new ArrayList<>();
         for (Record r : dsl.fetch(sql, cellId, cellId, cellId, recallThreshold, k)) {
             out.add(new Candidate(
@@ -226,7 +232,7 @@ public class DocumentDedupRepository {
                 SELECT c.id, c.content, c.created_at, %1$s AS cosine
                 FROM cells c, target t, to_tsquery('simple', ?) q
                 WHERE c.valid_until IS NULL
-                  AND c.%2$s
+                  AND %2$s
                   AND c.source LIKE 'consumption:%%'
                   AND c.id <> ?
                   AND (c.created_at < t.created_at
@@ -234,7 +240,7 @@ public class DocumentDedupRepository {
                   AND c.tsv @@ q
                 ORDER BY ts_rank_cd(c.tsv, q) DESC, c.created_at ASC, c.id ASC
                 LIMIT ?
-                """).formatted(cosineExpression(dim), DEDUP_STATUS_FILTER);
+                """).formatted(cosineExpression(dim), dedupScope("c"));
         List<Candidate> out = new ArrayList<>();
         for (Record r : dsl.fetch(sql, cellId, tsquery, cellId, cellId, k)) {
             out.add(new Candidate(
@@ -260,8 +266,8 @@ public class DocumentDedupRepository {
      */
     public List<LiveCell> findLiveConsumptionCellIdsOldestFirst(
             OffsetDateTime afterCreatedAt, UUID afterId, int limit) {
-        String sql = "SELECT id, created_at FROM cells "
-                + "WHERE source LIKE 'consumption:%' AND valid_until IS NULL AND " + DEDUP_STATUS_FILTER
+        String sql = "SELECT id, created_at FROM cells c "
+                + "WHERE source LIKE 'consumption:%' AND valid_until IS NULL AND " + dedupScope("c")
                 + cursorPredicate(afterCreatedAt, afterId)
                 + " ORDER BY created_at ASC, id ASC LIMIT ?";
         List<LiveCell> out = new ArrayList<>();
@@ -273,8 +279,8 @@ public class DocumentDedupRepository {
 
     /** How many live, in-scope consumption cells are still ahead of the given keyset cursor. */
     public int countLiveConsumptionCellsAfter(OffsetDateTime afterCreatedAt, UUID afterId) {
-        String sql = "SELECT count(*) AS n FROM cells "
-                + "WHERE source LIKE 'consumption:%' AND valid_until IS NULL AND " + DEDUP_STATUS_FILTER
+        String sql = "SELECT count(*) AS n FROM cells c "
+                + "WHERE source LIKE 'consumption:%' AND valid_until IS NULL AND " + dedupScope("c")
                 + cursorPredicate(afterCreatedAt, afterId);
         Record r = afterCreatedAt == null || afterId == null
                 ? dsl.fetchOne(sql)
@@ -393,9 +399,8 @@ public class DocumentDedupRepository {
      *
      * <p>A discarded cell that was {@code pending} additionally becomes {@code rejected}, in the same
      * transaction. The {@code pending_approvals} view selects on {@code status = 'pending'} alone,
-     * with no liveness check, and {@code WriteToolRepository.approvePending} does the same — so a
-     * soft-deleted pending cell would otherwise sit in the approval queue forever, and approving it
-     * would produce a committed, soft-deleted, duplicate-linked ghost. Committed cells keep their
+     * with no liveness check, and {@code WriteToolRepository.approvePending} leaves a closed pending
+     * row pending — so a soft-deleted pending cell would otherwise never be settled. Committed cells keep their
      * status.
      *
      * <p>Known limit, pre-existing and deliberately out of scope here: this writes raw SQL and
@@ -465,7 +470,7 @@ public class DocumentDedupRepository {
      * (a revision supersedes its parent and soft-deletes it), 0 are rejected, and 6 have no live
      * target at all — so the target must be RESOLVED, not assumed to be the original.
      * {@link #resolveLiveFactTarget} does that: it accepts the original as-is if it is live and in
-     * dedup scope ({@code committed} or {@code pending} — the same {@link #DEDUP_STATUS_FILTER}
+     * dedup scope ({@code committed} or {@code pending} — the same {@link #dedupScope}
      * dedup already treats as a valid original), otherwise walks {@code parent_id} forward (capped
      * at {@link #MAX_SUCCESSOR_HOPS} hops; measured maximum chain depth is 1) looking for a live
      * successor in that same scope. If none is found, this method does nothing at all —
@@ -506,7 +511,7 @@ public class DocumentDedupRepository {
 
     /**
      * The live cell (in dedup scope: {@code committed} or {@code pending}, mirroring
-     * {@link #DEDUP_STATUS_FILTER}) whose facts should receive the duplicate's — or null if none
+     * {@link #dedupScope}) whose facts should receive the duplicate's — or null if none
      * exists. Returns {@code originalCellId} itself when it already qualifies; otherwise walks
      * {@code parent_id} forward (a revision's {@code parent_id} points at the cell it superseded,
      * so the live successor of a dead cell is found by looking for a row whose {@code parent_id}
@@ -531,7 +536,10 @@ public class DocumentDedupRepository {
         UUID current = originalCellId;
         for (int hop = 0; hop < MAX_SUCCESSOR_HOPS; hop++) {
             Record next = tx.fetchOne(
-                    "SELECT id FROM cells WHERE parent_id = ? "
+                    "SELECT id FROM cells c WHERE parent_id = ? "
+                    // A change proposal hangs off the same version but did not replace it.
+                    + "AND (c.status = 'committed' OR NOT EXISTS (SELECT 1 FROM cells p WHERE p.id = c.parent_id "
+                    + "AND p.status = 'committed' AND p.valid_until IS DISTINCT FROM c.created_at)) "
                     + "ORDER BY (valid_until IS NULL AND status <> 'rejected') DESC, "
                     + "created_at DESC, id LIMIT 1",
                     current);
@@ -549,7 +557,7 @@ public class DocumentDedupRepository {
 
     /**
      * Whether {@code cellId} is live and in dedup scope ({@code committed} or {@code pending}, the
-     * same statuses {@link #DEDUP_STATUS_FILTER} already treats as a valid dedup original — a live
+     * same statuses {@link #dedupScope} already treats as a valid dedup original — a live
      * pending cell must resolve as a fact target too, not just committed ones).
      *
      * <p>{@code FOR SHARE}, deliberately: this is the query whose result decides whether a

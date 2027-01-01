@@ -433,7 +433,7 @@ class DocumentDedupRepositoryIT extends ConsumptionITSupport {
 
         assertEquals("rejected", statusOf(dup), "a discarded pending cell must end up rejected");
         assertEquals(0L, pendingApprovalRows(dup), "it must leave the approval queue");
-        assertEquals(0, new WriteToolRepository(dsl).approvePending(List.of(dup), "committed"),
+        assertEquals(0, new WriteToolRepository(dsl).approvePending(List.of(dup), "committed").changed(),
                 "approving it must be a no-op");
         assertEquals("rejected", statusOf(dup), "and must not resurrect it as committed");
     }
@@ -537,6 +537,26 @@ class DocumentDedupRepositoryIT extends ConsumptionITSupport {
 
         assertTrue(factIsLive(dupFact), "the fact must survive on the live successor");
         assertEquals(successor, factSource(dupFact), "must land on the successor, not the dead original");
+    }
+
+    /** An agent's open proposal hangs off the same closed version but did not replace it: the facts
+     *  must follow the real successor, not the newer proposal. */
+    @Test
+    void repointsToTheSuccessorAndNotToAnOutdatedProposal() {
+        DocumentDedupRepository repo = new DocumentDedupRepository(dsl);
+        OffsetDateTime t0 = OffsetDateTime.parse("2026-06-21T10:00:00Z");
+        UUID original = seedCell(DOC_ORIGINAL, VEC_A, "consumption:a", "committed", t0);
+        UUID successor = seedCellWithParent(original, DOC_ORIGINAL, VEC_A, "consumption:a", "committed", t0.plusDays(2));
+        UUID proposal = seedCellWithParent(original, DOC_ORIGINAL, VEC_A, "consumption:a", "pending", t0.plusDays(3));
+        dsl.execute("UPDATE cells SET valid_until = ?::timestamptz WHERE id = ?", t0.plusDays(2), original);
+        UUID dup = seedCell(DOC_RESCAN, VEC_A, "consumption:b", "committed", t0.plusDays(4));
+        dsl.execute("INSERT INTO facts (subject, predicate, \"object\", source_id, status, valid_from) "
+                + "VALUES ('SYNTHETIC INSURER', 'vendor', 'x', ?, 'committed', now())", dup);
+
+        repo.linkAndSoftDelete(dup, original, "note", "system-dedup");
+
+        assertEquals(1, dsl.fetchCount(dsl.selectFrom("facts").where("source_id = ?", successor)));
+        assertEquals(0, dsl.fetchCount(dsl.selectFrom("facts").where("source_id = ?", proposal)));
     }
 
     /**

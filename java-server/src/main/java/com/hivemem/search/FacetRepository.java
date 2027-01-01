@@ -1,5 +1,6 @@
 package com.hivemem.search;
 
+import com.hivemem.write.ChangeProposals;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -80,11 +81,15 @@ public class FacetRepository {
         for (String field : fields) {
             List<Object> binds = buildBinds(realm, realmInArr, signal, topic, tagsArr, status, query);
             String sql;
+            // Over all statuses a change proposal would count its cell twice. The status facet keeps
+            // it, because its "pending" count is the size of the pending list.
+            String withoutProposals = status != null || field.equals("status") ? ""
+                    : " AND NOT " + ChangeProposals.isProposalSql(field.startsWith("fact:") ? "c" : "cells");
             if (field.startsWith("fact:")) {
                 String predicate = field.substring(5);
-                sql = buildFactFieldSql(predicate, sharedWhere("c."), limit, binds);
+                sql = buildFactFieldSql(predicate, sharedWhere("c.") + withoutProposals, limit, binds);
             } else {
-                sql = buildFieldSql(field, sharedWhere(""), limit, binds);
+                sql = buildFieldSql(field, sharedWhere("") + withoutProposals, limit, binds);
             }
             org.jooq.Result<org.jooq.Record> rows = dslContext.fetch(sql, binds.toArray());
             List<Map<String, Object>> facetRows = new ArrayList<>();
