@@ -38,4 +38,6 @@ wide, for places that cannot play a video). The single frames take about 4 GB th
   notes from a real instance to it.
 - The film ends by fading into the moment before its first picture, so that it can run in a loop.
 
-Films and frames are not committed.
+The README shows `documentation/media/hivemem-film.webp` (the whole film, 800 px, 15 pictures per second) and links to
+`hivemem-film.mp4` beside it. After a new recording, replace both and the first picture `hivemem-film.jpg`. Single frames and
+drafts are not committed.
