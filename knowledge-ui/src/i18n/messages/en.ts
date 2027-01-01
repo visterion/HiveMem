@@ -307,6 +307,7 @@ export default {
     searchAllStates: 'Search every status', loadingMore: 'Loading more documents…',
     clearSelection: 'Clear selection', reject: 'Reject', apply: 'Add', move: 'Move',
     confirmApprove: 'Approve {n}?', confirmReject: 'Reject {n}?', yesApprove: 'Yes, approve', yesReject: 'Yes, reject',
+    outdatedN: 'The proposal is outdated because the entry has changed in the meantime. It stays pending. | {count} proposals are outdated because the entries have changed in the meantime. They stay pending.',
     approvedN: '{n} approved', rejectedN: '{n} rejected', taggedN: '{n} tagged', movedN: '{n} moved',
   },
   graph: {

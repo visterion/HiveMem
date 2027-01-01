@@ -99,6 +99,18 @@ describe('DocInfoTab', () => {
     expect(w.find('[data-test="di-approve"]').exists()).toBe(false)
   })
 
+  it('an outdated proposal stays pending and says why', async () => {
+    seed()
+    vi.spyOn(MockApiClient.prototype, 'call').mockImplementation(async (tool: string) =>
+      (tool === 'approve_pending' ? { decision: 'committed', count: 0, outdated: ['d1'] } : []) as any)
+    const push = vi.spyOn(useUiStore(), 'pushToast')
+    const w = mountTab()
+    await w.get('[data-test="di-approve"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="di-approve"]').exists()).toBe(true)
+    expect(push).toHaveBeenCalledWith('info', expect.stringContaining('veraltet'))
+  })
+
   it('omits the scan metadata block when no matching document row exists (e.g. a knowledge cell)', () => {
     const cells = useCellStore()
     cells.cache.set('k1', {

@@ -74,7 +74,9 @@ async function run(done: 'approvedN' | 'rejectedN' | 'taggedN' | 'movedN', actio
   try {
     const r = await action()
     // Fewer than asked: someone else changed or decided the others meanwhile.
-    ui.pushToast(r.done < r.asked ? 'info' : 'success', t('scans.' + done, { n: nOf(r.done, r.asked) }))
+    const message = t('scans.' + done, { n: nOf(r.done, r.asked) })
+    ui.pushToast(r.done < r.asked ? 'info' : 'success',
+      r.outdated ? `${message}. ${t('scans.outdatedN', { count: r.outdated }, r.outdated)}` : message)
     mode.value = 'idle'
   } catch (e) {
     // Keep the selection so the user can retry.

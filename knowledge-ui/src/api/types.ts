@@ -157,6 +157,8 @@ export interface PendingApproval {
   /** Endpoint cell ids — tunnels only, null for cells and facts. */
   from_cell: string | null
   to_cell: string | null
+  /** The committed version a cell or fact proposes to change; null for a new item. */
+  revises?: string | null
   created_by: string | null
   created_at: string
 }

@@ -14,7 +14,8 @@ export const FACET_KEYS: FacetKey[] = ['correspondent', 'tag', 'year', 'realm', 
 /** `status` holds the status view; views saved before it was stored have none. */
 export type ViewFilter = Partial<Record<FacetKey | 'status', string[]>>
 /** What a bulk action did: documents changed, out of those it was sent for. */
-export interface BulkResult { done: number; asked: number }
+/** `outdated`: proposals left pending because the document they change was changed meanwhile. */
+export interface BulkResult { done: number; asked: number; outdated?: number }
 export interface SavedView { id: string; name: string; icon?: string; filter: ViewFilter }
 
 const REALM = 'documents'
@@ -390,11 +391,11 @@ export const useScansStore = defineStore('scans', {
     async decideSelected(decision: 'committed' | 'rejected'): Promise<BulkResult> {
       const ids = this.decidableIds
       if (!ids.length) return { done: 0, asked: 0 }
-      const res = await useApi().call<{ count?: number }>('approve_pending', { ids, decision })
+      const res = await useApi().call<{ count?: number; outdated?: string[] }>('approve_pending', { ids, decision })
       this.clearSelection()
       this.metaById = new Map() // its statuses are outdated now
       await this.refresh()
-      return { done: res?.count ?? ids.length, asked: ids.length }
+      return { done: res?.count ?? ids.length, asked: ids.length, outdated: res?.outdated?.length }
     },
 
     // ── Selection ────────────────────────────────────────────────────────────

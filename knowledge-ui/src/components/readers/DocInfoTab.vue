@@ -178,7 +178,13 @@ async function approve() {
   const prev = status.value
   setStatus(id, 'committed')
   try {
-    await useApi().call('approve_pending', { ids: [id], decision: 'committed' })
+    const res = await useApi().call<{ outdated?: string[] }>('approve_pending', { ids: [id], decision: 'committed' })
+    if (res?.outdated?.includes(id)) {
+      // It stays pending: approving it would overwrite the newer version.
+      if (prev) setStatus(id, prev)
+      ui.pushToast('info', t('scans.outdatedN', { count: 1 }, 1))
+      return
+    }
   } catch {
     // Roll back so the approve button reappears and the user can retry.
     if (prev) setStatus(id, prev)

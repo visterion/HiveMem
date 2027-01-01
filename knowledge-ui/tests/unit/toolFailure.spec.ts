@@ -103,6 +103,20 @@ describe('a tool that fails', () => {
     expect(s.selectedIds).toEqual(['d1'])
   })
 
+  it('approve_pending: outdated proposals are named beside the approved ones', async () => {
+    failing = ''
+    vi.spyOn(useScansStore(), 'decideSelected').mockResolvedValue({ done: 1, asked: 3, outdated: 2 })
+    const s = useScansStore()
+    s.results = [{ id: 'd1', realm: 'documents', status: 'pending', tags: [], created_at: '' }] as any
+    s.toggleSelect('d1')
+    const w = mount(BulkBar, { global: { plugins: [i18n] } })
+    await w.get('[data-test="bulk-approve"]').trigger('click')
+    await w.get('[data-test="bulk-confirm"]').trigger('click')
+    await flushPromises()
+    expect(useUiStore().toast?.kind).toBe('info')
+    expect(useUiStore().toast?.text).toContain('2 Vorschläge sind veraltet')
+  })
+
   it('approve_pending: a proposal of the Queen stays in the list', async () => {
     failing = 'approve_pending'
     const w = mount(QueenRoute, { global: { plugins: [i18n], stubs: { HmIcon: true, RouterLink: true } } })

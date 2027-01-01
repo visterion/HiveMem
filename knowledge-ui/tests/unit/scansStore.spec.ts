@@ -291,6 +291,13 @@ describe('scans store', () => {
       await expect(s.bulkTag(['x'])).resolves.toEqual({ done: 2, asked: 3 })
       await expect(s.decideSelected('committed')).resolves.toEqual({ done: 1, asked: 3 })
     })
+
+    it('reports how many proposals were outdated', async () => {
+      const { s, spy } = withRows(row('a', 'pending'), row('b', 'pending'))
+      spy.mockImplementation(async (tool: string) =>
+        tool === 'approve_pending' ? { count: 1, outdated: ['b'] } : tool === 'facet_count' ? {} : s.results)
+      await expect(s.decideSelected('committed')).resolves.toEqual({ done: 1, asked: 2, outdated: 1 })
+    })
   })
 
   describe('a reload stands on the list alone', () => {

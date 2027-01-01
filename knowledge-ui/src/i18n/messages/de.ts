@@ -307,6 +307,7 @@ export default {
     searchAllStates: 'In allen Status suchen', loadingMore: 'Weitere Dokumente werden geladen…',
     clearSelection: 'Auswahl aufheben', reject: 'Ablehnen', apply: 'Hinzufügen', move: 'Verschieben',
     confirmApprove: '{n} freigeben?', confirmReject: '{n} ablehnen?', yesApprove: 'Ja, freigeben', yesReject: 'Ja, ablehnen',
+    outdatedN: 'Der Vorschlag ist veraltet, weil der Eintrag inzwischen geändert wurde. Er bleibt offen. | {count} Vorschläge sind veraltet, weil die Einträge inzwischen geändert wurden. Sie bleiben offen.',
     approvedN: '{n} freigegeben', rejectedN: '{n} abgelehnt', taggedN: '{n} getaggt', movedN: '{n} verschoben',
   },
   graph: {
