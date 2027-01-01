@@ -20,7 +20,9 @@ watch(thumbUrl, () => { failed.value = false })
   </div>
 </template>
 <style scoped>
-.docthumb { position:relative; height:124px; background:var(--bg-0); display:grid; place-items:center; overflow:hidden; }
+.docthumb { position:relative; height:124px; background:radial-gradient(75% 90% at 50% 100%, var(--honey-dim), transparent), var(--field); display:grid; place-items:center; overflow:hidden; }
+/* The paper needs something darker behind it. */
+:root[data-theme="light"] .docthumb { background:var(--bg-4); }
 .docthumb.big { height:100%; }
 /* Document-style preview: pin the page to the top of the tile at full width so the
    header/letterhead is what shows — not a centred, cropped, zoomed-in slice.
@@ -28,10 +30,10 @@ watch(thumbUrl, () => { failed.value = false })
    the image's intrinsic height grows the grid row and the page renders oversized. */
 .dt-img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center top; background:#f7f4ed; }
 /* Paper is light in both themes, like the scans themselves. */
-.dt-paper { position:absolute; top:14%; width:min(108px, 72%); height:100%; padding:12px 11px; background:#f7f4ed; border-radius:4px 4px 0 0;
+.dt-paper { position:absolute; top:14%; width:min(108px, 72%); height:100%; padding:12px 11px; background:#f7f4ed; border-radius:6px 6px 0 0;
   box-shadow:0 6px 18px -8px rgba(0,0,0,.45); display:flex; flex-direction:column; gap:7px; }
 .dt-paper span { height:3px; flex:none; background:#d8d1c0; border-radius:2px; }
 .dt-paper span.head { height:6px; margin-bottom:4px; background:#b9b09a; }
 .dt-pages { position:absolute; bottom:6px; right:6px; display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-label);
-  line-height:1.4; background:rgba(0,0,0,.68); color:#fff; padding:2px 7px; border-radius:6px; }
+  line-height:1.4; background:rgba(0,0,0,.68); color:#fff; padding:2px 9px; border-radius:var(--pill); }
 </style>

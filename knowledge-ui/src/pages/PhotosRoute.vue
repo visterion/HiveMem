@@ -67,12 +67,14 @@ function labelFor(key: string): string {
   return key
 }
 
+/** Between two photos, in px; also in the style below. */
+const GAP = 8
 // Pack rows once per (groups × containerWidth) change instead of re-packing every
 // group on any reactive change during template render.
 const packedGroups = computed(() =>
   media.groups.map(group => ({
     key: group.key,
-    rows: useJustifiedRows(group.items, containerWidth.value || 800, isMobile.value ? 110 : 132, 4),
+    rows: useJustifiedRows(group.items, containerWidth.value || 800, isMobile.value ? 110 : 148, GAP),
   })),
 )
 const countText = computed(() =>
@@ -134,10 +136,10 @@ const isEmpty = computed(() => media.loaded && media.photos.length === 0 && !med
 .page { height:100%; min-height:0; overflow-x:hidden; overflow-y:auto; }
 .photos-wrap { padding:32px 40px 56px; }
 .photos-head { margin-bottom:24px; }
-.photo-group { margin-bottom:28px; }
-.photo-date { margin:0 0 10px; font-family:var(--font-display); font-size:var(--fs-body); font-weight:600; color:var(--text-1); }
-.photo-rows { display:flex; flex-direction:column; gap:4px; }
-.photo-row { display:flex; gap:4px; }
+.photo-group { margin-bottom:32px; }
+.photo-date { margin:0 0 12px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
+.photo-rows { display:flex; flex-direction:column; gap:8px; }
+.photo-row { display:flex; gap:8px; }
 .photo-slot { flex:none; }
 .scroll-sentinel { height:1px; }
 @media (max-width: 959px) {

@@ -41,10 +41,10 @@ onBeforeUnmount(close)
 </script>
 <template>
   <div ref="root" class="sortmenu">
-    <button class="sort-btn" :aria-label="`${t('scans.sortBy')}: ${label}`" :aria-expanded="open" :disabled="!!fixed" @click="toggle">
+    <button class="sort-btn hm-chip" :aria-label="`${t('scans.sortBy')}: ${label}`" :aria-expanded="open" :disabled="!!fixed" @click="toggle">
       <HmIcon name="sort" :size="16" /> {{ compact && cur && !fixed ? t('scans.sortShort.' + cur[0]) : label }} <HmIcon v-if="!fixed" name="chevdown" :size="13" />
     </button>
-    <div v-if="open" class="sort-pop" :class="`align-${props.align ?? 'right'}`">
+    <div v-if="open" class="sort-pop glass" :class="`align-${props.align ?? 'right'}`">
       <button v-for="[k,lbl] in opts" :key="k" :class="{ on: sort===k }" :aria-pressed="sort===k" @click="pick(k)">
         <span>{{ lbl }}</span><HmIcon v-if="sort===k" name="check" :size="14" />
       </button>
@@ -53,17 +53,18 @@ onBeforeUnmount(close)
 </template>
 <style scoped>
 .sortmenu { position:relative; flex:none; }
-.sort-btn { display:inline-flex; align-items:center; gap:7px; min-height:40px; white-space:nowrap; font-size:var(--fs-small); color:var(--text-1); padding:0 11px; border-radius:9px; border:1px solid var(--line-2); background:var(--bg-2); cursor:pointer; }
+.sort-btn { min-height:40px; white-space:nowrap; color:var(--text-1); }
 .sort-btn:disabled { cursor:default; background:none; border-color:var(--line); color:var(--text-2); }
-.sort-btn:hover:not(:disabled) { color:var(--text-0); background:var(--bg-3); }
+.sort-btn:hover:not(:disabled), .sort-btn[aria-expanded="true"] { color:var(--text-0); border-color:var(--honey); }
 .sort-btn svg { flex:none; }
-.sort-pop { position:absolute; top:calc(100% + 6px); background:var(--bg-2); border:1px solid var(--line-2); border-radius:11px; padding:5px; min-width:184px; box-shadow:var(--shadow-2); z-index:50; }
+.sort-pop { position:absolute; top:calc(100% + 8px); padding:6px; min-width:200px; box-shadow:var(--shadow-2); z-index:50; }
 .sort-pop.align-right { right:0; }
 .sort-pop.align-left { left:0; }
-.sort-pop button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:36px; text-align:left; white-space:nowrap; padding:0 11px; border-radius:7px; font-size:var(--fs-small); color:var(--text-1); background:none; border:none; cursor:pointer; }
-.sort-pop button:hover { background:var(--bg-3); color:var(--text-0); }
-.sort-pop button.on { color:var(--text-0); font-weight:600; }
+.sort-pop button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:38px; text-align:left; white-space:nowrap;
+  padding:0 14px; border-radius:16px; font-size:var(--fs-small); color:var(--text-1); background:none; border:none; cursor:pointer; }
+.sort-pop button:hover { background:var(--line); color:var(--text-0); }
+.sort-pop button.on { background:var(--honey-dim); color:var(--text-0); font-weight:600; }
 .sort-pop button.on svg { color:var(--honey-text); }
-.sortmenu button:focus-visible { outline:2px solid var(--honey); outline-offset:-1px; }
+.sort-pop button:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 @media (pointer:coarse) { .sort-btn, .sort-pop button { min-height:var(--tap); } }
 </style>

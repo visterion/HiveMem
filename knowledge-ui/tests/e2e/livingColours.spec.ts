@@ -108,6 +108,32 @@ for (const theme of ['dark', 'light'] as const) {
       expect(box.right).toBeLessThanOrEqual(320)
     })
 
+    test('scans at 320px: both views and every bulk action fit', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 700 })
+      await gotoMock(page, theme, '/scans')
+      await page.locator('[data-test="status-pending"]').click()
+      await page.locator('.dc-check').first().click()
+      await expect(page.locator('[data-test="bulk-approve"]')).toBeVisible()
+      const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.toggle, .tools button, .bulk-actions button')]
+        .filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > innerWidth).map((el) => el.className))
+      expect(cut).toEqual([])
+    })
+
+    test('the combs of the drop zone light up while a file is over the window', async ({ page }) => {
+      await gotoMock(page, theme, '/upload')
+      const combs = () => page.locator('[data-test="upload-drop"]').evaluate((el) => {
+        const s = getComputedStyle(el, '::before')
+        return { mask: s.maskImage.includes('data:image/svg+xml'), lit: s.backgroundImage.includes('gradient') }
+      })
+      await expect.poll(combs).toEqual({ mask: true, lit: false })
+      await page.evaluate(() => {
+        const files = new DataTransfer()
+        files.items.add(new File(['x'], 'synthetic.pdf', { type: 'application/pdf' }))
+        window.dispatchEvent(new DragEvent('dragover', { dataTransfer: files, cancelable: true }))
+      })
+      await expect.poll(combs).toEqual({ mask: true, lit: true })
+    })
+
     test('a primary button has solid honey under its gradient', async ({ page }) => {
       await gotoMock(page, theme, '/upload')
       const button = page.locator('[data-test="upload-choose"]')

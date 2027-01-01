@@ -101,11 +101,11 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
       <h1 class="grad-title">{{ t('timemachine.title', { date: longDate }) }}</h1>
       <p class="tm-lead">{{ t('timemachine.lead') }}</p>
 
-      <section class="tm-control">
+      <section class="tm-control glass">
         <div class="tm-bar">
           <label class="tm-date">
             <span>{{ t('timemachine.day') }}</span>
-            <input type="date" data-test="tm-date" required :value="field"
+            <input type="date" class="hm-field" data-test="tm-date" required :value="field"
                    :min="dayToIso(range.min)" :max="dayToIso(range.max)"
                    @input="onDateInput" @change="onDateInput" @blur="onDateDone" @keydown.enter="onDateDone" />
           </label>
@@ -127,7 +127,7 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
 
       <template v-if="visible.length">
         <h2>{{ known.length > LIST_LIMIT ? t('timemachine.latestOf', { shown: LIST_LIMIT }) : t('timemachine.latest') }}</h2>
-        <ul class="tm-list">
+        <ul class="tm-list glass">
           <li v-for="c in visible" :key="c.id">
             <button class="tm-card" data-test="tm-card" @click="openCell(c.id)">
               <span class="tm-meta">
@@ -151,45 +151,42 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
 .tm-wrap { max-width:900px; margin:0 auto; padding:32px 24px 48px; }
 h1 { margin:0; font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.2; letter-spacing:-.02em; }
 .tm-lead { margin:8px 0 24px; color:var(--text-1); }
-h2 { margin:28px 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--text-2); }
+h2 { margin:32px 0 10px 4px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
 
-.tm-control { padding:16px; background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); }
+.tm-control { padding:20px; }
 .tm-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .tm-date { display:flex; align-items:center; gap:10px; font-size:var(--fs-small); color:var(--text-1); }
-.tm-date input { min-height:40px; padding:0 10px; border-radius:var(--radius-sm); border:1px solid var(--line-2);
-  background:var(--bg-3); color:var(--text-0); font:inherit; }
-.tm-count { margin-left:auto; font-size:var(--fs-body); font-weight:600; font-variant-numeric:tabular-nums; }
+.tm-count { margin-left:auto; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; font-variant-numeric:tabular-nums; }
 
-/* 44px high for the finger; the visible track is drawn 6px thick inside. */
-.tm-slider { --thumb:24px; margin-top:8px; }
+/* 44px high for the finger; the visible track is drawn 8px thick inside. The thumb is a lit comb. */
+.tm-slider { --thumb:30px;
+  --knob:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 34'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.2' y2='1'%3E%3Cstop stop-color='%23FFE3AE'/%3E%3Cstop offset='.45' stop-color='%23FF9E0D'/%3E%3Cstop offset='1' stop-color='%239A5200'/%3E%3C/linearGradient%3E%3ClinearGradient id='i' x2='.2' y2='1'%3E%3Cstop stop-color='%23E07F00'/%3E%3Cstop offset='.55' stop-color='%23FFA51F'/%3E%3Cstop offset='1' stop-color='%23FFD27A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M15 0L30 8.5V25.5L15 34L0 25.5V8.5z' fill='url(%23r)'/%3E%3Cpath d='M15 3.6L26.8 10.3V23.7L15 30.4L3.2 23.7V10.3z' fill='url(%23i)'/%3E%3C/svg%3E") center / contain no-repeat;
+  margin-top:8px; }
 .tm-range { -webkit-appearance:none; appearance:none; display:block; width:100%; height:44px; margin:0; background:none; cursor:pointer;
-  --fill:calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at)); }
-.tm-range::-webkit-slider-runnable-track { height:6px; border-radius:3px;
-  background:linear-gradient(90deg, var(--honey) var(--fill), var(--line-2) var(--fill)); }
-.tm-range::-moz-range-track { height:6px; border-radius:3px;
-  background:linear-gradient(90deg, var(--honey) var(--fill), var(--line-2) var(--fill)); }
-.tm-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:24px; height:24px; margin-top:-9px;
-  border-radius:50%; border:3px solid var(--bg-2); background:var(--honey); box-shadow:0 0 0 1px var(--honey); }
-.tm-range::-moz-range-thumb { width:24px; height:24px; box-sizing:border-box; border-radius:50%;
-  border:3px solid var(--bg-2); background:var(--honey); box-shadow:0 0 0 1px var(--honey); }
+  --fill:calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at));
+  --track:linear-gradient(90deg, var(--honey-deep), var(--honey-bright)) 0 / var(--fill) 100% no-repeat, var(--field); }
+.tm-range::-webkit-slider-runnable-track { height:8px; border-radius:4px; background:var(--track); box-shadow:0 0 0 1px var(--field-line); }
+.tm-range::-moz-range-track { height:8px; border-radius:4px; background:var(--track); box-shadow:0 0 0 1px var(--field-line); }
+.tm-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:30px; height:34px; margin-top:-13px;
+  background:var(--knob); filter:var(--comb-shade); }
+.tm-range::-moz-range-thumb { width:30px; height:34px; border:none; border-radius:0; background:var(--knob); filter:var(--comb-shade); }
 .tm-marks { position:relative; height:24px; margin:-6px calc(var(--thumb) / 2) 0; font-size:var(--fs-label); color:var(--text-2); }
 .tm-mark { position:absolute; left:calc(100% * var(--at)); transform:translateX(-50%); padding-top:8px; line-height:1.3; white-space:nowrap; }
 .tm-mark::before { content:''; position:absolute; top:0; left:50%; width:1px; height:5px; background:var(--text-3); }
 .tm-note { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); font-size:var(--fs-small); color:var(--text-1); }
 
-.tm-list { list-style:none; margin:0; padding:0; background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; }
+.tm-list { list-style:none; margin:0; padding:0; overflow:hidden; }
 .tm-list li + li { border-top:1px solid var(--line); }
-.tm-card { display:block; width:100%; padding:12px 16px; border:none; background:none; color:inherit; text-align:left; cursor:pointer; }
-@media (hover:hover) { .tm-card:hover { background:var(--bg-3); } }
+.tm-card { display:block; width:100%; padding:14px 20px; border:none; background:none; color:inherit; text-align:left; cursor:pointer; }
+@media (hover:hover) { .tm-card:hover { background:var(--line); } }
 .tm-meta { display:flex; align-items:center; gap:8px; margin-bottom:2px; font-size:var(--fs-small); color:var(--text-2); }
-.tm-dot { flex:none; width:8px; height:8px; border-radius:50%; }
+.tm-dot { flex:none; width:11px; height:12.5px; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
 .tm-realm { min-width:0; color:var(--text-1); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tm-when { flex:none; margin-left:auto; font-variant-numeric:tabular-nums; }
 .tm-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:var(--fs-body); overflow-wrap:anywhere; }
 .tm-none { margin:28px 0; color:var(--text-1); }
 
-button:focus-visible, input:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
-.tm-card:focus-visible { outline-offset:-2px; }
+.tm-card:focus-visible, .tm-range:focus-visible { border-radius:var(--radius-sm); outline:2px solid var(--honey-text); outline-offset:-4px; } /* off the dates below */
 @media (max-width: 959px) {
   .tm-wrap { padding:16px 16px 32px; }
   /* Title and count keep their lines for every date, or the slider would move under the finger. */
@@ -197,5 +194,4 @@ button:focus-visible, input:focus-visible { outline:2px solid var(--honey); outl
   .tm-count { flex-basis:100%; margin-left:0; }
   .tm-lead { margin:4px 0 16px; font-size:var(--fs-small); }
 }
-@media (pointer:coarse) { .tm-date input { min-height:var(--tap); } }
 </style>

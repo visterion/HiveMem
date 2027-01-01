@@ -83,8 +83,8 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
     <input ref="cameraInput" data-test="upload-camera-input" type="file" hidden
            accept="image/*" capture="environment" @change="onPick" />
 
-    <section :class="['up-drop', { dragging }]" data-test="upload-drop">
-      <HmIcon name="upload" :size="32" />
+    <section :class="['up-drop', 'glass', { dragging }]" data-test="upload-drop">
+      <span class="up-mark hm-comb lit"><HmIcon name="upload" :size="30" /></span>
       <p class="up-drop-hint">
         <template v-if="dragging">{{ t('upload.dropNow') }}</template>
         <template v-else>
@@ -104,20 +104,20 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
     </p>
     <p v-if="uploads.active" class="up-note up-keep" role="status">{{ t('upload.keepOpen') }}</p>
 
-    <div v-if="uploads.authError" class="up-banner" data-test="upload-relogin">
+    <div v-if="uploads.authError" class="up-banner glass" data-test="upload-relogin">
       <span>{{ t('common.connectError') }}</span>
       <button type="button" class="hm-btn primary" @click="relogin">{{ t('upload.reLogin') }}</button>
     </div>
 
     <p v-if="!uploads.jobs.length" class="up-empty" data-test="upload-empty">{{ t('upload.empty') }}</p>
 
-    <ul v-else class="up-list">
+    <ul v-else class="up-list glass">
       <li v-for="job in uploads.jobs" :key="job.id" class="up-job" data-test="upload-job">
         <div class="up-job-main">
           <span class="up-name">{{ job.fileName }}</span>
-          <span class="up-status" :class="job.status">{{ t('upload.status.' + job.status) }}</span>
+          <span class="up-status hm-chip" :class="job.status">{{ t('upload.status.' + job.status) }}</span>
         </div>
-        <v-progress-linear v-if="job.status === 'uploading'" :model-value="job.progress * 100" height="4" />
+        <v-progress-linear v-if="job.status === 'uploading'" :model-value="job.progress * 100" height="6" rounded color="primary" />
         <div v-if="job.status === 'done' && job.result" class="up-job-actions">
           <span v-if="job.result.deduplicated" class="up-dedupe">{{ t('upload.deduped') }}</span>
           <button type="button" class="hm-btn quiet" @click="openCell(job.result.cellId)">{{ t('upload.openCell') }}</button>
@@ -140,31 +140,36 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
 .up-note { margin:0; color:var(--text-2); font-size:var(--fs-small); }
 .up-keep { margin-top:16px; }
 
-.up-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; min-height:240px; margin-top:24px; padding:24px;
-  text-align:center; color:var(--text-2); background:var(--bg-2); border:2px dashed var(--line-2); border-radius:var(--radius);
-  transition:border-color .15s, background .15s; }
-.up-drop.dragging { border-color:var(--honey); background:var(--honey-dim); color:var(--honey-text); }
-.up-drop-hint { margin:0; font-size:var(--fs-body); font-weight:600; color:var(--text-0); }
+.up-drop { position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+  min-height:340px; margin-top:24px; padding:32px 24px; text-align:center; transition:box-shadow .16s, border-color .16s; }
+/* Outlines of combs around the lit one, fading towards the words. They light up while a file is over the window. */
+.up-drop::before { --cells:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72.746' height='126' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M36.373 0L72.746 21V63L36.373 84L0 63V21zM36.373 84V126'/%3E%3C/svg%3E");
+  --fade:radial-gradient(56% 64%, transparent 46%, #000 100%);
+  content:''; position:absolute; z-index:-1; inset:0; background:var(--field-line); opacity:.5; transition:opacity .16s;
+  -webkit-mask:var(--cells) 50% 30px, var(--fade); -webkit-mask-composite:source-in; mask:var(--cells) 50% 30px, var(--fade); mask-composite:intersect; }
+.up-drop.dragging { border-color:var(--honey-text); box-shadow:0 0 0 1px var(--honey-text), var(--glow); }
+.up-drop.dragging::before { background:linear-gradient(170deg, var(--honey-bright), var(--honey)); opacity:1; }
+.up-mark { --comb:72px; margin-bottom:4px; }
+.up-drop-hint { margin:0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
 .up-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; }
 .hm-btn.up-camera, .up-hint-touch { display:none; }
 .up-skipped { margin:12px 0 0; font-size:var(--fs-small); color:var(--danger-text); overflow-wrap:anywhere; }
 
-.up-banner { display:flex; align-items:center; gap:12px; justify-content:space-between;
-  background:var(--bg-3); border:1px solid var(--line-2); border-radius:10px; padding:10px 14px; margin:14px 0; }
+.up-banner { display:flex; align-items:center; gap:12px; justify-content:space-between; padding:14px 20px; margin:16px 0; }
 .up-empty { color:var(--text-2); font-size:var(--fs-small); margin-top:24px; text-align:center; }
-.up-list { list-style:none; margin:24px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; }
-.up-job { background:var(--bg-2); border:1px solid var(--line); border-radius:10px; padding:12px 16px; }
-.up-job-main { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:4px; }
+.up-list { list-style:none; margin:24px 0 0; padding:0; }
+.up-job { padding:14px 20px; }
+.up-job + .up-job { border-top:1px solid var(--line); }
+.up-job-main { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px; }
 .up-name { font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.up-status { flex:none; font-size:var(--fs-small); color:var(--text-2); }
 .up-status.done { color:var(--good-text); }
 .up-status.error { color:var(--danger-text); }
 .up-job-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.up-job-actions .hm-btn { margin-right:-8px; }
-.up-job-actions .hm-btn:first-child { margin:0 0 0 -8px; }
+.up-job-actions .hm-btn { margin:0 -8px 0 auto; }
 .up-err, .up-dedupe { font-size:var(--fs-small); color:var(--text-1); }
 .up-foot { margin-top:8px; }
 
+@media (prefers-reduced-motion:reduce) { .up-drop, .up-drop::before { transition:none; } }
 @media (max-width: 959px) { .upload-page { padding:16px 16px 32px; } }
 @media (pointer:coarse) {
   .hm-btn.up-camera { display:inline-flex; }
@@ -174,7 +179,8 @@ function relogin() { triggerReauth(authMode(), undefined, { force: true }) }
 }
 /* Phone on its side: both buttons in one row, so that neither ends up below the bar. */
 @media (pointer:coarse) and (max-height: 500px) {
-  .up-drop { min-height:0; gap:12px; margin-top:12px; padding:16px; }
+  .up-drop { min-height:0; gap:10px; margin-top:12px; padding:16px; }
+  .up-mark { display:none; }
   .up-actions { max-width:440px; flex-flow:row nowrap; }
   .up-actions .hm-btn { flex:1; }
 }

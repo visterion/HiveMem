@@ -37,7 +37,7 @@ function toggleMock() {
 
       <section class="set-section" aria-labelledby="set-account">
         <h2 id="set-account">{{ t('settings.account') }}</h2>
-        <div class="set-card">
+        <div class="set-card glass">
           <div class="set-row">
             <div class="set-txt">
               <div class="set-nm">{{ t('settings.signedInAs', { name: auth.identity ?? '—' }) }}</div>
@@ -50,7 +50,7 @@ function toggleMock() {
 
       <section class="set-section" aria-labelledby="set-look">
         <h2 id="set-look">{{ t('tweaks.appearance') }}</h2>
-        <div class="set-card">
+        <div class="set-card glass">
           <div class="set-row">
             <div id="set-theme" class="set-nm">{{ t('tweaks.theme') }}</div>
             <div class="hm-seg" role="group" aria-labelledby="set-theme">
@@ -83,7 +83,7 @@ function toggleMock() {
 
       <section class="set-section" aria-labelledby="set-data">
         <h2 id="set-data">{{ t('settings.data') }}</h2>
-        <div class="set-card">
+        <div class="set-card glass">
           <div class="set-row">
             <div class="set-txt">
               <div class="set-nm">{{ t('settings.import') }}</div>
@@ -96,7 +96,7 @@ function toggleMock() {
 
       <section v-if="showMock" class="set-section" aria-labelledby="set-advanced" data-test="mock-section">
         <h2 id="set-advanced">{{ t('settings.advanced') }}</h2>
-        <div class="set-card">
+        <div class="set-card glass">
           <div class="set-row">
             <div class="set-txt">
               <div id="set-mock" class="set-nm">{{ mock ? t('settings.mockOn') : t('settings.mock') }}</div>
@@ -115,23 +115,22 @@ function toggleMock() {
 <style scoped>
 .page { height:100%; overflow-y:auto; }
 .set-wrap { max-width:720px; margin:0 auto; padding:32px 24px 48px; }
-.set-section { margin-top:28px; }
-h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--text-2); }
-.set-card { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); }
-.set-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 20px; min-height:64px; padding:12px 16px; }
+.set-section { margin-top:32px; }
+h2 { margin:0 0 10px 4px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
+.set-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 20px; min-height:68px; padding:14px 20px; }
 .set-row + .set-row { border-top:1px solid var(--line); }
 .set-txt { flex:1 1 150px; min-width:0; }
 .set-nm { font-size:var(--fs-body); font-weight:500; overflow-wrap:anywhere; }
 .set-sub { margin-top:2px; font-size:var(--fs-small); color:var(--text-2); }
 
-
 .hm-seg { flex:none; }
 
-.switch { flex:none; width:52px; height:44px; padding:0; border:none; background:none; display:grid; place-items:center; cursor:pointer; }
-.switch span { width:44px; height:26px; border-radius:13px; background:var(--text-3); position:relative; transition:background .18s; }
-.switch span::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:transform .18s; }
-.switch[aria-checked="true"] span { background:var(--honey); }
-.switch[aria-checked="true"] span::before { transform:translateX(18px); }
+.switch { flex:none; width:54px; height:44px; padding:0; border:none; background:none; display:grid; place-items:center; cursor:pointer; }
+.switch span { width:50px; height:28px; border:1px solid var(--field-line); border-radius:var(--pill); background:var(--field); position:relative; }
+.switch span::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:var(--text-2); transition:transform .18s; }
+.switch[aria-checked="true"] span { border-color:transparent; background:var(--grad-action) border-box var(--honey); }
+.switch[aria-checked="true"] span::before { background:var(--on-honey); transform:translateX(22px); }
+@media (prefers-reduced-motion:reduce) { .switch span::before { transition:none; } }
 
 button:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 @media (max-width: 959px) {

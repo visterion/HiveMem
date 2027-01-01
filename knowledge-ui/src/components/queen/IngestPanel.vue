@@ -19,13 +19,13 @@ const stateCounts = computed(() => Object.entries(props.queue.stateCounts ?? {})
 
 <template>
   <section class="q-ingest">
-    <div v-if="queue.unavailable" class="notice">{{ t('queen.ingest.unavailable') }}</div>
+    <div v-if="queue.unavailable" class="notice glass">{{ t('queen.ingest.unavailable') }}</div>
     <template v-else>
-      <StateMessage v-if="nothing" class="card" :title="t('queen.ingest.none')" :text="t('queen.ingest.noneSub')" />
+      <StateMessage v-if="nothing" class="glass" :title="t('queen.ingest.none')" :text="t('queen.ingest.noneSub')" />
 
       <template v-if="queue.failedFiles.length">
         <h2 class="group">{{ t('queen.ingest.failedFiles') }}</h2>
-        <ul class="card rows">
+        <ul class="glass rows">
           <li v-for="f in queue.failedFiles" :key="f.sha256" class="ingest-row">
             <div class="ingest-main">
               <div class="ingest-file">{{ f.filename }}</div>
@@ -39,7 +39,7 @@ const stateCounts = computed(() => Object.entries(props.queue.stateCounts ?? {})
 
       <template v-if="queue.stalledRows.length">
         <h2 class="group">{{ t('queen.ingest.stalledRows') }}</h2>
-        <ul class="card rows">
+        <ul class="glass rows">
           <li v-for="s in queue.stalledRows" :key="s.sha256" class="ingest-row">
             <div class="ingest-main">
               <div class="ingest-file">{{ s.filename }}</div>
@@ -52,7 +52,7 @@ const stateCounts = computed(() => Object.entries(props.queue.stateCounts ?? {})
 
       <template v-if="queue.degradedBatches.length">
         <h2 class="group">{{ t('queen.ingest.degradedBatches') }}</h2>
-        <ul class="card rows">
+        <ul class="glass rows">
           <li v-for="b in queue.degradedBatches" :key="b.sha256" class="ingest-row">
             <div class="ingest-main">
               <div class="ingest-file">{{ b.filename }}</div>
@@ -70,7 +70,7 @@ const stateCounts = computed(() => Object.entries(props.queue.stateCounts ?? {})
       <div class="ledger">
         <p v-if="stateCounts.length" class="ingest-states">
           <span>{{ t('queen.ingest.stateCounts') }}</span>
-          <span v-for="[state, count] in stateCounts" :key="state" class="ingest-state-chip">{{ state }}: {{ n(count) }}</span>
+          <span v-for="[state, count] in stateCounts" :key="state" class="ingest-state-chip hm-chip">{{ state }}: {{ n(count) }}</span>
         </p>
         <p>
           {{ t('queen.ingest.reconciliation', {
@@ -85,9 +85,8 @@ const stateCounts = computed(() => Object.entries(props.queue.stateCounts ?? {})
 </template>
 
 <style scoped>
-.card { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow-1); }
-.notice { padding:16px 20px; border-radius:var(--radius); background:var(--bg-2); border:1px solid var(--line); color:var(--text-1); }
-.group { margin:24px 0 8px; font-size:var(--fs-body); font-weight:600; line-height:1.4; color:var(--text-0); }
+.notice { padding:16px 20px; color:var(--text-1); }
+.group { margin:28px 0 10px 4px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.4; color:var(--text-0); }
 .group:first-child { margin-top:0; }
 .rows { list-style:none; margin:0; padding:0; }
 .ingest-row { display:flex; align-items:center; gap:24px; padding:16px 20px; border-top:1px solid var(--line); }
@@ -99,8 +98,7 @@ const stateCounts = computed(() => Object.entries(props.queue.stateCounts ?? {})
 .ledger { margin-top:24px; font-size:var(--fs-small); color:var(--text-2); }
 .ledger p { margin:0 0 8px; }
 .ingest-states { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.ingest-state-chip { background:var(--bg-3); color:var(--text-1); border:1px solid var(--line); border-radius:6px; padding:2px 8px;
-  font-family:var(--font-mono); font-size:var(--fs-label); }
+.ingest-state-chip { font-family:var(--font-mono); }
 @media (max-width: 699px) {
   .ingest-row { flex-direction:column; align-items:stretch; gap:12px; padding:16px; }
 }

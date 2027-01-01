@@ -127,12 +127,14 @@ describe.each(['dark', 'light'] as const)('sky and glass in the %s theme', (them
 // Every text colour that sits on a tint, with the tint as written in the component and the
 // surfaces under it. 'sky' and 'combs' are all their points. '18% --x' stands for color-mix(in srgb, var(--x) 18%, transparent).
 const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: string[]][] = [
-  ['DocTable selected row', ['--text-0', '--text-1'], '--honey-dim', ['--bg-0']],
-  ['DocTable pending badge', ['--warn-text'], '14% --warn', ['--bg-0', 'sky', 'combs']],
-  ['DocTable rejected badge', ['--danger-text'], '12% --danger', ['--bg-0', 'sky', 'combs']],
-  ['DocCard pending badge', ['--warn-text'], '18% --warn', ['--bg-1']],
-  ['DocCard rejected badge', ['--danger-text'], '18% --danger', ['--bg-1']],
-  ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0', 'sky', 'combs']],
+  ['DocTable selected row', ['--text-0', '--text-1'], '--honey-dim', ['--glass']],
+  ['hovered row of a list on glass', ['--text-0', '--text-1', '--text-2'], '--line', ['--glass']],
+  ['pending badge', ['--warn-text'], '14% --warn', ['--field']],
+  ['rejected badge', ['--danger-text'], '12% --danger', ['--field']],
+  ['Queen run done', ['--good-text'], '8% --good-text', ['--glass', '--bg-1']],
+  ['Queen run running', ['--honey-text'], '8% --honey-text', ['--glass', '--bg-1']],
+  ['Queen run failed', ['--danger-text'], '8% --danger-text', ['--glass', '--bg-1']],
+  ['Snippet highlight', ['--text-0'], '--honey-glow', ['--glass']],
   ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
   ['ScansPanel active view', ['--text-0', '--text-2', '--honey-text', '--danger-text'], '--honey-dim', ['--bg-1', '--glass']],
   ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--glass']],

@@ -151,7 +151,7 @@ onMounted(async () => {
 <template>
   <div class="scans-stage">
     <div class="scans-toolbar">
-      <div class="searchbar">
+      <div class="searchbar hm-field">
         <HmIcon name="search" :size="18" />
         <input
           v-model="q"
@@ -167,7 +167,7 @@ onMounted(async () => {
       <div class="tools">
         <button
           v-if="isMobile"
-          :class="['filter-btn', { on: store.activeCount > 0 }]"
+          :class="['filter-btn', 'hm-chip', { on: store.activeCount > 0 }]"
           data-test="scans-filter"
           :aria-label="store.activeCount ? t('scans.filterWithCount', { n: store.activeCount }) : t('scans.filter')"
           :aria-expanded="ui.mobileDrawerOpen"
@@ -180,16 +180,16 @@ onMounted(async () => {
         <SortMenu :sort="store.sort" :compact="isMobile" :align="isMobile ? 'left' : 'right'"
                   :fixed="store.query.trim() ? t('scans.relevance') : undefined" @change="onSort" />
 
-        <div class="toggle" role="group" :aria-label="t('scans.view')">
+        <div class="toggle hm-seg" role="group" :aria-label="t('scans.view')">
           <button
-            :class="['toggle-btn', { active: store.mode === 'grid' }]"
+            class="toggle-btn"
             :title="t('scans.gridView')" :aria-label="t('scans.gridView')" :aria-pressed="store.mode === 'grid'"
             @click="store.setMode('grid')"
           >
             <HmIcon name="grid" :size="18" />
           </button>
           <button
-            :class="['toggle-btn', { active: store.mode === 'list' }]"
+            class="toggle-btn"
             :title="t('scans.listView')" :aria-label="t('scans.listView')" :aria-pressed="store.mode === 'list'"
             @click="store.setMode('list')"
           >
@@ -200,10 +200,10 @@ onMounted(async () => {
     </div>
 
     <div ref="canvasEl" :class="['scan-canvas', { selecting: store.selectedIds.length > 0 }]" :aria-busy="store.reloading">
-      <div class="seg" role="group" :aria-label="t('scans.status')">
+      <div class="seg hm-seg" role="group" :aria-label="t('scans.status')">
         <button
           v-for="v in STATUS_VIEWS" :key="v"
-          :class="['seg-btn', { on: store.statusView === v }]" :data-test="'status-' + v"
+          :data-test="'status-' + v"
           :aria-pressed="store.statusView === v"
           @click="onStatus(v)"
         >
@@ -220,18 +220,18 @@ onMounted(async () => {
         </span>
         <button
           v-for="c in chips" :key="c.key + '-' + c.val"
-          class="fchip" :aria-label="t('scans.removeFilter', { name: c.label })"
+          class="fchip hm-chip on" :aria-label="t('scans.removeFilter', { name: c.label })"
           @click="onFacetChip(c.key, c.val)"
         >
-          <span class="fchip-pill"><span class="fchip-lbl">{{ c.label }}</span><HmIcon name="close" :size="12" /></span>
+          <span class="fchip-lbl">{{ c.label }}</span><HmIcon name="close" :size="12" />
         </button>
-        <button v-if="store.activeCount > 0" class="fchip clear" :aria-label="t('search.reset')" @click="onClearFacets">{{ t('scans.reset') }}</button>
+        <button v-if="store.activeCount > 0" class="hm-btn quiet" :aria-label="t('search.reset')" @click="onClearFacets">{{ t('scans.reset') }}</button>
       </div>
 
       <LoadError v-if="failed" :title="t('scans.loadError')" @retry="doReload" />
 
       <div v-else-if="store.reloading && store.results.length === 0" class="docgrid" data-test="scans-loading">
-        <div v-for="i in 8" :key="i" class="skeleton" />
+        <div v-for="i in 8" :key="i" class="skeleton glass" />
       </div>
 
       <!-- Gated on loadState: a failed load must not show "no results" —
@@ -306,88 +306,28 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--line);
+  padding: 16px 24px 12px;
   flex-shrink: 0;
 }
-.tools { display: flex; align-items: center; gap: 8px; flex: none; }
+/* Everything in the bar is as high as the view switch. */
+.tools { display: flex; align-items: stretch; gap: 8px; flex: none; }
+.tools :deep(.sort-btn) { height: 100%; }
 
-.searchbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  padding: 0 12px;
-  color: var(--text-2);
-}
-.searchbar:focus-within { border-color: var(--honey); }
-.searchbar svg { flex: none; }
-.search-input {
-  border: none;
-  outline: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: var(--fs-small);
-  color: var(--text-0);
-  width: 100%;
-  min-width: 0;
-}
+.searchbar { flex: 1; }
 
-.filter-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 0 11px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: var(--bg-2);
-  color: var(--text-1);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.filter-btn.on { color: var(--text-0); border-color: var(--honey); }
 .filter-count {
   min-width: 20px;
   padding: 0 5px;
-  border-radius: 10px;
+  border-radius: var(--pill);
   background: var(--honey);
   color: var(--on-honey);
-  font-size: var(--fs-label);
   font-weight: 600;
   line-height: 20px;
+  font-size: var(--fs-label);
   text-align: center;
 }
-
-.toggle {
-  display: flex;
-  flex: none;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: var(--bg-2);
-  overflow: hidden;
-}
-.toggle-btn {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  min-height: 38px;
-  background: none;
-  border: none;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-.toggle-btn:hover { color: var(--text-0); }
-.toggle-btn.active { background: var(--honey-dim); color: var(--honey-text); }
-
-button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
+.tools .toggle { flex: none; }
+.toggle-btn { width: 48px; padding: 0; }
 
 /* ── Scrolling part: status, count, documents ── */
 .scan-canvas {
@@ -398,71 +338,18 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
 }
 .scan-canvas.selecting { padding-bottom: 140px; }
 
-.seg {
-  display: inline-flex;
-  max-width: 100%;
-  padding: 3px;
-  gap: 2px;
-  border-radius: 11px;
-  background: var(--bg-3);
-  border: 1px solid var(--line);
-}
-.seg-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 8px;
-  background: none;
-  color: var(--text-1);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.seg-btn:hover { color: var(--text-0); }
-.seg-btn.on { background: var(--raise); color: var(--text-0); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22); }
-.seg-ct { font-size: var(--fs-label); font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.seg-btn.on .seg-ct { color: var(--text-1); }
+.seg-ct { font-size: var(--fs-label); font-weight: 500; font-variant-numeric: tabular-nums; }
+.seg > [aria-pressed="false"] .seg-ct { color: var(--text-2); }
 
-.res-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; }
+.res-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 52px; padding: 8px 0; }
 .res-count { font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; margin-right: 4px; }
 
-.fchip {
-  max-width: 100%;
-  min-height: 36px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  border: none;
-  border-radius: 9px;
-  background: none;
-  color: var(--text-0);
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-.fchip-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-honey);
-  background: var(--honey-dim);
-}
-.fchip:hover .fchip-pill { border-color: var(--honey); }
-.fchip-pill svg { flex: none; }
+.fchip svg { flex: none; }
 .fchip-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fchip.clear { padding: 0 6px; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; }
-.fchip.clear:hover { color: var(--text-0); }
 
-.docgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+.docgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
 .stale { opacity: 0.55; transition: opacity 0.15s 0.15s; }
-.skeleton { height: 230px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton { height: 230px; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
@@ -479,18 +366,22 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
 
 @container (max-width: 599px) {
   /* The search field takes its own line; filter, sort and view share the second. */
-  .scans-toolbar { flex-direction: column; align-items: stretch; padding: 10px 16px; }
+  .scans-toolbar { flex-direction: column; align-items: stretch; padding: 12px 16px 8px; }
   .searchbar { flex: none; }
   .tools .toggle { margin-left: auto; }
   .scan-canvas { padding-inline: 16px; padding-top: 12px; }
   .seg { display: flex; }
-  .seg-btn { flex: 1 1 auto; padding: 0 6px; gap: 5px; }
+  .seg > button { flex: 1 0 auto; padding: 0 10px; gap: 5px; }
+}
+/* Filter, sort and both views have to fit beside each other. */
+@container (max-width: 389px) {
+  .tools :is(.filter-btn, :deep(.sort-btn)) { padding: 0 10px; }
+  .tools :deep(.sort-btn > svg:first-child), .filter-btn.on > svg { display: none; }
+  .toggle-btn { width: 44px; }
 }
 @container (max-width: 359px) { .seg-ct { display: none; } }
 
 @media (pointer: coarse) {
-  .searchbar, .filter-btn, .toggle-btn, .seg-btn, .fchip { min-height: var(--tap); }
-  .toggle-btn { width: var(--tap); }
-  .fchip-pill { min-height: 36px; }
+  .toggle { padding: 1px; } /* as high as the field above it */
 }
 </style>

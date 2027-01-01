@@ -102,7 +102,7 @@ function submitValue() {
 </script>
 
 <template>
-  <div ref="root" class="bulkbar" :style="lift">
+  <div ref="root" class="bulkbar glass" :style="lift">
     <span class="bulk-count" aria-live="polite">{{ heading }}</span>
 
     <div v-if="mode === 'idle'" class="bulk-actions">
@@ -124,7 +124,7 @@ function submitValue() {
 
     <form v-else class="bulk-actions form" @submit.prevent="submitValue">
       <input
-        v-model="value" class="bulk-input" autocapitalize="off" autocomplete="off"
+        v-model="value" class="bulk-input hm-field" autocapitalize="off" autocomplete="off"
         :placeholder="t(mode === 'tag' ? 'scans.bulkTagPrompt' : 'scans.bulkRealmPrompt')"
         :aria-label="t(mode === 'tag' ? 'scans.bulkTagPrompt' : 'scans.bulkRealmPrompt')"
       />
@@ -154,29 +154,16 @@ function submitValue() {
   grid-template: 'count actions close' auto / minmax(120px, 1fr) minmax(0, 480px) auto;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px 8px 18px;
-  background: var(--raise);
-  border: 1px solid var(--line-2);
-  border-radius: 14px;
-  box-shadow: 0 12px 40px -8px rgba(0, 0, 0, 0.45);
+  padding: 8px 8px 8px 24px;
+  border-color: var(--line-honey);
+  border-radius: var(--pill);
+  box-shadow: var(--glow), var(--shadow-2);
   z-index: 10;
 }
 .bulk-count { grid-area: count; font-size: var(--fs-small); font-weight: 600; color: var(--text-0); }
 .bulk-actions { grid-area: actions; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .bulk-actions.form { grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; }
-
-
-.bulk-input {
-  min-width: 0;
-  min-height: 40px;
-  padding: 0 12px;
-  font-family: inherit;
-  font-size: var(--fs-small);
-  color: var(--text-0);
-  background: var(--bg-1);
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-}
+.bulk-input { min-height: 40px; padding: 0 16px; font-size: var(--fs-small); }
 .bulk-close {
   grid-area: close;
   width: 40px;
@@ -184,13 +171,13 @@ function submitValue() {
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 9px;
+  border-radius: 50%;
   background: none;
   color: var(--text-1);
   cursor: pointer;
 }
-.bulk-close:hover { background: var(--bg-3); color: var(--text-0); }
-.bulkbar :is(.bulk-close, .bulk-input):focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
+.bulk-close:hover { background: var(--line); color: var(--text-0); }
+.bulk-close:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 2px; }
 
 /* `scans-stage` is the container. */
 @container (max-width: 699px) {
@@ -200,12 +187,18 @@ function submitValue() {
     grid-template: 'count close' auto 'actions actions' auto / minmax(0, 1fr) auto;
     gap: 4px 8px;
     padding: 6px 12px 12px;
+    border-radius: var(--radius);
   }
   .bulk-count { font-size: var(--fs-body); }
-  .bulk-close { margin-right: -8px; }
+  .bulk-count { padding-left: 6px; }
+  .bulk-close { margin-right: -6px; }
   .bulk-actions .hm-btn { padding: 0 6px; }
   .bulk-actions.form { grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
   .bulk-input { grid-column: 1 / -1; }
+}
+@container (max-width: 359px) {
+  .bulk-actions:not(.form) { grid-auto-columns: auto; }
+  .bulk-actions .hm-btn { padding: 0 4px; }
 }
 @media (pointer: coarse) {
   .bulk-input { min-height: var(--tap); }

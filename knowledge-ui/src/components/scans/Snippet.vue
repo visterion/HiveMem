@@ -31,5 +31,5 @@ const seg = computed(() => {
 .ocr-snip svg { flex:none; margin-top:2px; color:var(--text-3); }
 .ocr-text { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .ocr-snip mark:empty { display:none; }
-.ocr-snip mark { background:var(--honey-glow); color:var(--text-0); border-radius:3px; padding:0 2px; }
+.ocr-snip mark { background:var(--honey-glow); color:var(--text-0); border-radius:5px; padding:0 3px; }
 </style>

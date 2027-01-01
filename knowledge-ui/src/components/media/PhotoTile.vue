@@ -21,11 +21,15 @@ const thumbUrl = computed(() =>
 </template>
 
 <style scoped>
-.photo { position:relative; display:block; width:100%; height:100%; min-width:0; padding:0; border:none; border-radius:6px;
-  overflow:hidden; cursor:pointer; background:var(--bg-3); transition:filter .18s; }
-.photo:hover { filter:brightness(1.08); }
-.photo:focus-visible { outline:3px solid var(--honey-text); outline-offset:-3px; }
+.photo { --photo-light:0 0 26px 2px var(--honey-glow);
+  position:relative; display:block; width:100%; height:100%; min-width:0; padding:0; border:none; border-radius:var(--radius-sm);
+  overflow:hidden; cursor:pointer; background:var(--field); transition:box-shadow .16s; }
+.photo:focus-visible { z-index:1; outline:none; box-shadow:0 0 0 3px var(--honey-text), var(--photo-light); }
+@media (hover:hover) { .photo:hover:not(:focus-visible) { z-index:1; box-shadow:0 0 0 2px var(--honey), var(--photo-light); } }
 .photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
-.photo-failed { position:absolute; inset:0; display:grid; place-items:center; color:var(--text-2);
-  border:1px solid var(--line-2); border-radius:inherit; }
+.photo-failed { position:absolute; inset:0; display:grid; place-items:center; color:var(--text-2); background:var(--glass) border-box;
+  border:1px solid var(--glass-line); border-radius:inherit; }
+/* Shadows are dropped here. */
+@media (forced-colors:active) { .photo:focus-visible { outline:3px solid Highlight; outline-offset:2px; } }
+@media (prefers-reduced-motion:reduce) { .photo { transition:none; } }
 </style>

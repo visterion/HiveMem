@@ -25,18 +25,19 @@ const shown = computed(() => (showAll.value || !props.max) ? opts.value : opts.v
 </template>
 <style scoped>
 .facet { margin-bottom:16px; }
-.facet button { min-height:36px; border-radius:8px; background:none; border:none; cursor:pointer; text-align:left; }
-.facet button:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+.facet button { min-height:36px; border-radius:var(--radius-sm); background:none; border:none; cursor:pointer; text-align:left; }
+.facet button:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 .facet-title { font-size:var(--fs-small); color:var(--text-0); font-weight:600; padding:6px 8px; }
 .facet-title.row { display:flex; align-items:center; justify-content:space-between; width:100%; }
 .facet-title svg { color:var(--text-2); transition:transform .15s; }
 .facet-row { display:flex; align-items:center; gap:10px; padding:6px 8px; font-size:var(--fs-small); color:var(--text-1); width:100%; }
-.facet-row:hover { background:var(--bg-3); color:var(--text-0); }
+.facet-row:hover { background:var(--line); color:var(--text-0); }
 .facet-row.on { color:var(--text-0); font-weight:600; }
-.facet-box { width:18px; height:18px; border-radius:5px; border:1.5px solid var(--text-3); display:grid; place-items:center; flex:none; color:var(--on-honey); }
-.facet-row.on .facet-box { background:var(--honey); border-color:var(--honey); }
+.facet-box { width:18px; height:18px; border-radius:6px; border:1.5px solid var(--field-line); background:var(--field); display:grid; place-items:center; flex:none; color:var(--on-honey); }
+.facet-row.on .facet-box { background:var(--grad-action) border-box var(--honey); border-color:transparent; }
 .facet-lbl { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
 .facet-ct { margin-left:auto; font-size:var(--fs-label); font-weight:400; font-variant-numeric:tabular-nums; color:var(--text-2); flex:none; padding-left:8px; }
 .facet-more { font-size:var(--fs-small); color:var(--honey-text); padding:6px 8px; width:100%; }
+@media (prefers-reduced-motion:reduce) { .facet-title svg { transition:none; } }
 @media (pointer:coarse) { .facet button { min-height:var(--tap); } }
 </style>

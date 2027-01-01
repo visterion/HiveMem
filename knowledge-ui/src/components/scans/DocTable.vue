@@ -22,7 +22,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
 </script>
 
 <template>
-  <div :class="['doctable', { 'no-corr': !hasCorr }]">
+  <div :class="['doctable', 'glass', { 'no-corr': !hasCorr }]">
     <div class="dtbl-head">
       <span />
       <span>{{ t('scans.titleCol') }}</span>
@@ -53,7 +53,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
       <span v-if="hasCorr" class="dtbl-col">{{ d.correspondent || '—' }}</span>
 
       <span class="dtbl-col dtbl-tags">
-        <span v-for="tag in tagsOf(d).slice(0, MAX_TAGS)" :key="tag" class="mini-tag">{{ tagLabel(tag) }}</span>
+        <span v-for="tag in tagsOf(d).slice(0, MAX_TAGS)" :key="tag" class="mini-tag hm-chip"><span>{{ tagLabel(tag) }}</span></span>
         <span v-if="tagsOf(d).length > MAX_TAGS" class="tag-more" :title="tagsOf(d).map(tagLabel).join(', ')">
           +{{ tagsOf(d).length - MAX_TAGS }}
         </span>
@@ -62,7 +62,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
       <span class="dtbl-col">{{ docDate(d.created_at, locale) }}</span>
 
       <!-- A search under "all" can return rows without a known status: no badge then. -->
-      <span v-if="d.status" :class="['sl-status', d.status]">{{ t('scans.' + d.status) }}</span>
+      <span v-if="d.status" :class="['sl-status', 'hm-chip', d.status]">{{ t('scans.' + d.status) }}</span>
       <span v-else class="dtbl-col">—</span>
     </div>
   </div>
@@ -70,7 +70,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
 
 <style scoped>
 /* The list lives beside the filter panel, so its own width decides on columns, not the viewport's. */
-.doctable { container-type: inline-size; width: 100%; }
+.doctable { container-type: inline-size; width: 100%; overflow: hidden; }
 
 .dtbl-head { display: none; }
 .dtbl-row {
@@ -79,11 +79,12 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
   align-items: center;
   column-gap: 4px;
   min-height: 64px;
-  border-bottom: 1px solid var(--line);
+  padding-inline: 6px;
   transition: background 0.1s;
 }
-.dtbl-row:hover { background: var(--bg-3); }
-.dtbl-row.sel { background: linear-gradient(var(--honey-dim), var(--honey-dim)) var(--bg-0); } /* solid: the sky would cost contrast */
+.dtbl-row + .dtbl-row { border-top: 1px solid var(--line); }
+.dtbl-row:hover { background: var(--line); }
+.dtbl-row.sel { background: var(--honey-dim); box-shadow: inset 3px 0 0 var(--honey); }
 .dtbl-col { display: none; }
 
 .dc-check, .dtbl-title {
@@ -102,14 +103,15 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 2px solid var(--text-3);
+  border: 2px solid var(--field-line);
+  background: var(--field);
   display: grid;
   place-items: center;
   color: var(--on-honey);
   transition: background 0.15s, border-color 0.15s;
 }
 .dc-check:hover .dc-ring { border-color: var(--text-0); }
-.dc-check:focus-visible .dc-ring { outline: 2px solid var(--honey); outline-offset: 3px; }
+.dc-check:focus-visible .dc-ring { outline: 2px solid var(--honey-text); outline-offset: 3px; }
 .dc-check.on .dc-ring { background: var(--honey); border-color: var(--honey); }
 
 .dtbl-title {
@@ -121,7 +123,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
   justify-content: center;
   gap: 2px;
 }
-.dtbl-title:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; border-radius: 6px; }
+.dtbl-title:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; border-radius: var(--radius-sm); }
 .dtbl-name {
   font-size: var(--fs-body);
   font-weight: 600;
@@ -140,34 +142,19 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
 .sl-status {
   justify-self: start;
   margin: 0 8px;
-  font-size: var(--fs-label);
-  line-height: 1.4;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 6px;
   white-space: nowrap;
 }
 /* Approved is the normal case: no badge, and in the narrow list no word either. */
 .sl-status.committed { display: none; }
-.sl-status.pending { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn-text); }
-.sl-status.rejected { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-text); }
-/* A tinted badge is too faint on the honey tint of a selected row. */
-.dtbl-row.sel .sl-status:not(.committed) { background: var(--bg-0); }
+.sl-status.pending { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background-color: color-mix(in srgb, var(--warn) 14%, var(--field)); color: var(--warn-text); }
+.sl-status.rejected { border-color: color-mix(in srgb, var(--danger) 40%, transparent); background-color: color-mix(in srgb, var(--danger) 12%, var(--field)); color: var(--danger-text); }
 
-.mini-tag {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--fs-label);
-  line-height: 1.4;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--bg-3);
-  color: var(--text-1);
-}
-.dtbl-row:is(:hover, .sel) .mini-tag { background: var(--bg-0); }
+.mini-tag { flex: 0 1 auto; min-width: 0; }
+.mini-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-more { flex: none; font-size: var(--fs-label); color: var(--text-1); }
 
+@media (prefers-reduced-motion: reduce) { .dtbl-row, .dc-ring { transition: none; } }
 @container (min-width: 860px) {
   .dtbl-head, .dtbl-row {
     display: grid;
@@ -176,18 +163,18 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
   }
   .no-corr :is(.dtbl-head, .dtbl-row) { grid-template-columns: 44px minmax(0, 1fr) 240px 100px 100px; }
   .dtbl-head {
-    padding: 0 0 8px;
+    padding: 14px 6px 10px;
     font-size: var(--fs-label);
     font-weight: 600;
     color: var(--text-2);
     border-bottom: 1px solid var(--line-2);
   }
-  .dtbl-row { min-height: 52px; }
+  .dtbl-row { min-height: 54px; }
   .dtbl-title { padding: 8px 0; }
   .dtbl-meta { display: none; }
   .dtbl-col { display: block; font-size: 13px; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtbl-tags { display: flex; align-items: center; gap: 4px; }
   .sl-status { margin: 0; }
-  .sl-status.committed { display: block; padding: 0; font-weight: 400; font-size: 13px; color: var(--text-1); background: none; }
+  .sl-status.committed { display: block; min-height: 0; padding: 0; border: none; font-weight: 400; font-size: 13px; color: var(--text-1); background: none; }
 }
 </style>

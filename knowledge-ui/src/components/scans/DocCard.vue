@@ -20,7 +20,7 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
 </script>
 
 <template>
-  <div :class="['doccard', { sel: selected, rejected: d.status === 'rejected' }]">
+  <div :class="['doccard', 'glass', 'lift', { sel: selected, rejected: d.status === 'rejected' }]">
     <button class="dc-thumb" :aria-label="`${t('scans.openDoc')}: ${name}`" @click="emit('open')">
       <DocThumb :d="d" />
     </button>
@@ -40,10 +40,10 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
       <span class="dc-meta">{{ t('scans.date') }} {{ docDate(d.created_at, locale) }}</span>
       <Snippet :text="d.summary || ''" :q="q" />
       <span v-if="tag || (d.status && d.status !== 'committed')" class="dc-foot">
-        <span v-if="d.status && d.status !== 'committed'" :class="['dc-status', d.status]" data-test="dc-status">
+        <span v-if="d.status && d.status !== 'committed'" :class="['dc-status', 'hm-chip', d.status]" data-test="dc-status">
           {{ t('scans.' + d.status) }}
         </span>
-        <span v-if="tag" class="dc-tag">{{ tagLabel(tag) }}</span>
+        <span v-if="tag" class="dc-tag hm-chip"><span>{{ tagLabel(tag) }}</span></span>
       </span>
     </button>
   </div>
@@ -55,14 +55,8 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--bg-1);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.doccard:hover { border-color: var(--line-2); box-shadow: var(--shadow-1); }
-.doccard.sel { border-color: var(--honey); box-shadow: 0 0 0 1px var(--honey); }
+.doccard.sel { border-color: var(--honey-text); box-shadow: 0 0 0 1px var(--honey-text), var(--glow); }
 
 .dc-thumb, .dc-body, .dc-check {
   margin: 0;
@@ -74,16 +68,15 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
   text-align: left;
   cursor: pointer;
 }
-/* The card clips its content, so the focus ring goes inside. */
-.dc-thumb:focus-visible, .dc-body:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
-.dc-thumb { display: block; flex: none; border-bottom: 1px solid var(--line); }
+.dc-thumb:focus-visible, .dc-body:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
+.dc-thumb { display: block; flex: none; margin: 8px 8px 0; border-radius: var(--radius-sm); overflow: hidden; }
 .doccard.rejected .dc-thumb { opacity: 0.55; }
 
 /* 44px to hit, 24px to see. */
 .dc-check {
   position: absolute;
-  top: 0;
-  left: 0;
+  top: 6px;
+  left: 6px;
   width: 44px;
   height: 44px;
   display: grid;
@@ -103,7 +96,7 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
   transition: background 0.15s;
 }
 .dc-check:hover .dc-ring { border-color: #070C29; }
-.dc-check:focus-visible .dc-ring { outline: 2px solid var(--honey); outline-offset: 3px; }
+.dc-check:focus-visible .dc-ring { outline: 2px solid var(--honey-text); outline-offset: 3px; }
 .dc-check.on .dc-ring { background: var(--honey); border-color: var(--honey); }
 
 .dc-body {
@@ -114,7 +107,8 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
   align-items: stretch;
   justify-content: flex-start;
   gap: 2px;
-  padding: 12px;
+  padding: 12px 16px 16px;
+  border-radius: 0 0 var(--radius) var(--radius);
 }
 .dc-title {
   font-size: var(--fs-body);
@@ -136,25 +130,20 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dc-foot { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; padding-top: 8px; }
-.dc-tag, .dc-status {
-  font-size: var(--fs-label);
-  line-height: 1.4;
-  padding: 2px 8px;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-.dc-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: var(--bg-3); color: var(--text-1); }
-.dc-status { flex: none; font-weight: 600; }
-.dc-status.pending { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn-text); }
-.dc-status.rejected { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-text); }
+.dc-foot { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; padding-top: 10px; }
+.dc-tag { flex: 0 1 auto; min-width: 0; }
+.dc-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-status { font-weight: 600; white-space: nowrap; }
+.dc-status.pending { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background-color: color-mix(in srgb, var(--warn) 14%, var(--field)); color: var(--warn-text); }
+.dc-status.rejected { border-color: color-mix(in srgb, var(--danger) 40%, transparent); background-color: color-mix(in srgb, var(--danger) 12%, var(--field)); color: var(--danger-text); }
 
+@media (prefers-reduced-motion: reduce) { .dc-ring { transition: none; } }
 /* Phone, portrait or landscape: the page on the left, the text beside it. */
 @media (max-width: 599px), (max-height: 500px) {
   .doccard { flex-direction: row; min-height: 112px; }
-  .dc-thumb { width: 84px; border-bottom: none; border-right: 1px solid var(--line); }
+  .dc-thumb { width: 84px; margin: 8px 0 8px 8px; }
   .dc-thumb :deep(.docthumb) { height: 100%; min-height: 112px; }
-  .dc-body { padding: 10px 12px; }
-  .dc-foot { padding-top: 4px; }
+  .dc-body { padding: 12px 14px; border-radius: 0 var(--radius) var(--radius) 0; }
+  .dc-foot { padding-top: 6px; }
 }
 </style>

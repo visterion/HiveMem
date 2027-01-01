@@ -48,7 +48,7 @@ useResizeObserver(detail, () => {
       <div v-if="ends" class="prop-title">
         <!-- The relation belongs to the second end, so both move to the next line together. -->
         <span v-for="(e, side) in ends" :key="side" class="prop-side">
-          <span v-if="side === 'to'" :class="['prop-rel', { contra: tunnel?.relation === 'contradicts' }]">{{ relationLabel }}</span>
+          <span v-if="side === 'to'" :class="['prop-rel', 'hm-chip', { contra: tunnel?.relation === 'contradicts' }]">{{ relationLabel }}</span>
           <component :is="e.cell ? 'RouterLink' : 'span'" :class="['prop-end', { link: e.cell }]"
                      :to="e.cell ? { name: 'search', query: { cell: e.cell } } : undefined">
             <span class="rdot" :style="{ background: realmColorFor(e.realm) }" />
@@ -57,7 +57,7 @@ useResizeObserver(detail, () => {
         </span>
       </div>
       <div v-else class="prop-title">
-        <span class="prop-rel">{{ kindLabel }}</span>
+        <span class="prop-rel hm-chip">{{ kindLabel }}</span>
         <span class="rdot" :style="{ background: realmColorFor(proposal.realm) }" />
         <span class="end-name">{{ proposal.title }}</span>
       </div>
@@ -86,12 +86,11 @@ useResizeObserver(detail, () => {
 .prop-side { display:flex; align-items:center; gap:10px; min-width:0; }
 .prop-end { display:inline-flex; align-items:center; gap:8px; min-width:0; color:inherit; text-decoration:none; border-radius:6px; }
 .prop-end.link:hover .end-name { text-decoration:underline; text-underline-offset:3px; }
-.prop-end:focus-visible, .prop-more:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+.prop-end:focus-visible, .prop-more:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 .end-name { min-width:0; overflow-wrap:anywhere; }
 .end-id { font-family:var(--font-mono); font-size:var(--fs-label); font-weight:400; color:var(--text-2); }
-.rdot { width:8px; height:8px; border-radius:50%; flex:none; }
-.prop-rel { flex:none; font-size:var(--fs-label); font-weight:500; padding:2px 8px; border-radius:6px; background:var(--bg-3); color:var(--text-1); border:1px solid var(--line); }
-.prop-rel.contra { color:var(--danger-text); }
+.rdot { width:11px; height:12.5px; flex:none; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+.prop-rel.contra { border-color:color-mix(in srgb, var(--danger) 40%, transparent); color:var(--danger-text); }
 .prop-detail { font-size:var(--fs-small); line-height:1.5; color:var(--text-1); margin:6px 0 0; max-width:80ch; overflow-wrap:anywhere;
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 .prop-detail.open { -webkit-line-clamp:unset; display:block; }

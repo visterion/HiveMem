@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="lightbox" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1" @click="emit('close')">
-    <div class="lb-stage" @click.stop>
+    <div class="lb-stage glass" @click.stop>
       <div class="lb-img">
         <img
           v-if="contentUrl" :key="contentUrl" :src="contentUrl" alt="" :class="{ hidden: imgState === 'failed' }"
@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="lb-meta">
-        <h2 class="lb-title">{{ title }}</h2>
+        <h2 class="lb-title grad-title">{{ title }}</h2>
         <dl v-if="details.length" class="meta-grid">
           <template v-for="d in details" :key="d.key">
             <dt class="k">{{ t('photos.' + d.key) }}</dt>
@@ -133,10 +133,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.lightbox { position:fixed; inset:0; z-index:200; background:rgba(5,6,9,.86); backdrop-filter:blur(14px); outline:none;
-  display:flex; align-items:center; justify-content:center; padding:72px 40px 40px; animation:fadeIn .2s; }
-.lb-stage { display:flex; width:100%; height:100%; max-width:1280px; max-height:860px; border-radius:16px;
-  overflow:hidden; box-shadow:var(--shadow-2); background:var(--bg-2); border:1px solid var(--line-2); }
+.lightbox { position:fixed; inset:0; z-index:200; background:rgba(5,6,9,.94); outline:none;
+  display:flex; align-items:center; justify-content:center; padding:72px 40px 40px; }
+.lb-stage { display:flex; width:100%; height:100%; max-width:1280px; max-height:860px;
+  overflow:hidden; box-shadow:var(--shadow-2); }
 
 /* The photo area is black in both themes, so its controls keep fixed colours. */
 .lb-img { position:relative; flex:1; min-width:0; min-height:0; background:#000; }
@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
 .lb-close, .lb-nav { position:absolute; display:grid; place-items:center; padding:0; border:none; cursor:pointer;
   color:#fff; background:rgba(34,36,42,.65); }
 .lb-close { top:calc(14px + env(safe-area-inset-top)); right:calc(16px + env(safe-area-inset-right)); width:44px; height:44px; border-radius:50%; }
-.lb-nav { top:50%; transform:translateY(-50%); width:44px; height:56px; border-radius:10px; }
+.lb-nav { top:50%; transform:translateY(-50%); width:48px; height:48px; border-radius:50%; }
 .lb-prev { left:12px; }
 .lb-prev svg { transform:rotate(180deg); }
 .lb-next { right:12px; }
@@ -156,7 +156,7 @@ onBeforeUnmount(() => {
 :is(.lb-close, .lb-nav):focus-visible { outline:2px solid #fff; outline-offset:2px; }
 
 .lb-meta { flex:none; width:320px; padding:24px; overflow-y:auto; color:var(--text-0); }
-.lb-title { margin:0 0 20px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
+.lb-title { margin:0 0 16px; font-family:var(--font-display); font-size:var(--fs-h2); font-weight:600; line-height:1.25; letter-spacing:-.01em; overflow-wrap:anywhere; }
 .meta-grid { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 20px; margin:0; align-items:baseline; }
 .k { font-size:var(--fs-label); color:var(--text-2); }
 .v { margin:0; font-size:14px; overflow-wrap:anywhere; }

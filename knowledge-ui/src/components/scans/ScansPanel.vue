@@ -144,7 +144,7 @@ onMounted(() => {
     <Teleport to="body">
       <DialogShell v-if="naming" :width="400" :title="t('scans.saveView')" data-test="save-view-dialog" @close="closeNaming">
         <form id="save-view" @submit.prevent="onSaveView">
-          <label class="sv-field">{{ t('scans.viewName') }}<input v-model="viewName" data-autofocus data-test="view-name" autocomplete="off" /></label>
+          <label class="sv-field">{{ t('scans.viewName') }}<input class="hm-field" v-model="viewName" data-autofocus data-test="view-name" autocomplete="off" /></label>
         </form>
         <template #footer>
           <button type="button" class="hm-btn" @click="closeNaming">{{ t('common.cancel') }}</button>
@@ -158,12 +158,12 @@ onMounted(() => {
 <style scoped>
 /* Saved views */
 button { cursor: pointer; }
-button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
+button:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
 .sv-title { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--text-0); padding: 6px 8px 8px; }
-.sv-row { display: flex; align-items: center; border-radius: 9px; color: var(--text-1); }
-.sv-row:hover { background: var(--bg-3); color: var(--text-0); }
-.sv-row.on { background: var(--honey-dim); color: var(--text-0); font-weight: 600; }
-.sv-open, .sv-del, .sv-save-btn { background: none; border: none; font: inherit; font-size: var(--fs-small); color: inherit; border-radius: 9px; }
+.sv-row { display: flex; align-items: center; border-radius: var(--radius-sm); color: var(--text-1); }
+.sv-row:hover { background: var(--line); color: var(--text-0); }
+.sv-row.on { box-shadow: inset 0 0 0 1px var(--line-honey); background: var(--honey-dim); color: var(--text-0); font-weight: 600; }
+.sv-open, .sv-del, .sv-save-btn { background: none; border: none; font: inherit; font-size: var(--fs-small); color: inherit; border-radius: var(--radius-sm); }
 .sv-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; text-align: left; }
 .sv-open svg { flex: none; color: var(--text-2); }
 .sv-row.on .sv-open svg { color: var(--honey-text); }
@@ -171,7 +171,7 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
 .sv-del { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: var(--text-2); }
 .sv-del:hover { color: var(--danger-text); }
 .sv-save-btn { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; color: var(--honey-text); }
-.sv-save-btn:hover { background: var(--bg-3); }
+.sv-save-btn:hover { background: var(--line); }
 
 .facet-div { height: 1px; background: var(--line); margin: 12px 8px; }
 
@@ -179,8 +179,5 @@ button:focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
   .sv-open, .sv-save-btn { min-height: var(--tap); }
   .sv-del { width: var(--tap); height: var(--tap); }
 }
-.sv-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); font-weight: 500; }
-.sv-field input { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-0); color: var(--text-0); }
-.sv-field input:focus { outline: 2px solid var(--honey); outline-offset: -1px; }
-@media (pointer: coarse) { .sv-field input { min-height: var(--tap); } }
+.sv-field { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); font-weight: 500; }
 </style>
