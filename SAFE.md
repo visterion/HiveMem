@@ -16,9 +16,9 @@ features ([list](documentation/tools.md#tool-list)):
 
 Besides tool calls, the server works in the background.
 
-**Always on:** it updates the search statistics, splits long cells into search chunks, asks registered
-peers for changes (there are none by default) and looks up the place of uploaded photos (section 3).
-None of this changes the text of a cell.
+**Always on:** it updates the search statistics, splits long cells into search chunks, fills in
+embeddings that are missing and asks registered peers for changes (there are none by default). None of
+this changes the text of a cell.
 
 **Off by default, and acting without asking once you switch it on:**
 
@@ -29,6 +29,7 @@ None of this changes the text of a cell.
 | OCR | Replaces the text of a scan's cell; removes a scan that is entirely blank | `HIVEMEM_OCR_ENABLED` |
 | Consumption folder | Creates cells from files; drops blank pages (reassembly mode) and repeated scans | `HIVEMEM_CONSUMPTION_ENABLED` |
 | Queen and Bees | Propose links, always as `pending` | `HIVEMEM_QUEEN_ENABLED` |
+| Place names | Adds the name of the place to photos with coordinates | `HIVEMEM_GEOCODING_ENABLED` |
 | Inbox archivist | Moves cells out of the `inbox` realm at once, with a logged reason | `HIVEMEM_QUEEN_ENABLED` |
 | Contradiction detection | Lists conflicting facts; an admin decides | `HIVEMEM_CONTRADICTION_ENABLED` |
 | Instincts | Stores working rules sent by the hook client, and switches off or retires old ones | `HIVEMEM_INSTINCTS_ENABLED` |
@@ -66,10 +67,7 @@ write directly.
 
 | What | To whom | When | How to stop it |
 |---|---|---|---|
-| The exact GPS coordinates from a photo's EXIF data, and the server's IP address | `nominatim.openstreetmap.org` | A photo with coordinates is uploaded; attachments are on in the shipped `docker-compose.yml` | `HIVEMEM_GEOCODING_ENABLED=false` (in `.env` with the shipped `docker-compose.yml`; compose files up to 9.51.0 need it under `environment`) |
-| The browser's IP address and browser identification | Google Fonts (`fonts.googleapis.com` and the font host it names) | The web interface is opened | No setting; block the host in the browser or network, the interface then uses system fonts |
 | The embedding service's IP address and the name of the model | Hugging Face | First start of the embedding service, to download the model. No cell text is sent. | Put the model in place yourself and set `MODEL_PATH` |
-| The browser's IP address, to the hosts named in a mail | Senders of that mail | An HTML mail attachment with remote images is opened in the web interface | No setting |
 
 **Leaves your machines only when you switch it on:**
 
@@ -81,6 +79,8 @@ write directly.
 | Text or images of multi-page scans | the same | `HIVEMEM_CONSUMPTION_ENABLED` together with `HIVEMEM_QUEEN_ENABLED` |
 | Cells read by the Queen's Bees and the archivist | the same | `HIVEMEM_QUEEN_ENABLED` |
 | Conflicting facts | the same | `HIVEMEM_CONTRADICTION_ENABLED` |
+| The exact GPS coordinates from the EXIF data of your photos, and the server's IP address | `nominatim.openstreetmap.org` | `HIVEMEM_GEOCODING_ENABLED`. Up to version 9.51.0 this was on by default: set it to `false` there, in compose files of those versions under `environment` |
+| The browser's IP address and the time you open a mail | The hosts named in that HTML mail | The button **Load images** in the web interface, for the open mail only. Until then a mail loads nothing; remote styles, fonts, media and frames always stay blocked |
 | Source text of diagrams | The Kroki server you name | `HIVEMEM_KROKI_URL`; empty = off |
 | Your writes | Other HiveMem instances | Only peers that an admin has registered |
 | A request for public keys, no data of yours | Your Cloudflare Access domain | `HIVEMEM_ACCESS_ENABLED` |

@@ -106,7 +106,9 @@ export default {
       from: 'Von:',
       to: 'An:',
       date: 'Datum:',
-      parseError: 'E-Mail konnte nicht gelesen werden.'
+      parseError: 'E-Mail konnte nicht gelesen werden.',
+      imagesBlocked: 'Bilder aus dem Internet sind blockiert. Sie können dem Absender verraten, dass du die E-Mail geöffnet hast.',
+      loadImages: 'Bilder laden'
     },
     viewer: {
       prevPage: 'Vorherige Seite',

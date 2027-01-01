@@ -1,10 +1,12 @@
 package com.hivemem.attachment;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class GeocodingServiceTest {
@@ -12,6 +14,9 @@ class GeocodingServiceTest {
     private final NominatimClient client = mock(NominatimClient.class);
     private final ImageMetaRepository repo = mock(ImageMetaRepository.class);
     private final GeocodingProperties props = new GeocodingProperties();
+
+    @BeforeEach
+    void switchOn() { props.setEnabled(true); }
 
     private GeocodingService service() { return new GeocodingService(client, repo, props); }
 
@@ -84,5 +89,28 @@ class GeocodingServiceTest {
         service().onGeocodeRequested(new GeocodeRequestedEvent(UUID.randomUUID(), 1.0, 2.0));
         verifyNoInteractions(client);
         verifyNoInteractions(repo);
+    }
+
+    @Test
+    void isOffUnlessSwitchedOn() {
+        assertThat(new GeocodingProperties().isEnabled()).isFalse();
+    }
+
+    @Test
+    void photosUploadedWhileOffAreResolvedOnceItIsSwitchedOn() {
+        UUID id = UUID.randomUUID();
+        when(repo.findPendingGeocodes(50)).thenReturn(
+                java.util.List.of(new ImageMetaRepository.PendingGeocode(id, 49.487, 8.466)));
+        when(client.reverse(49.487, 8.466)).thenReturn(Optional.of("Mannheim, DE"));
+        GeocodingService s = service();
+
+        props.setEnabled(false);
+        s.onGeocodeRequested(new GeocodeRequestedEvent(id, 49.487, 8.466));
+        s.retryPendingGeocodes();
+        verifyNoInteractions(client, repo); // the row keeps the 'pending' it got at ingest
+
+        props.setEnabled(true);
+        s.retryPendingGeocodes();
+        verify(repo).updatePlace(id, "Mannheim, DE", "done");
     }
 }

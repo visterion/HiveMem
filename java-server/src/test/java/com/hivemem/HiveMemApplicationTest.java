@@ -3,6 +3,7 @@ package com.hivemem;
 import com.hivemem.attachment.GeocodingService;
 import com.hivemem.attachment.ImageMetaBackfillRunner;
 import com.hivemem.auth.TokenService;
+import com.hivemem.embedding.EmbeddingBackfillService;
 import com.hivemem.embedding.EmbeddingClient;
 import com.hivemem.embedding.EmbeddingMigrationService;
 import com.hivemem.embedding.FixedEmbeddingClient;
@@ -49,6 +50,9 @@ class HiveMemApplicationTest {
 
     @MockitoBean
     private EmbeddingMigrationService embeddingMigrationService;
+
+    @MockitoBean
+    private EmbeddingBackfillService embeddingBackfillService;
 
     @MockitoBean
     private PopularityRefreshScheduler popularityRefreshScheduler;

@@ -266,7 +266,7 @@ The `ConsumptionRecoverySweep` runs at startup and every 5 minutes (configurable
 
 ### Embedding backfill
 
-If the embedding service is unavailable when a cell is committed, the cell is tagged `embedding_pending` and committed without a vector. `EmbeddingBackfillService` finds all such cells every `hivemem.embedding.backfill-interval-ms` (default 5 min) and backfills their embeddings once the service recovers. It runs only with `hivemem.consumption.enabled=true`. Semantic search is restored within one backfill cycle — no operator action needed.
+If the embedding service is unavailable when a document is uploaded or a fact is written, the cell (tagged `embedding_pending`) or the fact is stored without a vector. `EmbeddingBackfillService` finds all such cells and facts every `hivemem.embedding.backfill-interval-ms` (default 5 min) and backfills their embeddings once the service recovers. It runs on every instance, with or without the consumption folder. Semantic search is restored within one backfill cycle — no operator action needed.
 
 ### Verifying completeness
 
@@ -296,7 +296,7 @@ For embedding coverage, count cells with the `embedding_pending` tag — it shou
 | `hivemem.embedding.max-retries` | `3` | Retry attempts before the embedding request is abandoned |
 | `hivemem.embedding.retry-backoff-ms` | `500` | Base backoff (ms, exponential) between embedding retries |
 | `hivemem.embedding.backfill-interval-ms` | `300000` | How often the embedding backfill sweep runs (ms) |
-| `hivemem.embedding.backfill-batch-size` | `50` | Max cells processed per backfill sweep |
+| `hivemem.embedding.backfill-batch-size` | `50` | Max cells, and max facts, processed per backfill sweep |
 
 ## Debugging
 

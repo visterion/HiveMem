@@ -224,7 +224,8 @@ timezone, so cross-timezone sort order can be off by the local UTC offset), `cam
 `camera_model`, GPS `gps_lat`/`gps_lon`, and EXIF `orientation`. Thumbnails are rotated
 upright per the EXIF orientation flag. EXIF failures never abort ingest.
 
-When GPS coordinates are present, ingest publishes a `GeocodeRequestedEvent` and
+Place names are off by default, because a lookup sends the exact coordinates of a photo to the
+service named below. With `HIVEMEM_GEOCODING_ENABLED=true` and GPS coordinates present, ingest publishes a `GeocodeRequestedEvent` and
 `GeocodingService` (async, `@TransactionalEventListener` AFTER_COMMIT) reverse-geocodes them to a `place_name`
 ("City, CC") via a Nominatim endpoint, caching by rounded coordinates and throttling to
 ≤1 request/second. The resolution state is tracked in `geocode_status`
@@ -232,6 +233,10 @@ When GPS coordinates are present, ingest publishes a `GeocodeRequestedEvent` and
 the row `pending` — an hourly sweep retries them; `failed` is reserved for a definitive
 "no place found" answer. On startup the coordinate cache is seeded from already-resolved
 rows so restarts don't re-hit Nominatim.
+
+While it is off, photos with coordinates are stored as `pending` and nothing else happens: no lookup, no
+sweep. Switched on later, the sweep resolves them, 50 per hour, starting 5 minutes after the start.
+Switching it off again keeps the place names already stored.
 
 A one-time idempotent startup backfill (`ImageMetaBackfillRunner`) populates metadata for
 images uploaded before this feature existed. The `list_media` MCP tool reads this table
@@ -241,7 +246,7 @@ Configuration (`hivemem.geocoding.*`):
 
 | Property | Default | Purpose |
 |---|---|---|
-| `hivemem.geocoding.enabled` | `true` | Master switch for reverse-geocoding |
+| `hivemem.geocoding.enabled` | `false` | Master switch for reverse-geocoding |
 | `hivemem.geocoding.base-url` | `https://nominatim.openstreetmap.org` | Reverse-geocode endpoint |
 | `hivemem.geocoding.user-agent` | `HiveMem/1.0 (+https://github.com/visterion/hivemem)` | Required by Nominatim usage policy |
 | `hivemem.geocoding.timeout-seconds` | `10` | HTTP timeout of one lookup |
@@ -556,10 +561,10 @@ wrong because a quick check does not expose them:
 
 ## Security & Compliance
 
-- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. Some data
-  does leave them, a little of it by default: GPS coordinates of uploaded photos go to
-  OpenStreetMap's Nominatim, and the web interface loads its fonts from Google. Cell text and images go
-  to a model provider only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
+- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. By default
+  the only contact to the outside is the one-time download of the embedding model; the web interface
+  brings its own fonts. Cell text and images go to a model provider, and coordinates of photos to
+  OpenStreetMap, only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
   where and how to switch it off.
 - **Traceability:** cells and facts carry `created_by`, revisions keep the earlier versions, and the
   op log (`ops_log`) records most writes. There is no separate audit log file of requests or tool calls.
@@ -802,7 +807,7 @@ raise `HIVEMEM_EMBEDDING_TIMEOUT` above the slowest single cell you expect (the 
 `HIVEMEM_EMBEDDING_MAX_RETRIES=0` so a slow call fails once and lets the migration runner's
 own bookkeeping handle it, instead of multiplying it into a crash loop.
 
-**Embedding backfill sweep.** `EmbeddingBackfillService` runs on a fixed schedule (default every 5 min) and finds the committed cells and facts that have no embedding and can be embedded now. It exists only with `hivemem.consumption.enabled=true`; on an instance without the consumption folder such cells stay without an embedding. Once the embedding service is healthy again it backfills them in configurable batches (default 50 per cycle) and removes the tag. Semantic search is restored automatically — no operator action needed.
+**Embedding backfill sweep.** `EmbeddingBackfillService` runs on a fixed schedule (default every 5 min) and finds the committed cells and facts that have no embedding and can be embedded now. It runs on every instance, with or without the consumption folder. Once the embedding service is healthy again it backfills them in configurable batches (default 50 per cycle) and removes the tag. Semantic search is restored automatically — no operator action needed.
 
 **Exactly-once file staging via the `consumption_file` ledger.** Every file the watcher picks up is recorded in the `consumption_file` table with its SHA-256 content hash, in state `staged`, **before** the file is moved out of the watch root — this closes the window where a crash between the move and the (previously later) ledger write could strand a file that no recovery path could ever find again. State transitions: `staged` (registered, not yet picked up by a worker) → `processing` (a worker has started reading it) → `done` (committed) or `failed` (ingest error). Two edges are easy to miss: `staged → failed` when the recovery sweep finds a stale `staged` row with no physical file anywhere (retry budget exhausted at the same time, since retrying cannot help), and `done → failed` when a separation batch was marked `done` at dispatch and its later `apply` fails — the row is flipped back so the bounded retry owns it instead of leaving a terminal dead end. The `attempts` counter increments only when a row transitions into `processing`; staging (including re-staging an existing row) never counts as an attempt. Content-based dedup (`DocumentDedupService`) means re-queuing an already-committed file is safe — the second ingest is discarded as a duplicate.
 

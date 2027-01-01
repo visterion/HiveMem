@@ -10,7 +10,7 @@ and PixiJS for the Hive page. What each page does is described in
 npm ci
 npm run dev          # needs a running backend, or the sample data below
 npm run test:unit
-npm run build        # type check, build, service worker check
+npm run build        # type check, build, checks of the service worker and for foreign hosts
 npx playwright install chromium && npm run test:e2e
 ```
 

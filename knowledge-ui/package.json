@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build && node scripts/check-sw.mjs",
+    "build": "vue-tsc -b && vite build && node scripts/check-sw.mjs && node scripts/check-hosts.mjs",
     "preview": "vite preview",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",

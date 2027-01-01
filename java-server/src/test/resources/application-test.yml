@@ -18,6 +18,9 @@ hivemem:
     # integration test (Spring caches the context for the whole suite run), deleting/rewriting
     # cell_chunks rows behind fixtures that later tasks read in ranked_search. Every other
     # background service (consumption, summarize, ocr, queen, contradiction) is off by default
-    # too; chunk is the one exception in production (enabled defaults true there), so it needs
-    # an explicit override here.
+    # too, except chunk (enabled defaults true in production) and the embedding backfill below.
     enabled: false
+  embedding:
+    # The embedding backfill has no switch; a day between sweeps keeps it away from fixtures that
+    # leave vectors out on purpose.
+    backfill-interval-ms: 86400000

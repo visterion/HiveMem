@@ -45,10 +45,7 @@ import org.springframework.stereotype.Component;
  * this condition {@code CellChunkSweep} — and transitively {@link CellChunkRepository}, which
  * needs a {@code DSLContext} — would be constructed even in the DB-less
  * {@code HiveMemApplicationTest} context, which excludes DataSource/Flyway/jOOQ entirely. That
- * test explicitly sets {@code hivemem.chunk.enabled=false} to opt out, the same way it relies on
- * {@code hivemem.consumption.enabled}'s false default to keep
- * {@link com.hivemem.consumption.ConsumptionRecoverySweep} and
- * {@link com.hivemem.embedding.EmbeddingBackfillService} out.
+ * test explicitly sets {@code hivemem.chunk.enabled=false} to opt out.
  */
 @Component
 @ConditionalOnProperty(name = "hivemem.chunk.enabled", havingValue = "true", matchIfMissing = true)
