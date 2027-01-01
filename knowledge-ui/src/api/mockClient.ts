@@ -1,5 +1,5 @@
 import { palace as mockPalace } from '../data/mock'
-import type { ApiClient, HiveEvent, Cell, ListEntry, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue, ArchivistLogEntry, GraphCell, GraphData, GraphLinkRow } from './types'
+import type { ApiClient, HiveEvent, Cell, ListEntry, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue, ArchivistLogEntry, GraphCell, PendingApproval, Realm, GraphData, GraphLinkRow } from './types'
 import { NO_REALM } from '../composables/realmMeta'
 
 // 'populated' (default): one failed file + one degraded batch, like a small backlog.
@@ -8,7 +8,17 @@ import { NO_REALM } from '../composables/realmMeta'
 // ConsumptionQueueToolHandler.unavailable() on the backend, which this mirrors.
 type IngestScenario = 'populated' | 'empty' | 'unavailable'
 
-interface MockConfig { latencyMs?: [number, number]; eventInterval?: number; ingestScenario?: IngestScenario }
+/** What the mock backend knows. The optional parts replace its built-in samples. */
+export interface MockWorld {
+  cells: Cell[]; realms: Realm[]; tunnels: Tunnel[]; facts: Fact[]; references: Reference[]
+  pending?: PendingApproval[]; archivistLog?: ArchivistLogEntry[]; media?: MediaItem[]
+}
+
+interface MockConfig {
+  latencyMs?: [number, number]; eventInterval?: number; ingestScenario?: IngestScenario
+  /** Fetches another world than the default one, with the first call. */
+  loadWorld?: () => Promise<MockWorld>
+}
 
 type Handler = (args: any) => unknown
 
@@ -34,7 +44,9 @@ function inRealms(c: Cell, f: { realm?: string; realm_in?: string[] }): boolean 
 }
 
 export class MockApiClient implements ApiClient {
-  private config: Required<MockConfig>
+  private config: Required<Omit<MockConfig, 'loadWorld'>>
+  private world: MockWorld = mockPalace
+  private arriving: Promise<void> | null = null
   private subscribers = new Set<(e: HiveEvent) => void>()
   private timer: number | null = null
   private handlers: Record<string, Handler>
@@ -51,7 +63,8 @@ export class MockApiClient implements ApiClient {
   private savedSearchCounter = 1
   private mediaSeed: MediaItem[] | null = null
 
-  constructor(config: MockConfig = {}) {
+  constructor({ loadWorld, ...config }: MockConfig = {}) {
+    if (loadWorld) this.arriving = loadWorld().then(world => { this.world = world })
     // In Vitest the real timers still run, but 900 ms per cell makes the streaming
     // tests time out. Use minimal latency when running inside the test runner.
     const isTest = (import.meta.env as unknown as Record<string, string>).MODE === 'test'
@@ -67,11 +80,11 @@ export class MockApiClient implements ApiClient {
       // UI functional, so a facts-only shape (via quickFacts) is fine for all depths.
       entity_overview: (a: any) => ({ cells: [], facts: this.quickFacts(a), tunnels: [] }),
       traverse: (args: { cell_id: string; depth?: number; max_depth?: number }) => this.traverse(args),
-      hivemem_list_tunnels: () => mockPalace.tunnels,
+      hivemem_list_tunnels: () => this.world.tunnels,
       gui_graph: () => this.guiGraph(),
       gui_graph_cells: (args: { ids: string[] }) => this.guiGraphCells(args),
       hivemem_stream_next: (args: { since?: string; timeout_ms?: number }) => this.streamNext(args),
-      reading_list: () => mockPalace.references ?? [],
+      reading_list: () => this.world.references ?? [],
       pending_approvals: () => this.queenPending(),
       approve_pending: () => ({ ok: true }),
       queen_runs: () => this.queenRuns(),
@@ -82,8 +95,8 @@ export class MockApiClient implements ApiClient {
       list_agents: () => [],
       diary_read: () => [],
       get_blueprint: () => null,
-      time_machine: () => mockPalace.facts,
-      search_kg: () => mockPalace.facts,
+      time_machine: () => this.world.facts,
+      search_kg: () => this.world.facts,
       history: () => [],
       list_documents: (a: any) => this.listDocuments(a),
       facet_count: (a: any) => this.facetCount(a),
@@ -98,6 +111,7 @@ export class MockApiClient implements ApiClient {
   }
 
   async call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+    await this.arriving
     await this.delay()
     // For tests: the tools named in localStorage (comma-separated) fail, like isError from the backend.
     if (localStorage.getItem('hivemem_mock_fail')?.split(',').includes(tool)) throw new Error('simulated failure')
@@ -124,22 +138,28 @@ export class MockApiClient implements ApiClient {
 
   private delay() {
     const [a, b] = this.config.latencyMs
-    return new Promise(r => setTimeout(r, a + Math.random() * (b - a)))
+    return new Promise(r => setTimeout(r, a + this.spread() * (b - a)))
+  }
+
+  /** Random, unless the answer time is a fixed one. */
+  private spread(): number {
+    const [a, b] = this.config.latencyMs
+    return a === b ? 0 : Math.random()
   }
 
   private status(): StatusSummary {
     return {
-      cell_count: mockPalace.cells.length,
-      fact_count: mockPalace.facts.length,
-      realm_count: mockPalace.realms.length,
-      tunnel_count: mockPalace.tunnels.length,
+      cell_count: this.world.cells.length,
+      fact_count: this.world.facts.length,
+      realm_count: this.world.realms.length,
+      tunnel_count: this.world.tunnels.length,
       pending_count: 0,
       last_activity: new Date().toISOString(),
     }
   }
 
   private wakeUp() {
-    return { role: 'admin', identity: 'mock-user', realms: mockPalace.realms.map(r => r.name) }
+    return { role: 'admin', identity: 'mock-user', realms: this.world.realms.map(r => r.name) }
   }
 
   // Mirrors CellReadRepository.listRealms/listSignals/listTopics: active cells only,
@@ -147,7 +167,7 @@ export class MockApiClient implements ApiClient {
   private list(args: { realm?: string; signal?: string }): ListEntry[] {
     const level = !args.realm ? 'realm' : !args.signal ? 'signal' : 'topic'
     const counts = new Map<string, number>()
-    for (const c of mockPalace.cells) {
+    for (const c of this.world.cells) {
       if (c.valid_until || (c.status ?? 'committed') !== 'committed') continue
       if (args.realm && c.realm !== args.realm) continue
       if (args.signal && c.signal !== args.signal) continue
@@ -168,8 +188,8 @@ export class MockApiClient implements ApiClient {
     const filterStatus = status && status !== 'all' ? status : null
     const filterTags = args.tags && args.tags.length > 0 ? args.tags : null
     let all = q
-      ? mockPalace.cells.filter(c => c.title.toLowerCase().includes(q) || c.content.toLowerCase().includes(q))
-      : mockPalace.cells
+      ? this.world.cells.filter(c => c.title.toLowerCase().includes(q) || c.content.toLowerCase().includes(q))
+      : this.world.cells
     all = all.filter(c => inRealms(c, args))
     if (args.signal) all = all.filter(c => c.signal === args.signal)
     if (params.where) all = all.filter(c => !c.valid_until)
@@ -197,8 +217,8 @@ export class MockApiClient implements ApiClient {
   private graphSource() {
     const active = (x: { status?: string; valid_until: string | null }) =>
       !x.valid_until && (x.status ?? 'committed') === 'committed'
-    const cells = new Map(mockPalace.cells.filter(active).map(c => [c.id, c]))
-    const links = mockPalace.tunnels.filter(t =>
+    const cells = new Map(this.world.cells.filter(active).map(c => [c.id, c]))
+    const links = this.world.tunnels.filter(t =>
       active(t) && t.from_cell !== t.to_cell && cells.has(t.from_cell) && cells.has(t.to_cell))
     const degree = new Map<string, number>()
     const crossRealm = new Set<string>()
@@ -263,7 +283,7 @@ export class MockApiClient implements ApiClient {
     // status filter entirely rather than matching the literal string "all".
     const status = args.status && args.status !== 'all' ? args.status : null
     const filterTags = args.tags && args.tags.length > 0 ? args.tags : null
-    let cells = mockPalace.cells.filter(c => c.realm === realm)
+    let cells = this.world.cells.filter(c => c.realm === realm)
     if (status) cells = cells.filter(c => (c.status ?? 'committed') === status)
     if (filterTags) cells = cells.filter(c => filterTags.some(t => (c.tags ?? []).includes(t)))
     if (args.signal) cells = cells.filter(c => c.signal === args.signal)
@@ -326,7 +346,7 @@ export class MockApiClient implements ApiClient {
     // Mirror FacetRepository: with no realm filter, count across ALL active
     // cells; with a realm given, restrict to that realm (+doc filters).
     const cells = args.where ? this.search({ where: args.where, limit: Infinity })
-      : args.realm ? this.filterDocCells(args) : mockPalace.cells
+      : args.realm ? this.filterDocCells(args) : this.world.cells
     const fields = args.fields ?? ['tag', 'status']
     const result: Record<string, FacetValue[]> = {}
     for (const field of fields) {
@@ -416,7 +436,7 @@ export class MockApiClient implements ApiClient {
   private manageTags(args: { cell_ids: string[]; add?: string[]; remove?: string[] }): { updated: number } {
     let updated = 0
     for (const id of args.cell_ids ?? []) {
-      const c = mockPalace.cells.find(x => x.id === id)
+      const c = this.world.cells.find(x => x.id === id)
       if (!c) continue
       const current = new Set(c.tags ?? [])
       for (const t of args.add ?? []) current.add(t)
@@ -430,7 +450,7 @@ export class MockApiClient implements ApiClient {
   private bulkReclassify(args: { cell_ids: string[]; realm?: string; signal?: string; topic?: string }): { updated: number } {
     let updated = 0
     for (const id of args.cell_ids) {
-      const c = mockPalace.cells.find(x => x.id === id)
+      const c = this.world.cells.find(x => x.id === id)
       if (!c) continue
       if (args.realm !== undefined) c.realm = args.realm
       if (args.signal !== undefined) (c as any).signal = args.signal
@@ -443,7 +463,7 @@ export class MockApiClient implements ApiClient {
   // Mirrors CellFieldSelection.forGetCell: `include` replaces the default field set, and the
   // defaults leave out content, valid_from and valid_until.
   private getCell(args: { cell_id: string; include?: string[] }): Partial<Cell> {
-    const c = mockPalace.cells.find(x => x.id === args.cell_id)
+    const c = this.world.cells.find(x => x.id === args.cell_id)
     if (!c) throw new Error(`Cell not found: ${args.cell_id}`)
     const fields = new Set(['id', 'realm', 'signal', 'topic', ...(args.include
       ?? ['summary', 'key_points', 'insight', 'tags', 'importance', 'status', 'created_at', 'attachments'])])
@@ -460,7 +480,7 @@ export class MockApiClient implements ApiClient {
     importance?: number; valid_from?: string; status?: string
   }): { inserted: boolean; id: string; realm: string; signal: string | null; topic: string | null; status: string } {
     let n = this.addCounter++
-    while (mockPalace.cells.some(c => c.id === `new-${n}`)) n = this.addCounter++
+    while (this.world.cells.some(c => c.id === `new-${n}`)) n = this.addCounter++
     const id = `new-${n}`
     const now = new Date().toISOString()
     const realm = args.realm ?? 'personal'
@@ -486,7 +506,7 @@ export class MockApiClient implements ApiClient {
       valid_until: null,
       attachments: [],
     }
-    mockPalace.cells.push(cell)
+    this.world.cells.push(cell)
     return { inserted: true, id, realm, signal, topic, status }
   }
 
@@ -496,7 +516,7 @@ export class MockApiClient implements ApiClient {
   private addTunnel(args: { from_cell: string; to_cell: string; relation: string; note?: string; status?: string }):
     { id: string; from_cell: string; to_cell: string; relation: string; note: string | null; status: string } {
     let n = this.tunnelCounter++
-    while (mockPalace.tunnels.some(t => t.id === `tun-new-${n}`)) n = this.tunnelCounter++
+    while (this.world.tunnels.some(t => t.id === `tun-new-${n}`)) n = this.tunnelCounter++
     const id = `tun-new-${n}`
     const note = args.note ?? null
     const status = (args.status ?? 'committed') as Tunnel['status']
@@ -510,7 +530,7 @@ export class MockApiClient implements ApiClient {
       created_at: new Date().toISOString(),
       valid_until: null,
     }
-    mockPalace.tunnels.push(tunnel)
+    this.world.tunnels.push(tunnel)
     return { id, from_cell: args.from_cell, to_cell: args.to_cell, relation: args.relation, note, status }
   }
 
@@ -519,12 +539,12 @@ export class MockApiClient implements ApiClient {
   // returns only { old_id, new_id } (the caller re-fetches the new revision).
   private reviseCounter = 1
   private reviseCell(args: { old_id: string; new_content: string; new_summary?: string }): { old_id: string; new_id: string } {
-    const old = mockPalace.cells.find(c => c.id === args.old_id)
+    const old = this.world.cells.find(c => c.id === args.old_id)
     if (!old) throw new Error(`Cell not found: ${args.old_id}`)
-    // Guard against id collisions — mockPalace is module-level shared state, so a fresh
+    // Guard against id collisions — the default world is module-level shared state, so a fresh
     // client instance (counter reset) could otherwise reuse an id minted in a prior test.
     let n = this.reviseCounter++
-    while (mockPalace.cells.some(c => c.id === `${args.old_id}-r${n}`)) n = this.reviseCounter++
+    while (this.world.cells.some(c => c.id === `${args.old_id}-r${n}`)) n = this.reviseCounter++
     const newId = `${args.old_id}-r${n}`
     const now = new Date().toISOString()
     const clone: Cell = {
@@ -537,12 +557,12 @@ export class MockApiClient implements ApiClient {
       valid_until: null,
     }
     old.valid_until = now
-    mockPalace.cells.push(clone)
+    this.world.cells.push(clone)
     return { old_id: args.old_id, new_id: newId }
   }
 
   private quickFacts(args: { subject: string }): Fact[] {
-    return mockPalace.facts.filter(f => f.subject === args.subject)
+    return this.world.facts.filter(f => f.subject === args.subject)
   }
 
   // Long-poll: holds the request for up to `timeout_ms`, returning as soon as
@@ -550,9 +570,9 @@ export class MockApiClient implements ApiClient {
   // expected from a real server-sent long-poll endpoint.
   private async streamNext(args: { timeout_ms?: number }): Promise<{ cells: Cell[]; tunnels: Tunnel[]; done: boolean }> {
     if (!this.streamInitialized) {
-      this.streamQueue = [...mockPalace.cells].sort((a, b) =>
+      this.streamQueue = [...this.world.cells].sort((a, b) =>
         (a.valid_from ?? '').localeCompare(b.valid_from ?? ''))
-      this.streamTunnelQueue = [...mockPalace.tunnels]
+      this.streamTunnelQueue = [...this.world.tunnels]
       this.streamInitialized = true
     }
     // Simulate server-side blocking wait. First call returns ~instantly so the
@@ -560,7 +580,7 @@ export class MockApiClient implements ApiClient {
     // In the test runner use zero wait so cells stream instantly without timeouts.
     const isTest = (import.meta.env as unknown as Record<string, string>).MODE === 'test'
     const firstCall = this.streamDelivered.size === 0
-    const wait = isTest ? 0 : (firstCall ? 0 : Math.min(args.timeout_ms ?? 25000, 900 + Math.random() * 500))
+    const wait = isTest ? 0 : (firstCall ? 0 : Math.min(args.timeout_ms ?? 25000, 900 + this.spread() * 500))
     if (wait > 0) await new Promise(r => setTimeout(r, wait))
 
     const next = this.streamQueue.shift()
@@ -585,7 +605,7 @@ export class MockApiClient implements ApiClient {
     for (let d = 0; d < depth; d++) {
       const next: string[] = []
       for (const id of frontier) {
-        for (const t of mockPalace.tunnels) {
+        for (const t of this.world.tunnels) {
           if (t.from_cell === id && !seen.has(t.to_cell)) { seen.add(t.to_cell); next.push(t.to_cell); result.push(t) }
           if (t.to_cell === id && !seen.has(t.from_cell)) { seen.add(t.from_cell); next.push(t.from_cell); result.push(t) }
         }
@@ -626,7 +646,7 @@ export class MockApiClient implements ApiClient {
   }
 
   private queenPending() {
-    return [
+    return this.world.pending ?? [
       { type: 'tunnel', id: 'p-1', title: 'engineering/yoyo -[related_to]-> engineering/rollout',
         description: 'Both notes cover the same yoyo migration.',
         realm: 'engineering', signal: null,
@@ -644,7 +664,7 @@ export class MockApiClient implements ApiClient {
 
   private archivistLog(): { entries: ArchivistLogEntry[] } {
     return {
-      entries: [
+      entries: this.world.archivistLog ?? [
         { op_type: 'reclassify_cell', at: '2026-06-02T04:00:00Z', cell_id: '00000000-0000-0000-0000-0000000000e5',
           reason: 'Mentions a rollout plan and a release date.', agent_id: 'inbox-archivist',
           old_realm: 'inbox', old_topic: null, old_signal: null,
@@ -743,7 +763,7 @@ export class MockApiClient implements ApiClient {
   }
 
   private listMedia(args: { realm?: string; sort?: string; limit?: number; offset?: number }): MediaItem[] {
-    if (!this.mediaSeed) this.mediaSeed = this.buildMediaSeed()
+    if (!this.mediaSeed) this.mediaSeed = this.world.media ?? this.buildMediaSeed()
     let rows = this.mediaSeed.slice()
     if (args.realm) rows = rows.filter(r => r.realm === args.realm)
     const eff = (r: MediaItem) => r.taken_at ?? r.created_at ?? ''

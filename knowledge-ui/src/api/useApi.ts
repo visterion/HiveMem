@@ -23,10 +23,13 @@ export function useApi(): ApiClient {
     // IngestScenario): lets a spec force 'empty' or 'unavailable' without a real backend,
     // exactly like `hivemem_mock` itself forces the mock client on.
     const ingestScenario = localStorage.getItem('hivemem_mock_ingest_scenario')
-    client = new MockApiClient(
-      ingestScenario === 'empty' || ingestScenario === 'unavailable'
-        ? { ingestScenario }
-        : {})
+    client = new MockApiClient({
+      ...(ingestScenario === 'empty' || ingestScenario === 'unavailable' ? { ingestScenario } : {}),
+      // The invented world of the README film, with a fixed answer time so that every recording is the same.
+      ...(localStorage.getItem('hivemem_mock_world') === 'demo'
+        ? { latencyMs: [120, 120], loadWorld: () => import('../data/demoWorld').then(m => m.demoWorld()) }
+        : {}),
+    })
   } else {
     // VITE_HIVEMEM_TOKEN: dev-only escape hatch for console-less devices (phones), and only
     // in legacy mode — in Access mode /api takes no bearer, so a token in the heap is dead
