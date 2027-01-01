@@ -17,7 +17,7 @@ useEscapeLayer(() => { legend.value = false }, () => legend.value && props.ready
 <template>
   <div class="dock-wrap">
     <GraphLegend v-if="legend && ready && !full" id="graph-legend" :view="view" />
-    <div class="dock" role="group" :aria-label="t('graph.view')">
+    <div class="dock glass" role="group" :aria-label="t('graph.view')">
       <template v-if="ready">
         <button v-if="!full" type="button" data-test="graph-legend" :aria-expanded="legend" :aria-controls="legend ? 'graph-legend' : undefined"
           :aria-label="t('graph.legend')" :title="t('graph.legend')" @click="legend = !legend">
@@ -45,13 +45,12 @@ useEscapeLayer(() => { legend.value = false }, () => legend.value && props.ready
 
 <style scoped>
 .dock-wrap { display:flex; flex-direction:column; align-items:flex-start; gap:8px; min-height:0; }
-.dock { flex:none; display:flex; align-items:center; max-width:100%; padding:3px; border:1px solid var(--ov-line); border-radius:999px;
-  background:var(--ov-bg); box-shadow:var(--ov-shadow); color:var(--text-0); }
+.dock { flex:none; display:flex; align-items:center; max-width:100%; padding:3px; border-radius:var(--pill); }
 button { flex:none; display:flex; align-items:center; justify-content:center; gap:8px; min-width:44px; height:44px; padding:0 12px;
-  border:none; border-radius:999px; background:none; color:inherit; font:600 var(--fs-small)/1 var(--font-sans); white-space:nowrap; cursor:pointer;
+  border:none; border-radius:var(--pill); background:none; color:inherit; font:600 var(--fs-small)/1 var(--font-sans); white-space:nowrap; cursor:pointer;
   transition:background .14s, color .14s; }
 @media (hover:hover) { button:hover { background:var(--honey-dim); color:var(--honey-text); } }
-button[aria-expanded=true] { background:var(--grad-action); color:var(--on-honey); }
+button[aria-expanded=true] { background:var(--grad-action) border-box var(--honey); color:var(--on-honey); }
 button:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 .gap { flex:none; width:1px; height:22px; margin:0 3px; background:var(--line-2); }
 @container free (max-width: 699px) { .word { display:none; } button { padding:0; } }

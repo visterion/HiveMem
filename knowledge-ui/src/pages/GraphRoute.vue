@@ -164,17 +164,17 @@ useKeybindings()
       <LoadError v-if="state === 'failed'" class="message" fill @retry="load" />
       <LoadError v-else-if="state === 'unloaded'" class="message" fill :title="t('graph.notLoaded')" @retry="fetchAgain" />
       <StateMessage v-else-if="state === 'empty'" class="message" fill :title="t('search.emptyTitle')" />
-      <div v-else-if="state === 'loading' && view === '3d'" class="building" role="status"><span class="comb" />{{ t('graph.loading') }}</div>
+      <div v-else-if="state === 'loading' && view === '3d'" class="building" role="status"><span class="hm-comb lit" />{{ t('graph.loading') }}</div>
       <StateMessage v-else-if="state === 'loading'" class="message splash" fill :text="t('common.loading')" />
 
       <div class="overlay">
         <HiveSearch v-if="view === '3d' && state === 'ready'" ref="search" class="search" :folded="panelOpen || legend" @focus="legend = false" />
-        <div v-if="failed && !noteClosed" class="note no3d" role="status" data-test="graph-no3d">
+        <div v-if="failed && !noteClosed" class="note glass no3d" role="status" data-test="graph-no3d">
           <span>{{ t('graph.no3d') }}</span>
           <button type="button" class="hm-btn" data-test="graph-keep-calm" @click="keepCalm">{{ t('graph.keepCalm') }}</button>
           <button type="button" class="shut" data-test="graph-note-close" :aria-label="t('common.close')" @click="noteClosed = true"><HmIcon name="close" :size="18" /></button>
         </div>
-        <p v-if="view === '2d' && state === 'ready' && canvas.loading" class="note" role="status">{{ t('graph.loadingCount', { n: n(canvas.cells.length) }) }}</p>
+        <p v-if="view === '2d' && state === 'ready' && canvas.loading" class="note glass" role="status">{{ t('graph.loadingCount', { n: n(canvas.cells.length) }) }}</p>
         <GraphDock v-model:legend="legend" class="tools" :view="view" :ready="state === 'ready'" :full="ui.stageOnly"
           @zoom="graph?.zoom($event)" @home="graph?.home()" @view="switchView" @full="ui.stageOnly = !ui.stageOnly" />
       </div>
@@ -184,11 +184,12 @@ useKeybindings()
 </template>
 
 <style scoped>
-/* What floats on the graph shares its surface; the components in components/graph use these too. */
-.graph-stage { position:absolute; inset:0; overflow:hidden;
-  --ov-bg:var(--grad-panel); --ov-line:var(--line-2); --ov-shadow:0 12px 32px -14px rgba(2,4,18,.85);
-  --ov-glow:0 0 0 1px var(--line-honey), 0 10px 40px -12px var(--honey-glow); }
-.night { background:radial-gradient(90% 70% at 50% 0,#1c2866,#0c1238 55%,#070c29); }
+/* Floats on the sky like the other panels; the 3D view is a window into the night, in both themes. */
+.graph-stage { position:absolute; inset:var(--gap); overflow:hidden; }
+.night { border-radius:var(--radius); background:radial-gradient(90% 70% at 50% 0,#1c2866,#0c1238 55%,#070c29);
+  box-shadow:0 0 0 1px var(--glass-line), var(--shadow-2);
+  /* for what floats on it */ --shadow-1:0 12px 32px -14px rgba(2,4,18,.85); --on-night:#FF9E0D; }
+.alone { inset:0; border-radius:0; box-shadow:none; }
 /* Alone on the screen, the page itself keeps clear of notch and home bar. */
 .alone { --safe-top:env(safe-area-inset-top); --safe-right:env(safe-area-inset-right);
   --safe-bottom:env(safe-area-inset-bottom); --safe-left:env(safe-area-inset-left); }
@@ -196,7 +197,7 @@ useKeybindings()
 /* The part that the panel leaves. Everything in it measures itself against this box. */
 .free { position:absolute; inset:0 var(--cover-right) var(--cover-bottom) 0; container:free / size; }
 .night .free { pointer-events:none; }
-.night .message { pointer-events:auto; background:var(--bg-0); }
+.night .message { pointer-events:auto; background:var(--sky); }
 .message { position:absolute; inset:0; }
 .splash { pointer-events:none; }
 
@@ -210,17 +211,15 @@ useKeybindings()
 .tools > :deep(*) { pointer-events:auto; }
 @container free (max-width: 599px) { .search { width:100%; } .tools { align-self:center; } }
 @container free (max-height: 419px) { .search { width:min(240px, 100%); } }
-.note { align-self:center; margin:0; padding:9px 18px; border:1px solid var(--ov-line); border-radius:22px; background:var(--ov-bg);
-  box-shadow:var(--ov-shadow); font-size:var(--fs-small); color:var(--text-0); text-align:center; text-wrap:balance; }
+.note { align-self:center; margin:0; padding:9px 18px; font-size:var(--fs-small); text-align:center; text-wrap:balance; }
 
 .no3d { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 12px; padding:8px 8px 8px 18px; }
 .no3d span { flex:1 1 220px; }
 .shut { width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:50%; background:none; color:var(--text-1); cursor:pointer; }
 .shut:focus-visible { outline:2px solid var(--honey-text); outline-offset:-4px; }
 
-.building { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:18px; color:#efe7da; }
-.comb { width:52px; height:60px; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
-  background:radial-gradient(circle at 50% 55%,#ffe3ae,#ff9e0d 45%,#a83a00); animation:glow 1.3s ease-in-out infinite alternate; }
+.building { --comb:52px; position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:18px; color:#efe7da; }
+.building .hm-comb { animation:glow 1.3s ease-in-out infinite alternate; }
 @keyframes glow { from { opacity:.45; transform:scale(.9); } }
 
 .cell-panel { position:absolute; right:var(--margin); bottom:var(--margin); width:var(--panel-width); height:var(--panel-height); }
@@ -228,5 +227,6 @@ useKeybindings()
 
 /* A sheet over the lower half of a phone, or a panel beside a low one: the little room left is for the cells. */
 @container free (max-height: 419px) or (max-width: 419px) { .covered .tools, .covered .search { display:none; } }
-@media (prefers-reduced-motion:reduce) { .comb { animation:none; } }
+@media (max-width: 959px) { .graph-stage:not(.alone) { inset:0; } .night:not(.alone) { border-radius:var(--radius) var(--radius) 0 0; } }
+@media (prefers-reduced-motion:reduce) { .building .hm-comb { animation:none; } }
 </style>

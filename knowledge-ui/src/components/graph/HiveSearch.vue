@@ -132,8 +132,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div role="search" class="find" @keydown.esc="onEscape">
-    <div :class="['field', { busy: hive.searching }]">
-      <HmIcon name="search" :size="18" class="glass" />
+    <div :class="['field', 'hm-field', { busy: hive.searching }]">
+      <HmIcon name="search" :size="18" class="lens" />
       <input ref="field" v-model="text" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
         data-test="hive-search" :placeholder="t('graph.search')" :aria-label="t('graph.search')"
         @input="onInput" @keydown.enter="openFirst" @focus="emit('focus')">
@@ -142,12 +142,12 @@ onBeforeUnmount(() => {
         <HmIcon name="close" :size="18" />
       </button>
     </div>
-    <p :class="['message', { on: message }]" role="status">{{ message }}</p>
-    <ul v-if="hits.length && !folded" ref="list" class="hits" :aria-label="t('graph.results')">
+    <p :class="['message', { on: message, glass: message }]" role="status">{{ message }}</p>
+    <ul v-if="hits.length && !folded" ref="list" class="hits glass" :aria-label="t('graph.results')">
       <li v-for="h in hits" :key="h.id">
         <button type="button" data-test="hive-hit" :data-id="h.id" @click="open(h.id)" @pointerenter="canvas.setHover(h.id)"
           @pointerleave="canvas.setHover(null)" @focus="canvas.setHover(h.id)" @blur="canvas.setHover(null)">
-          <span class="edge"><span class="comb" :style="{ '--tone': h.tone }" /></span>
+          <span class="edge"><span class="hm-dot open" :style="{ '--tone': h.tone }" /></span>
           <span class="txt"><span class="title">{{ h.title }}</span><span class="realm">{{ h.realm }}</span></span>
         </button>
       </li>
@@ -157,15 +157,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .find { display:flex; flex-direction:column; gap:8px; min-height:0; }
-.field { position:relative; flex:none; display:flex; align-items:center; height:48px; padding-left:18px; border-radius:999px;
-  border:1px solid var(--ov-line); background:var(--ov-bg); box-shadow:var(--ov-shadow); color:var(--text-0);
-  transition:border-color .18s, box-shadow .18s; }
-.field:focus-within { border-color:var(--honey); box-shadow:var(--ov-glow); }
-.glass { flex:none; color:var(--honey-text); }
-.busy .glass { animation:seek 1s ease-in-out infinite alternate; }
+.field { position:relative; flex:none; gap:0; padding-right:0; box-shadow:var(--shadow-1); }
+.field:focus-within { outline-color:var(--on-night, var(--honey-text)); } /* the ring lies on the night, in the light theme too */
+.busy .lens { animation:seek 1s ease-in-out infinite alternate; }
 @keyframes seek { to { opacity:.35; } }
-input { flex:1; min-width:0; height:100%; padding:0 10px; border:none; outline:none; background:none; color:inherit;
-  font:500 var(--fs-body)/1.2 var(--font-sans); appearance:none; }
+.field input { padding:0 10px; appearance:none; }
 input::-webkit-search-cancel-button { display:none; }
 .count { flex:none; padding-right:18px; font-size:var(--fs-small); color:var(--text-1); font-variant-numeric:tabular-nums; }
 .count:empty { display:none; }
@@ -176,21 +172,20 @@ input::-webkit-search-cancel-button { display:none; }
 .clear:focus-visible { outline:2px solid var(--honey-text); outline-offset:-4px; }
 
 .message { align-self:flex-start; margin:0; font-size:var(--fs-small); color:var(--text-0); }
-.message.on { padding:9px 18px; border-radius:999px; border:1px solid var(--ov-line); background:var(--ov-bg); box-shadow:var(--ov-shadow); }
+.message.on { padding:9px 18px; }
 .message:not(.on) { position:absolute; }
 
 .hits { flex:0 1 auto; min-height:0; max-height:min(62cqh, 440px); margin:0; padding:6px; list-style:none; overflow:hidden auto; overscroll-behavior:contain;
   scrollbar-width:thin; scrollbar-color:var(--line-2) transparent;
-  border:1px solid var(--ov-line); border-radius:22px; background:var(--ov-bg); box-shadow:var(--ov-shadow); animation:drop .2s ease-out; }
+  animation:drop .2s ease-out; }
 @keyframes drop { from { opacity:0; transform:translateY(-6px); } }
-.hits button { display:flex; align-items:center; gap:12px; width:100%; min-height:52px; padding:7px 12px; border:none; border-radius:15px;
+.hits button { display:flex; align-items:center; gap:12px; width:100%; min-height:52px; padding:7px 12px; border:none; border-radius:16px;
   background:none; color:var(--text-0); text-align:left; cursor:pointer; transition:background .14s; }
 @media (hover:hover) { .hits button:hover { background:var(--honey-dim); } }
 .hits button:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 /* Keeps the bone tones visible on the light surface. */
 .edge { flex:none; filter:drop-shadow(0 0 .8px var(--text-1)); }
-.comb { display:block; width:18px; height:20px; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
-  background:radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--tone), #fff 45%), var(--tone) 48%, color-mix(in srgb, var(--tone), #3a1400 45%)); }
+.hm-dot { --comb:20px; display:block; }
 .txt { flex:1; min-width:0; display:grid; }
 .title { font-weight:500; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .realm { font-size:var(--fs-small); color:var(--text-1); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -201,7 +196,7 @@ input::-webkit-search-cancel-button { display:none; }
     overflow:auto hidden; scroll-snap-type:x proximity; scroll-padding:var(--margin); scrollbar-width:none; }
   .hits::-webkit-scrollbar { display:none; }
   .hits li { flex:none; width:min(232px, 74cqw); scroll-snap-align:start; }
-  .hits button, .hits button:hover { border:1px solid var(--ov-line); border-radius:18px; background:var(--ov-bg); box-shadow:var(--ov-shadow); }
+  .hits button, .hits button:hover { border:1px solid var(--glass-line); border-top-color:var(--glass-edge); border-radius:18px; background:var(--glass) border-box var(--bg-1); box-shadow:var(--shadow-1); }
 }
-@media (prefers-reduced-motion:reduce) { .hits, .busy .glass { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .hits, .busy .lens { animation:none; } }
 </style>

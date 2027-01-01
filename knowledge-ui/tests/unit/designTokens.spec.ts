@@ -234,7 +234,8 @@ describe('stylesheets', () => {
   })
 
   it('side panels use the panel gradient', () => {
-    for (const file of ['components/ScanPanel.vue', 'components/shell/FilterPanel.vue', 'components/knowledge/CellInspector.vue']) {
+    expect(sources.find((s) => s.path === 'components/ScanPanel.vue')!.text).toContain('class="scan glass"')
+    for (const file of ['components/shell/FilterPanel.vue', 'components/knowledge/CellInspector.vue']) {
       expect(sources.find((s) => s.path === file)!.text, file).toContain('background:var(--grad-panel)')
     }
   })

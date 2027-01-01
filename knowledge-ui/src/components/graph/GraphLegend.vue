@@ -37,9 +37,9 @@ const links = computed(() => props.view === '3d'
 </script>
 
 <template>
-  <section :class="['legend', { hive: view === '3d' }]"  tabindex="0" :aria-label="t('graph.legend')">
+  <section :class="['legend', 'glass', { hive: view === '3d' }]" tabindex="0" :aria-label="t('graph.legend')">
     <ul :aria-label="t('graph.legendRealms')">
-      <li v-for="r in realms" :key="r.id"><span class="edge"><span class="dot" :style="{ background: r.color }" /></span><span class="nm">{{ r.name }}</span></li>
+      <li v-for="r in realms" :key="r.id"><span class="edge"><span class="dot hm-dot" :style="{ background: r.color }" /></span><span class="nm">{{ r.name }}</span></li>
     </ul>
     <ul :aria-label="t('graph.legendLinks')">
       <li v-for="l in links" :key="l.id"><span class="line" :style="{ background: l.color }" /><span class="nm">{{ l.name }}</span></li>
@@ -54,16 +54,14 @@ const links = computed(() => props.view === '3d'
 
 <style scoped>
 .legend { min-height:0; width:260px; max-width:100%; padding:14px 18px; overflow:hidden auto; overscroll-behavior:contain;
-  scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; border:1px solid var(--ov-line); border-radius:22px;
-  background:var(--ov-bg); box-shadow:var(--ov-shadow); font-size:var(--fs-small); color:var(--text-0); animation:rise .18s ease-out; }
+  scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; font-size:var(--fs-small); animation:rise .18s ease-out; }
 .legend:focus-visible { outline:2px solid var(--honey-text); outline-offset:-3px; }
 @keyframes rise { from { opacity:0; transform:translateY(6px); } }
 ul { list-style:none; margin:0; padding:0; }
 ul + ul { margin-top:10px; padding-top:10px; border-top:1px solid var(--line-2); }
 li { display:flex; align-items:center; gap:12px; min-height:28px; }
 .nm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dot { flex:none; width:10px; height:10px; margin:0 5px; border-radius:50%; }
-.hive .dot { width:16px; height:18px; margin:0 2px; border-radius:0; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+.dot { width:16px; height:18px; margin:0 2px; }
 /* Keeps the bone tones visible on the light surface. */
 .hive .edge { filter:drop-shadow(0 0 .8px var(--text-1)); }
 .edge { flex:none; display:flex; }

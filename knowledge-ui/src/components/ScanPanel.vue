@@ -78,11 +78,11 @@ watch(() => (cellStore.loading ? null : d.value?.cell.id), async id => {
 </script>
 
 <template>
-  <aside v-if="cellStore.loading || d" class="scan" :aria-label="t('graph.panel')" :aria-busy="cellStore.loading">
+  <aside v-if="cellStore.loading || d" class="scan glass" :aria-label="t('graph.panel')" :aria-busy="cellStore.loading">
     <header>
       <div class="bar">
         <div v-if="d && !cellStore.loading" class="meta">
-          <span class="edge"><span class="dot" :style="{ background: realmColor }" /></span>
+          <span class="edge"><span class="dot hm-dot" :style="{ background: realmColor }" /></span>
           <span class="realm">{{ d.cell.realm ?? t('knowledge.noRealm') }}</span>
         </div>
         <div v-else class="meta" />
@@ -94,7 +94,7 @@ watch(() => (cellStore.loading ? null : d.value?.cell.id), async id => {
             <HmIcon name="forward" :size="20" />
           </button>
         </template>
-        <button class="icon" data-testid="scan-panel-close" :aria-label="t('common.close')" @click="hive.close()">
+        <button class="icon ring" data-testid="scan-panel-close" :aria-label="t('common.close')" @click="hive.close()">
           <HmIcon name="close" :size="20" />
         </button>
       </div>
@@ -111,7 +111,7 @@ watch(() => (cellStore.loading ? null : d.value?.cell.id), async id => {
         <h3>{{ t('knowledge.keyPoints') }}</h3>
         <ul class="points"><li v-for="k in d.cell.key_points" :key="k">{{ k }}</li></ul>
       </section>
-      <section v-if="d.cell.insight">
+      <section v-if="d.cell.insight" class="insight">
         <h3>{{ t('knowledge.insight') }}</h3>
         <p>{{ d.cell.insight }}</p>
       </section>
@@ -140,9 +140,8 @@ watch(() => (cellStore.loading ? null : d.value?.cell.id), async id => {
 </template>
 
 <style scoped>
-.scan { min-height:0; display:flex; flex-direction:column; overflow:hidden; color:var(--text-0);
-  border:1px solid var(--line-2); border-radius:22px; background:var(--grad-panel);
-  box-shadow:0 24px 60px -24px rgba(2,4,18,.85), 0 10px 40px -12px var(--honey-glow);
+.scan { min-height:0; display:flex; flex-direction:column; overflow:hidden;
+  box-shadow:var(--shadow-2), 0 10px 40px -12px var(--honey-glow);
   animation:panel-in .45s cubic-bezier(.2,.8,.2,1); }
 header { flex:none; padding:10px 10px 14px 24px; }
 .bar { display:flex; align-items:center; }
@@ -151,7 +150,7 @@ header { flex:none; padding:10px 10px 14px 24px; }
 .dot { flex:none; width:8px; height:8px; border-radius:50%; }
 /* Keeps the bone tones visible on the light surface. */
 .edge { flex:none; display:flex; filter:drop-shadow(0 0 .8px var(--text-1)); }
-.meta .dot { width:14px; height:16px; border-radius:0; clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+.meta .dot { width:16px; height:18px; border-radius:0; }
 h2 { margin:4px 14px 0 0; font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.14; letter-spacing:-.015em; }
 h2:focus { outline:none; }
 h2:focus-visible { outline:2px solid var(--honey-text); outline-offset:4px; border-radius:6px; }
@@ -159,6 +158,7 @@ h2 span { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical
 .icon { flex:none; width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:50%;
   background:none; color:var(--text-1); cursor:pointer; }
 @media (hover:hover) { .icon:hover:not(:disabled) { background:var(--honey-dim); color:var(--honey-text); } }
+.icon.ring { border:1px solid var(--line-2); }
 .icon:disabled { opacity:.35; cursor:default; }
 
 .body { flex:1; min-height:0; overflow:hidden auto; overscroll-behavior:contain; padding:2px 24px 22px; font-size:var(--fs-body);
@@ -169,9 +169,13 @@ section { margin-top:22px; }
 .body > section:first-child { margin-top:0; }
 h3 { margin:0 0 6px; font-size:var(--fs-small); font-weight:600; color:var(--text-2); }
 .num { font-weight:400; }
-.points { margin:0; padding-left:18px; color:var(--text-1); }
-.points li + li { margin-top:4px; }
-.tunnel { display:block; width:calc(100% + 20px); margin:0 -10px; padding:8px 10px; border:none; border-radius:14px;
+.points { margin:0; padding:0; list-style:none; color:var(--text-1); }
+.points li { position:relative; padding-left:20px; overflow-wrap:anywhere; }
+.points li::before { content:''; position:absolute; left:0; top:.42em; width:10px; height:11.5px; clip-path:var(--hex); background:var(--comb-lit); }
+.points li + li { margin-top:6px; }
+.insight { padding:12px 16px 14px; border:1px solid var(--line-honey); border-radius:var(--radius-sm); background:var(--honey-dim); }
+.insight h3, .insight p { color:var(--text-0); }
+.tunnel { display:block; width:calc(100% + 20px); margin:0 -10px; padding:8px 10px; border:none; border-radius:var(--radius-sm);
   background:none; color:inherit; text-align:left; cursor:pointer; }
 @media (hover:hover) { .tunnel:hover { background:var(--honey-dim); } }
 .rel { display:flex; align-items:center; gap:8px; font-size:var(--fs-small); color:var(--text-2); }
@@ -185,10 +189,10 @@ dd { flex:1 1 120px; margin:0; overflow-wrap:anywhere; }
 .content { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-small); color:var(--text-1); }
 
 footer { flex:none; padding:14px 20px 18px; border-top:1px solid var(--line); }
-button:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
-.open { width:100%; min-height:44px; border-radius:999px; font-size:var(--fs-body); }
+button:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
+.open { width:100%; min-height:48px; font-size:var(--fs-body); }
 
-.skeleton-line { border-radius:6px; background:linear-gradient(90deg,var(--bg-3) 25%,var(--raise) 50%,var(--bg-3) 75%);
+.skeleton-line { border-radius:var(--radius-sm); background:linear-gradient(90deg,var(--bg-3) 25%,var(--raise) 50%,var(--bg-3) 75%);
   background-size:200% 100%; animation:skeleton-shimmer 1.4s ease-in-out infinite; }
 @keyframes skeleton-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
 @keyframes panel-in { from { opacity:0; transform:translateX(40px); } }

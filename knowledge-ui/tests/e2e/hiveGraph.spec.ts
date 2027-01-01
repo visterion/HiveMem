@@ -413,6 +413,23 @@ for (const [width, height] of [[393, 760], [1000, 700]] as const) {
   })
 }
 
+test('light theme: the stage is a rounded window, nothing on it blurs, and the focus ring shows on the night', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('hivemem_prefs', JSON.stringify({ theme: 'light' })))
+  await openStage(page)
+  const look = () => page.evaluate(() => {
+    const window_ = getComputedStyle(document.querySelector('.graph-stage')!)
+    return {
+      rounded: parseFloat(window_.borderTopLeftRadius) > 0,
+      blurred: [...document.querySelectorAll('.graph-stage, .graph-stage *')].filter(e => getComputedStyle(e).backdropFilter !== 'none').length,
+    }
+  })
+  expect(await look()).toEqual({ rounded: true, blurred: 0 })
+  await page.locator('[data-test=hive-search]').focus()
+  await expect(page.locator('.field')).toHaveCSS('outline-color', 'rgb(255, 158, 13)')
+  await page.locator('[data-test=graph-full]').click()
+  await patient.poll(look).toEqual({ rounded: false, blurred: 0 })
+})
+
 test('a long realm name leaves the key of the links in view on a small phone on its side', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 })
   await openStage(page)
