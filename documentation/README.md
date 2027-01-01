@@ -52,5 +52,8 @@ Long cells become curated, embedded summaries so multi-page documents stay finda
 ### [Inbox Archivist](archivist.md)
 A Vistierie agent that auto-files cells out of the `inbox` staging realm once their enrichment settles (or on a daily safety-net schedule), preferring existing realms/topics and skipping when uncertain. Every move is logged with a reason and reversible.
 
+### [The Film in the README](film.md)
+How the film of the app is recorded with an invented world, and how to record it again.
+
 ### [Vision](vision.md)
 The cognitive science behind HiveMem — Working Memory, Cognitive Load Theory, the Extended Mind Thesis — and how Zettelkasten and PARA shaped the design.
