@@ -133,6 +133,23 @@ describe('KnowledgeReader', () => {
   describe('opened cell', () => {
     const open = async (w: any, i = 0) => { await w.findAll('.row')[i].trigger('click'); await flushPromises() }
 
+    it('Ctrl+K closes a cell that covers the list and puts the cursor into the search field', async () => {
+      const { w } = await mountAt()
+      await open(w, 1)
+      await press('k', document.body, { ctrlKey: true })
+      expect(w.find('.cell-overlay').exists()).toBe(false)
+      expect(document.activeElement).toBe(w.get('[data-test="search-field"]').element)
+    })
+
+    it('closing the cell otherwise returns the focus to its row', async () => {
+      const { w } = await mountAt()
+      await open(w, 1)
+      await press('k', document.body, { ctrlKey: true })
+      await open(w, 1)
+      await w.get('[data-test="reader-close"]').trigger('click'); await flushPromises()
+      expect(document.activeElement).toBe(w.findAll('.row')[1].element)
+    })
+
     it('shows everything on one page: title, summary, points, insight, text', async () => {
       const { w } = await mountAt()
       await open(w)

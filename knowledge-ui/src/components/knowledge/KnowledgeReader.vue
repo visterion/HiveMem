@@ -35,6 +35,8 @@ const listBeside = useWideStage()
 let followLink = false
 // Set while a way out waits for an answer or a save: the address then belongs to that way out.
 let leaving = false
+// Set while the cell makes room for the search field, which then takes the focus instead of the row.
+let toField = false
 let moving = 0 // own changes of the address still under way: it names an older cell until then
 function go(how: 'push' | 'replace', query: LocationQueryRaw) {
   moving++
@@ -48,7 +50,7 @@ watch(() => cellStore.currentId, (id, oldId) => {
     } else if (!id) dropCellFromAddress()
     followLink = false
   }
-  if (!id) void nextTick(() => results.value?.focusRow(oldId ?? null))
+  if (!id && !toField) void nextTick(() => results.value?.focusRow(oldId ?? null))
 })
 function dropCellFromAddress() {
   if (route?.name !== 'search' || !(route.query.cell || moving)) return
@@ -155,8 +157,10 @@ useEventListener(window, 'keydown', async (e: KeyboardEvent) => {
     e.preventDefault()
     if (cellOpen.value && !listBeside.value) {
       if (!await canLeave()) return
+      toField = true
       if (cellOpen.value) closeCell()
       await nextTick()
+      toField = false
     }
     results.value?.focusField()
     return

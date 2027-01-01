@@ -165,6 +165,16 @@ describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (them
   })
 })
 
+it('the dark theme prints with the values of the light one', () => {
+  const start = tokensCss.indexOf('@media print {')
+  const print = customProps(':root:not([data-theme="light"])')
+  expect(start).toBeGreaterThan(0)
+  const { '--sky': sky, ...rest } = print
+  expect(sky).toBe('#FFFFFF')
+  for (const k of [...TEXT_TOKENS, '--line', '--glass', '--field']) expect(rest).toHaveProperty(k)
+  for (const [k, v] of Object.entries(rest)) expect(v, k).toBe(themes.light[k])
+})
+
 describe.each(['dark', 'light'] as const)('search results in the %s theme', (theme) => {
   const t = themes[theme]
   it('a highlighted word is readable in the selected card too', () => {

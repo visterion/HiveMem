@@ -11,6 +11,7 @@ import { buildAttachmentTabs, type AttachmentTab } from './readers/attachmentTab
 import { docName } from '../api/cellLabel'
 import { useHistoryClose } from '../composables/useHistoryClose'
 import { useEscapeLayer } from '../composables/useEscapeLayer'
+import { vSegScroll } from '../composables/segScroll'
 
 const reader = useReaderStore()
 const cellStore = useCellStore()
@@ -66,10 +67,12 @@ watch(() => reader.open && cellStore.currentId, (id) => {
     <div class="reader-shell" v-if="cellStore.current">
       <header class="glass">
         <v-btn icon="mdi-arrow-left" variant="text" :aria-label="t('reader.back')" @click="requestClose()" />
-        <v-tabs v-model="reader.activeTab" color="var(--on-honey)">
-          <v-tab value="info">{{ t('reader.info') }}</v-tab>
-          <v-tab v-for="(a, i) in attachments" :key="a.id" :value="a.id" :title="a.title"><span class="tab-label">{{ tabLabel(a, i) }}</span></v-tab>
-        </v-tabs>
+        <div v-seg-scroll="'.v-slide-group__container'" class="tabs">
+          <v-tabs v-model="reader.activeTab" color="var(--on-honey)">
+            <v-tab value="info">{{ t('reader.info') }}</v-tab>
+            <v-tab v-for="(a, i) in attachments" :key="a.id" :value="a.id" :title="a.title"><span class="tab-label">{{ tabLabel(a, i) }}</span></v-tab>
+          </v-tabs>
+        </div>
         <span class="reader-title" data-test="reader-title">{{ docName(cellStore.current.cell) }}</span>
       </header>
       <main class="reader-body">
@@ -95,7 +98,9 @@ watch(() => reader.open && cellStore.currentId, (id) => {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 header { flex:none; display:flex; align-items:center; gap:4px; margin:var(--gap) var(--gap) 0; padding:4px 20px 4px 4px; border-radius:var(--pill); }
 /* The tabs look like .hm-seg. */
-.v-tabs { flex:0 1 auto; min-width:0; height:48px; padding:1px 3px; overflow:hidden; border:1px solid var(--glass-line); border-radius:var(--pill); background:var(--field); }
+.tabs { flex:0 1 auto; min-width:0; height:48px; padding:1px 3px; overflow:hidden; border:1px solid var(--glass-line); border-radius:var(--pill); background:var(--field); }
+.v-tabs { height:44px; }
+.tabs:has(:deep(.v-slide-group--has-affixes)) { -webkit-mask-image:none; mask-image:none; } /* on a desktop, arrows show that there is more */
 .v-tab { height:44px; min-width:0; padding:0 18px; border-radius:var(--pill); color:var(--text-1); font-weight:600; letter-spacing:0; text-transform:none; }
 .v-tab.v-tab--selected { background:var(--grad-action) border-box var(--honey); color:var(--on-honey); }
 .v-tab :deep(.v-tab__slider) { display:none; }
@@ -115,5 +120,6 @@ header { flex:none; display:flex; align-items:center; gap:4px; margin:var(--gap)
   .reader-body { padding-inline:var(--gap); }
   header { padding-right:4px; }
 }
+@media (max-width: 599px) { .v-tab { padding:0 13px; } }
 @media (forced-colors:active) { .reader-shell { background:Canvas; } .v-tab--selected { outline:2px solid Highlight; outline-offset:-3px; } }
 </style>

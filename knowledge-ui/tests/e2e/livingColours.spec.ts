@@ -129,6 +129,40 @@ for (const theme of ['dark', 'light'] as const) {
       expect(cut).toEqual([])
     })
 
+    test('a cell prints in dark text', async ({ page }) => {
+      await gotoMock(page, theme, '/?cell=doc-contract-001')
+      await expect(page.locator('.cv-realm')).toBeVisible()
+      await page.emulateMedia({ media: 'print' })
+      const brightest = await page.evaluate(() => Math.max(...['.cv-realm', '.cv-meta', '.cv-lead', '.reader h2', '.reader .title', '.tagchip'].map((s) => {
+        const [r, g, b] = getComputedStyle(document.querySelector(s)!).color.match(/\d+/g)!.map(Number)
+        return (r * 299 + g * 587 + b * 114) / 1000
+      })))
+      expect(brightest).toBeLessThan(110)
+    })
+
+    test('the reader tabs fade where more of them wait', async ({ page }) => {
+      await page.setViewportSize({ width: 393, height: 760 })
+      await page.route('**/api/attachments/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>' }))
+      await gotoMock(page, theme, '/scans')
+      await page.locator('.doccard .dc-body').first().click()
+      await expect(page.locator('.dinfo')).toBeVisible()
+      await page.evaluate(() => {
+        const { $pinia } = (document.querySelector('#app') as any).__vue_app__.config.globalProperties
+        $pinia._s.get('cell').current.cell.attachments = ['plan', 'photo', 'sketch', 'scan'].map((name) => (
+          { id: `synthetic-${name}`, mime_type: 'image/png', original_filename: `${name}.png`, size_bytes: 1 }))
+      })
+      const tabs = page.locator('.reader-shell .tabs')
+      const state = () => tabs.evaluate((el) => {
+        const box = el.getBoundingClientRect(), chosen = el.querySelector('[aria-selected="true"]')!.getBoundingClientRect()
+        return { more: el.dataset.more ?? '', mask: getComputedStyle(el).maskImage !== 'none', clear: chosen.left >= box.left && chosen.right <= box.right }
+      })
+      await expect.poll(state).toEqual({ more: 'end', mask: true, clear: true })
+      await page.locator('.reader-shell .v-slide-group__container').evaluate((el) => { el.scrollLeft = 60 })
+      await expect.poll(state).toMatchObject({ more: 'start end', mask: true })
+      await page.getByRole('tab', { name: 'scan.png' }).click()
+      await expect.poll(state).toEqual({ more: 'start', mask: true, clear: true })
+    })
+
     test('the question about a draft keeps both buttons whole at 320px', async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 700 })
       await gotoMock(page, theme, '/')

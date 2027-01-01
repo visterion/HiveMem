@@ -84,6 +84,20 @@
   --r-5:#857257; --r-6:#4A62C8; --r-7:#2C44B8; --r-8:#5A648F;
 }
 
+/* Paper is white: the dark theme prints with the text, lines and surfaces of the light one. */
+@media print {
+  :root:not([data-theme="light"]) {
+    --bg-0:#EFE7DA; --bg-1:#F6F0E6; --bg-2:#FFFFFF; --bg-3:#F3ECE0;
+    --bg-4:#EBE2D2; --raise:#FFFFFF; --line:rgba(7,12,41,0.11); --line-2:rgba(7,12,41,0.18);
+    --line-honey:rgba(224,127,0,0.40); --text-0:#070C29; --text-1:#3B4166; --text-2:#4E5478;
+    --text-3:#50567A; --honey-dim:rgba(224,127,0,0.12); --honey-glow:rgba(224,127,0,0.22); --honey-text:#844700;
+    --danger-text:#9C1F19; --good-text:#19643E; --warn-text:#844700; --cyber-text:#2C44B8;
+    --glass:linear-gradient(160deg,#FFFFFF,#F8F2E8); --glass-end:#F8F2E8; --glass-line:rgba(7,12,41,0.14); --glass-edge:rgba(224,127,0,0.40);
+    --field:#FFFFFF; --field-line:#70749A;
+    --sky:#FFFFFF;
+  }
+}
+
 /* density + hive motif (tweaks) */
 :root[data-density="compact"] { --panel-w:240px; }
 :root[data-density="comfy"]   { --panel-w:340px; }

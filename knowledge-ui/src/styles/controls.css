@@ -50,10 +50,10 @@ textarea.hm-field { display:block; padding:12px 16px; border-radius:var(--radius
   display:inline-flex; gap:2px; max-width:100%; overflow-x:auto; scrollbar-width:none; padding:3px; border:1px solid var(--glass-line); border-radius:var(--pill); background:var(--field);
 }
 .hm-seg::-webkit-scrollbar { display:none; }
-.hm-seg[data-more] { --start:0px; --end:0px; --edges:linear-gradient(90deg, transparent, #000 var(--start), #000 calc(100% - var(--end)), transparent);
+[data-more] { --start:0px; --end:0px; --edges:linear-gradient(90deg, transparent, #000 var(--start), #000 calc(100% - var(--end)), transparent);
   -webkit-mask-image:var(--edges); mask-image:var(--edges); }
-.hm-seg[data-more~="start"] { --start:28px; }
-.hm-seg[data-more~="end"] { --end:28px; }
+[data-more~="start"] { --start:28px; }
+[data-more~="end"] { --end:28px; }
 .hm-seg > button {
   flex:none; display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:0 16px; border:none; border-radius:var(--pill);
   background:none; color:var(--text-1); font:600 var(--fs-small)/1.2 var(--font-sans); white-space:nowrap; cursor:pointer; transition:color .14s;
