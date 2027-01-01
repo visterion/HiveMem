@@ -175,7 +175,7 @@ flowchart LR
     H -.->|optional| V["Vistierie<br/>agents and model calls"]
 ```
 
-HiveMem, the database, the file store and the embedding service run on your machines. Language models are only called by features you switch on, and every assistant you connect sees what it reads. Two things go out by default: the fonts of the web interface from Google, and one download of the embedding model. **[The full list, and how to stop each of them](SAFE.md#3-bounded-scope)**
+HiveMem, the database, the file store and the embedding service run on your machines. Language models are only called by features you switch on, and every assistant you connect sees what it reads. One thing goes out by default: the embedding service downloads its model once. **[The full list, and how to stop each of them](SAFE.md#3-bounded-scope)**
 
 ## Why HiveMem exists
 

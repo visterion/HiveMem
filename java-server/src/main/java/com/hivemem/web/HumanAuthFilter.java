@@ -78,6 +78,14 @@ public class HumanAuthFilter extends OncePerRequestFilter {
      */
     private static final Pattern WORKBOX_CHUNK_PATTERN = Pattern.compile("^/workbox-[0-9a-f]{8}\\.js$");
 
+    /**
+     * The fonts of the web interface, as named by its build ({@code <name>-<content hash>.woff2}).
+     * They are published font files, so nothing is lost by serving them without a session, and a page
+     * whose session has run out still gets the font subset it asks for late. Anchored against the
+     * whole path, without dots, slashes or escapes in the name: same caveat as above.
+     */
+    private static final Pattern FONT_PATTERN = Pattern.compile("^/assets/[A-Za-z0-9_-]+\\.woff2$");
+
     public HumanAuthFilter(HumanPrincipalResolver humanPrincipalResolver, AccessProperties accessProperties) {
         this.humanPrincipalResolver = humanPrincipalResolver;
         this.accessProperties = accessProperties;
@@ -102,6 +110,7 @@ public class HumanAuthFilter extends OncePerRequestFilter {
         if (path.startsWith("/oauth/")) return true;
         if (PWA_PUBLIC_ASSETS.contains(path)) return true;
         if (WORKBOX_CHUNK_PATTERN.matcher(path).matches()) return true;
+        if (FONT_PATTERN.matcher(path).matches()) return true;
         return false;
     }
 

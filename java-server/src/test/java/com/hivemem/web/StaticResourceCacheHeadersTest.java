@@ -28,6 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -132,6 +133,14 @@ class StaticResourceCacheHeadersTest {
     void hashedAssetIsCachedImmutableForOneYear() throws Exception {
         mockMvc.perform(get("/assets/app-test123.js").session(loggedInSession()))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"));
+    }
+
+    @Test
+    void bundledFontIsServedWithoutSessionAndCachedForOneYear() throws Exception {
+        mockMvc.perform(get("/assets/font-test1234.woff2"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("font/woff2"))
                 .andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"));
     }
 

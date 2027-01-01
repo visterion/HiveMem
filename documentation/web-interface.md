@@ -168,9 +168,9 @@ still sign in first. Pictures and files of the sample data are not included.
 ## Browsers and network
 
 - A current Chrome, Edge, Firefox or Safari. The 3D graph needs WebGL 2; everything else works without it.
-- The page loads its fonts from Google Fonts. Without access to them it uses the fonts of the system. Nothing else
-  comes from outside, except pictures in HTML emails you open and the map you follow a link to. All connections to the outside:
-  [SAFE.md](../SAFE.md#3-bounded-scope).
+- The fonts cover Latin letters with their accents. Other scripts, such as Greek or Cyrillic, use the fonts of the system.
+- The server delivers the whole page, its fonts included. Nothing comes from outside, except pictures in HTML emails you
+  open and the map you follow a link to. All connections to the outside: [SAFE.md](../SAFE.md#3-bounded-scope).
 - Photos that carry GPS coordinates show these as their place. With `HIVEMEM_GEOCODING_ENABLED=true` the server looks up the
   name of the place, also for photos already there. It sends the coordinates to the public Nominatim service of OpenStreetMap
   for that, so it is off by default.

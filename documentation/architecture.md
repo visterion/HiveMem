@@ -551,9 +551,10 @@ wrong because a quick check does not expose them:
 
 ## Security & Compliance
 
-- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. Some data
-  does leave them, a little of it by default: the web interface loads its fonts from Google. Cell text and
-  images go to a model provider, and coordinates of photos to OpenStreetMap, only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
+- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. By default
+  the only contact to the outside is the one-time download of the embedding model; the web interface
+  brings its own fonts. Cell text and images go to a model provider, and coordinates of photos to
+  OpenStreetMap, only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
   where and how to switch it off.
 - **Traceability:** cells and facts carry `created_by`, revisions keep the earlier versions, and the
   op log (`ops_log`) records most writes. There is no separate audit log file of requests or tool calls.

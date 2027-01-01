@@ -212,6 +212,26 @@ class HumanAuthFilterSliceTest {
     }
 
     @Test
+    void bundledFontsBypassAuthWithoutSession() {
+        UnitTestHelper helper = new UnitTestHelper();
+        assertThat(helper.skip("/assets/figtree-latin-B3xy_1-z.woff2")).isTrue();
+        assertThat(helper.skip("/assets/ibm-plex-sans-latin-ext-CbAbs9Fv.woff2")).isTrue();
+    }
+
+    @Test
+    void fontLookalikesStayFiltered() {
+        UnitTestHelper helper = new UnitTestHelper();
+        assertThat(helper.skip("/assets/index-B3xy1z23.js")).isFalse();
+        assertThat(helper.skip("/assets/a.woff2.js")).isFalse();
+        assertThat(helper.skip("/assets/sub/a.woff2")).isFalse();
+        assertThat(helper.skip("/assets/../api/attachments/a.woff2")).isFalse();
+        assertThat(helper.skip("/assets/..%2fapi%2fa.woff2")).isFalse();
+        assertThat(helper.skip("/assets/a;b.woff2")).isFalse();
+        assertThat(helper.skip("/api/attachments/a.woff2")).isFalse();
+        assertThat(helper.skip("/a.woff2")).isFalse();
+    }
+
+    @Test
     void apiStillFilteredWithoutSession() {
         UnitTestHelper helper = new UnitTestHelper();
         assertThat(helper.skip("/api/attachments")).isFalse();

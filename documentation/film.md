@@ -10,7 +10,7 @@ npx playwright install chromium     # once
 node scripts/film.mjs --out /tmp/hivemem-film
 ```
 
-Needed: `ffmpeg` with libx264 and libwebp, and internet access for the web fonts. No graphics card: the
+Needed: `ffmpeg` with libx264 and libwebp; no internet access, the app brings its fonts. No graphics card: the
 browser draws on the processor. The script builds the app, serves it on port 5311, and leaves three files in
 the folder: `hivemem.mp4` (1920 x 1080, 60 fps), `still.png` (its first picture) and `short.webp` (800 px
 wide, for places that cannot play a video). The single frames take about 4 GB there until the film is done.

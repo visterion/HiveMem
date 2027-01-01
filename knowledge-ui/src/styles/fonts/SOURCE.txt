@@ -1,0 +1,17 @@
+Fonts of the HiveMem web interface
+==================================
+
+The files are unchanged copies of what Google Fonts delivered on 2027-01-01 (subsets latin and latin-ext) for
+https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap
+Only the file names are new. ../fonts.css repeats the unicode ranges of that style sheet.
+
+Figtree 2.002 (figtree/v9), variable weight, licence: OFL-Figtree.txt
+  https://github.com/erikdkennedy/figtree
+IBM Plex Sans 3.201 (ibmplexsans/v23), variable weight, licence: OFL-IBM-Plex.txt
+IBM Plex Mono 2.3 (ibmplexmono/v23), weights 400 and 500, licence: OFL-IBM-Plex.txt
+  https://github.com/IBM/plex
+
+The licence texts are those of https://github.com/google/fonts (ofl/figtree, ofl/ibmplexsans, ofl/ibmplexmono).
+
+To update: open the address above with a current browser, take the files named under "latin" and "latin-ext", and
+compare the unicode ranges with ../fonts.css.
