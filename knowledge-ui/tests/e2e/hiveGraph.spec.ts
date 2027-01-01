@@ -483,6 +483,8 @@ for (const [device, width, height] of [['iPhone', 393, 760], ['small phone', 320
 
     test('nothing overlaps or leaves the screen, and everything can be tapped', async ({ page }) => {
       await openStage(page)
+      // A running canvas clipped to round corners costs Safari an extra pass per frame.
+      await expect(page.locator('.graph-stage')).toHaveCSS('border-radius', '0px')
       const problems = () => page.evaluate(() => {
         const out: string[] = []
         const shown = (selector: string) => [...document.querySelectorAll(selector)].filter(e => e.checkVisibility())

@@ -227,6 +227,11 @@ useKeybindings()
 
 /* A sheet over the lower half of a phone, or a panel beside a low one: the little room left is for the cells. */
 @container free (max-height: 419px) or (max-width: 419px) { .covered .tools, .covered .search { display:none; } }
-@media (max-width: 959px) { .graph-stage:not(.alone) { inset:0; } .night:not(.alone) { border-radius:var(--radius) var(--radius) 0 0; } }
+/* Touch devices get the 3D view edge to edge with square corners: clipping a running canvas to round ones
+   costs Safari an extra pass per frame, and tablets have none to spare. */
+@media (max-width: 959px), (any-pointer: coarse) {
+  .graph-stage:not(.alone) { inset:0; }
+  .night:not(.alone) { border-radius:0; box-shadow:none; }
+}
 @media (prefers-reduced-motion:reduce) { .building .hm-comb { animation:none; } }
 </style>
