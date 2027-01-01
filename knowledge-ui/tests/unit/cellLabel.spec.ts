@@ -32,6 +32,14 @@ describe('cellLabel', () => {
 })
 
 describe('titleOrName', () => {
+  it('ends a title that the server cut with a whole word and an ellipsis', () => {
+    const cut = 'A synthetic note about shelves, lamps and paint for the shed, with (plan) colours'.slice(0, 80)
+    expect(cut).toHaveLength(80)
+    expect(titleOrName({ id: 'a', title: cut })).toBe('A synthetic note about shelves, lamps and paint for the shed, with (plan)…')
+    expect(titleOrName({ id: 'a', title: 'x'.repeat(80) })).toBe('x'.repeat(80) + '…')
+    expect(titleOrName({ id: 'a', title: 'Ends here' })).toBe('Ends here')
+  })
+
   it('takes the title first, and the name when there is none', () => {
     expect(titleOrName({ id: 'a', title: 'Shed', topic: 'tools' })).toBe('Shed')
     expect(titleOrName({ id: 'a', title: '  ', topic: 'tools' })).toBe('tools')

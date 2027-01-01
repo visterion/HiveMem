@@ -48,8 +48,15 @@ export function docName(c: LabelableCell): string {
 // The server's title for a cell with neither summary nor content.
 const NO_TITLE = '(untitled)'
 
+// The server cuts a title at exactly this length, mid-word and without a mark.
+const SERVER_CUT = 80
+
 /** The name the graph shows: the title, or the document name where there is none. */
 export function titleOrName(c: LabelableCell & { title?: string | null }): string {
   const title = c.title?.trim()
-  return title && title !== NO_TITLE ? title : docName(c)
+  if (!title || title === NO_TITLE) return docName(c)
+  if (c.title!.length < SERVER_CUT) return title
+  // Drop the word that was cut, unless it is most of the title.
+  const whole = title.replace(/[\s,;:(–-]*\s\S*$/, '')
+  return (whole.length > SERVER_CUT / 2 ? whole : title) + '…'
 }
