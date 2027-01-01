@@ -9,7 +9,7 @@ import { useWideStage } from '../../composables/useWideStage'
 import { useEscapeLayer } from '../../composables/useEscapeLayer'
 import { useKnowledgeSearch } from '../../composables/useKnowledgeSearch'
 import { useSignalLabel } from '../../composables/useSignalLabel'
-import { cellTitle, formatDay, plainText } from '../../composables/cellText'
+import { cellTitle, formatDay, hasEmoji, plainText } from '../../composables/cellText'
 import { realmColorFor } from '../../composables/realmMeta'
 import { cellToMarkdown, cellMarkdownFilename } from '../../composables/cellMarkdown'
 import { isDocumentCell, splitPages } from '../readers/attachmentTabs'
@@ -36,8 +36,6 @@ const root = ref<HTMLElement | null>(null)
 
 // ── Text ─────────────────────────────────────────────────────────────────────
 const title = computed(() => (cell.value ? cellTitle(cell.value) : ''))
-// The gradient fill would turn an emoji into a flat silhouette.
-const titleHasEmoji = computed(() => /\p{Extended_Pictographic}/u.test(title.value))
 const summary = computed(() => {
   const s = cell.value?.summary?.trim() ?? ''
   return plainText(s) === title.value ? '' : s
@@ -184,7 +182,7 @@ onMounted(focus)
 </script>
 
 <template>
-  <article class="cell-overlay" :aria-label="title" :aria-busy="cellStore.loading">
+  <article class="cell-overlay glass" :aria-label="title" :aria-busy="cellStore.loading">
     <header class="cv-head">
       <button v-if="isMobile" type="button" class="cv-icon" data-test="reader-close" :aria-label="t('knowledge.backToList')" @click="emit('close')">
         <HmIcon name="back" :size="22" />
@@ -205,14 +203,14 @@ onMounted(focus)
         <div ref="menu" class="cv-menu" @focusout="onMenuBlur">
           <button type="button" class="cv-icon" data-test="reader-more" aria-haspopup="menu" :aria-expanded="menuOpen"
             :aria-label="t('knowledge.more')" :title="t('knowledge.more')" @click="menuOpen = !menuOpen"><HmIcon name="more" :size="20" /></button>
-          <div v-if="menuOpen" class="cv-pop" role="menu">
+          <div v-if="menuOpen" class="cv-pop glass" role="menu">
             <button type="button" role="menuitem" data-test="reader-export" @click="exportMarkdown">
               <HmIcon name="download" :size="18" />{{ t('knowledge.exportMd') }}
             </button>
           </div>
         </div>
       </template>
-      <button v-if="!isMobile" type="button" class="cv-icon" data-test="reader-close" :aria-label="t('knowledge.close')"
+      <button v-if="!isMobile" type="button" class="cv-icon ring" data-test="reader-close" :aria-label="t('knowledge.close')"
         :title="t('knowledge.close')" @click="emit('close')"><HmIcon name="close" :size="20" /></button>
     </header>
 
@@ -223,11 +221,11 @@ onMounted(focus)
           {{ replaced ? t('knowledge.replaced') : t('knowledge.limited', { day: formatDay(ended, locale) ?? ended }) }}
         </p>
         <p class="cv-meta">
-          <span class="cv-realm"><span class="dot" :style="{ background: realmColorFor(cell.realm) }" />{{ cell.realm ?? t('knowledge.noRealm') }}</span>
+          <span class="cv-realm"><span class="hm-dot open" :style="{ '--tone': realmColorFor(cell.realm) }" />{{ cell.realm ?? t('knowledge.noRealm') }}</span>
           <span v-if="cell.signal">{{ signalLabel(cell.signal) }}</span>
           <span v-if="formatDay(cell.created_at, locale)">{{ formatDay(cell.created_at, locale) }}</span>
         </p>
-        <h1 :class="['title', { 'grad-title': !titleHasEmoji, long: title.length > 90 }]">{{ title }}</h1>
+        <h1 :class="['title', { 'grad-title': !hasEmoji(title), long: title.length > 90 }]">{{ title }}</h1>
 
         <div v-if="editing" class="cv-edit" data-test="reader-editing">
           <p v-if="saveError" class="cv-error" data-test="reader-save-error" role="alert">{{ saveError }}</p>
@@ -272,10 +270,10 @@ onMounted(focus)
           <section data-test="cell-tags">
             <h2>{{ t('knowledge.tags') }}</h2>
             <div class="cv-tags">
-              <span v-for="tg in cell.tags" :key="tg" class="tagchip" data-test="cell-tag-chip">{{ tg }}<button
+              <span v-for="tg in cell.tags" :key="tg" class="tagchip hm-chip" data-test="cell-tag-chip">{{ tg }}<button
                 type="button" class="tagx" data-test="cell-tag-remove" :aria-label="t('knowledge.removeTag', { tag: tg })"
                 :title="t('knowledge.removeTag', { tag: tg })" @click="removeTag(tg)"><HmIcon name="close" :size="14" /></button></span>
-              <span class="tag-new">
+              <span class="tag-new hm-field">
                 <input v-model="newTag" data-test="cell-tag-input" enterkeyhint="done" autocapitalize="off" :placeholder="t('knowledge.addTag')"
                   :aria-label="t('knowledge.addTag')" @keydown.enter.prevent="addTag" />
                 <button v-if="newTag.trim()" type="button" class="tagx" :aria-label="t('knowledge.addTag')" @click="addTag"><HmIcon name="plus" :size="16" /></button>
@@ -296,29 +294,28 @@ onMounted(focus)
 </template>
 
 <style scoped>
-.cell-overlay { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg-1); }
-.cv-head { flex:none; display:flex; align-items:center; gap:8px; min-height:56px; padding:0 16px; border-bottom:1px solid var(--line); }
+.cell-overlay { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
+.cv-head { flex:none; display:flex; align-items:center; gap:8px; min-height:60px; padding:0 12px 0 20px; border-bottom:1px solid var(--line); }
 .cv-gap { flex:1; }
 .cv-wait { padding:0 8px; font-size:var(--fs-small); color:var(--text-1); }
 .cv-step { display:flex; align-items:center; gap:4px; margin-left:-8px; font-size:var(--fs-small); color:var(--text-1); font-variant-numeric:tabular-nums; }
-.cv-icon { flex:none; width:36px; height:36px; display:grid; place-items:center; border:none; border-radius:9px; background:none; color:var(--text-1); cursor:pointer; }
+.cv-icon { flex:none; width:40px; height:40px; display:grid; place-items:center; border:none; border-radius:50%; background:none; color:var(--text-1); cursor:pointer; }
+.cv-icon.ring { border:1px solid var(--line-2); }
 .cv-icon.prev svg { transform:scaleX(-1); }
-.cv-icon:hover:not(:disabled), .cv-icon[aria-expanded="true"] { background:var(--bg-3); color:var(--text-0); }
+.cv-icon:hover:not(:disabled), .cv-icon[aria-expanded="true"] { background:var(--line); color:var(--text-0); }
 .cv-icon:disabled { opacity:.35; cursor:default; }
 .cv-menu { position:relative; }
-.cv-pop { position:absolute; top:calc(100% + 6px); right:0; z-index:10; min-width:220px; padding:6px; border:1px solid var(--line-2); border-radius:12px;
-  background:var(--bg-2); box-shadow:var(--shadow-2); }
-.cv-pop button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:0 12px; border:none; border-radius:8px; background:none;
+.cv-pop { position:absolute; top:calc(100% + 6px); right:0; z-index:10; min-width:220px; padding:6px; box-shadow:var(--shadow-2); }
+.cv-pop button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:0 14px; border:none; border-radius:16px; background:none;
   color:var(--text-0); font-size:var(--fs-body); text-align:left; cursor:pointer; }
-.cv-pop button:hover { background:var(--bg-3); }
+.cv-pop button:hover { background:var(--line); }
 
 .reader { flex:1; min-height:0; overflow:hidden auto; outline:none; }
 .cv-inner { max-width:760px; margin:0 auto; padding:28px 32px 56px; transition:opacity .15s; }
 .cv-inner.stale { opacity:.6; }
-.cv-ended { margin:0 0 20px; padding:12px 16px; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-3); font-size:var(--fs-small); color:var(--text-0); }
+.cv-ended { margin:0 0 20px; padding:12px 16px; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--field); font-size:var(--fs-small); color:var(--text-0); }
 .cv-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; margin:0 0 8px; font-size:var(--fs-small); color:var(--text-1); }
-.cv-realm { display:inline-flex; align-items:center; gap:8px; }
-.dot { flex:none; width:8px; height:8px; border-radius:2px; transform:rotate(45deg); }
+.cv-realm { --comb:22px; display:inline-flex; align-items:center; gap:9px; font-weight:600; color:var(--honey-text); }
 .title { margin:0; font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.2; letter-spacing:-.015em; color:var(--text-0); overflow-wrap:anywhere; }
 .title.long { font-size:var(--fs-h2); line-height:1.3; }
 .cv-lead { margin:20px 0 0; font-size:16px; line-height:1.6; color:var(--text-0); white-space:pre-line; overflow-wrap:anywhere; }
@@ -326,41 +323,40 @@ section { margin-top:32px; }
 section h2, .cv-details summary { font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.3; color:var(--text-0); }
 section h2 { margin:0 0 12px; }
 .cv-points { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:10px; }
-.cv-points li { position:relative; padding-left:20px; line-height:1.55; color:var(--text-0); overflow-wrap:anywhere; }
-.cv-points li::before { content:''; position:absolute; left:2px; top:.58em; width:7px; height:7px; border-radius:2px; transform:rotate(45deg); background:var(--honey); }
+.cv-points li { position:relative; padding-left:22px; line-height:1.55; color:var(--text-0); overflow-wrap:anywhere; }
+.cv-points li::before { content:''; position:absolute; left:0; top:.44em; width:10px; height:11.5px; clip-path:var(--hex); background:var(--comb-lit); }
 .cv-insight { padding:16px 20px 18px; border:1px solid var(--line-honey); border-radius:var(--radius); background:var(--honey-dim); }
 .cv-insight h2 { margin-bottom:6px; font-size:var(--fs-body); }
 .cv-insight p { margin:0; line-height:1.6; color:var(--text-0); overflow-wrap:anywhere; }
 .cv-page { line-height:1.6; color:var(--text-0); white-space:pre-wrap; overflow-wrap:anywhere; }
 .cv-page span { display:block; margin:20px 0 6px; padding-top:12px; border-top:1px solid var(--line); font-size:var(--fs-label); color:var(--text-2); }
 .cv-page:first-of-type span { margin-top:0; padding-top:0; border:none; }
-.cv-doc { margin-top:20px; }
+.cv-doc { width:100%; min-height:48px; margin-top:20px; font-size:var(--fs-body); }
 .cv-page + .hm-btn { margin-top:20px; }
 .cv-missing p { margin:0 0 12px; color:var(--text-1); }
 .cv-edit { margin-top:20px; }
 .cv-error { margin:0 0 8px; color:var(--danger-text); }
 
 .cv-tags { display:flex; flex-wrap:wrap; gap:8px; }
-.tagchip, .tag-new { display:inline-flex; align-items:center; max-width:100%; min-height:32px; border:1px solid var(--line-2); border-radius:22px; font-size:var(--fs-small); color:var(--text-0); }
-.tagchip { padding-left:12px; overflow-wrap:anywhere; background:var(--bg-3); }
+.tagchip, .tag-new { display:inline-flex; align-items:center; max-width:100%; min-height:34px; gap:0; font-size:var(--fs-small); color:var(--text-0); }
+.tagchip { padding:0 0 0 14px; overflow-wrap:anywhere; }
 .tagx { flex:none; width:30px; height:30px; display:grid; place-items:center; border:none; border-radius:50%; background:none; color:var(--text-2); cursor:pointer; }
-.tagx:hover { color:var(--text-0); background:var(--bg-4); }
-.tag-new { border-style:dashed; }
-.tag-new:focus-within { border-style:solid; border-color:var(--honey); }
-.tag-new input { width:140px; min-width:0; height:30px; padding:0 0 0 14px; border:none; outline:none; background:none; color:var(--text-0); }
+.tagx:hover { color:var(--text-0); background:var(--line); }
+.tag-new { padding:0; }
+.tag-new input { flex:none; width:140px; min-height:32px; padding-left:14px; }
 
 .cv-details { margin-top:32px; border-top:1px solid var(--line); }
 .cv-details summary { display:flex; align-items:center; justify-content:space-between; min-height:56px; list-style:none; cursor:pointer; }
 .cv-details summary::-webkit-details-marker { display:none; }
 .cv-details[open] summary svg { transform:rotate(180deg); }
-.cv-skeleton div { height:32px; margin-bottom:16px; border-radius:8px; background:var(--bg-3); animation:cv-pulse 1.4s ease-in-out infinite; }
+.cv-skeleton div { height:32px; margin-bottom:16px; border-radius:var(--radius-sm); background:var(--line); animation:cv-pulse 1.4s ease-in-out infinite; }
 .cv-skeleton div:last-child { height:160px; }
 @keyframes cv-pulse { 50% { opacity:.45; } }
-:is(.cv-icon, .tagx, .cv-pop button, .cv-details summary):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+:is(.cv-icon, .tagx, .cv-pop button, .cv-details summary):focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 .cv-pop button:focus-visible { outline-offset:-2px; }
 
 @media (max-width: 959px) {
-  .cell-overlay { padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  .cell-overlay { border:none; border-radius:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
   .cv-head { padding:0 8px 0 4px; }
   .cv-inner { padding:20px 24px calc(48px + env(safe-area-inset-bottom)); }
 }
@@ -372,8 +368,8 @@ section h2 { margin:0 0 12px; }
 @media (pointer:coarse) {
   .cv-icon, .tagx { width:var(--tap); height:var(--tap); }
   .cv-pop button { min-height:var(--tap); }
-  .tagchip, .tag-new { min-height:46px; border-radius:23px; }
-  .tag-new input { height:44px; width:170px; }
+  .tagchip, .tag-new { min-height:46px; }
+  .tag-new input { min-height:var(--tap); width:170px; }
 }
 @media (prefers-reduced-motion:reduce) { .cv-skeleton div { animation:none; } }
 </style>

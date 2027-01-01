@@ -64,9 +64,9 @@ watch(() => reader.open && cellStore.currentId, (id) => {
 <template>
   <v-dialog v-model="reader.open" fullscreen transition="dialog-bottom-transition" persistent>
     <div class="reader-shell" v-if="cellStore.current">
-      <header>
+      <header class="glass">
         <v-btn icon="mdi-arrow-left" variant="text" :aria-label="t('reader.back')" @click="requestClose()" />
-        <v-tabs v-model="reader.activeTab" color="var(--honey-text)">
+        <v-tabs v-model="reader.activeTab" color="var(--on-honey)">
           <v-tab value="info">{{ t('reader.info') }}</v-tab>
           <v-tab v-for="(a, i) in attachments" :key="a.id" :value="a.id" :title="a.title"><span class="tab-label">{{ tabLabel(a, i) }}</span></v-tab>
         </v-tabs>
@@ -81,7 +81,7 @@ watch(() => reader.open && cellStore.currentId, (id) => {
           :filename="filenameOf(reader.activeTab)"
         />
         <EmlTab v-else-if="kindOf(reader.activeTab) === 'eml'" :url="urlOf(reader.activeTab)" />
-        <div v-else-if="kindOf(reader.activeTab) === 'other'" class="download-fallback">
+        <div v-else-if="kindOf(reader.activeTab) === 'other'" class="download-fallback glass">
           <p>{{ filenameOf(reader.activeTab) }}</p>
           <a class="hm-btn primary download-btn" :href="urlOf(reader.activeTab)" download>{{ t('reader.download') }}</a>
         </div>
@@ -91,22 +91,29 @@ watch(() => reader.open && cellStore.currentId, (id) => {
 </template>
 
 <style scoped>
-.reader-shell { position:fixed; inset:0; background:var(--bg-1); color:var(--text-0); display:flex; flex-direction:column;
+.reader-shell { position:fixed; inset:0; background:var(--dust), var(--sky); color:var(--text-0); display:flex; flex-direction:column;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-header { display:flex; align-items:center; gap:4px; padding:2px 16px 2px 4px; background:var(--bg-2); border-bottom:1px solid var(--line); }
-.v-tabs { flex:0 1 auto; min-width:0; }
-.v-tab { color:var(--text-1); letter-spacing:0; text-transform:none; }
+header { flex:none; display:flex; align-items:center; gap:4px; margin:var(--gap) var(--gap) 0; padding:4px 20px 4px 4px; border-radius:var(--pill); }
+/* The tabs look like .hm-seg. */
+.v-tabs { flex:0 1 auto; min-width:0; height:48px; padding:1px 3px; overflow:hidden; border:1px solid var(--glass-line); border-radius:var(--pill); background:var(--field); }
+.v-tab { height:44px; min-width:0; padding:0 18px; border-radius:var(--pill); color:var(--text-1); font-weight:600; letter-spacing:0; text-transform:none; }
+.v-tab.v-tab--selected { background:var(--grad-action) border-box var(--honey); color:var(--on-honey); }
+.v-tab :deep(.v-tab__slider) { display:none; }
+.v-tab:focus-visible { outline:2px solid var(--honey-text); outline-offset:-3px; }
+.v-tab--selected:focus-visible { outline-color:var(--on-honey); outline-offset:-5px; }
 .tab-label { max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .reader-title { flex:1; min-width:0; margin-left:16px; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  font-size:var(--fs-small); color:var(--text-2); }
+  font-size:var(--fs-small); color:var(--text-1); }
 /* position:relative makes this the containing block for DocumentViewer's absolutely-
    positioned .dv (inset:0). Without it, .dv resolves to the fixed .reader-shell and paints
    over the header, hiding the back button + tabs. */
 .reader-body { position:relative; flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding:0 20px env(safe-area-inset-bottom); }
 .download-btn { margin-top:16px; }
-.download-fallback { padding:64px 0; text-align:center; overflow-wrap:anywhere; }
+.download-fallback { max-width:440px; margin:64px auto; padding:32px 24px; text-align:center; overflow-wrap:anywhere; }
 @media (max-width: 959px) {
   .reader-title { display:none; }
-  .reader-body { padding-inline:16px; }
+  .reader-body { padding-inline:var(--gap); }
+  header { padding-right:4px; }
 }
+@media (forced-colors:active) { .reader-shell { background:Canvas; } .v-tab--selected { outline:2px solid Highlight; outline-offset:-3px; } }
 </style>

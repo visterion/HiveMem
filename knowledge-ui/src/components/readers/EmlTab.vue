@@ -3,6 +3,7 @@ import { ref, computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PostalMime from 'postal-mime'
 import { usePrefsStore } from '../../stores/prefs'
+import { hasEmoji } from '../../composables/cellText'
 import { mailDocument } from './mailDocument'
 
 const props = defineProps<{ url: string }>()
@@ -46,12 +47,12 @@ const recipients = computed(() => (parsed.value?.to ?? []).map((r: any) => r.add
 </script>
 
 <template>
-  <article class="eml">
+  <article class="eml glass">
     <p v-if="err" class="eml-error" role="alert">{{ t('reader.eml.parseError') }}<small>{{ err }}</small></p>
     <div v-else-if="!parsed" class="eml-loading"><v-progress-circular indeterminate :aria-label="t('common.loading')" /></div>
     <template v-else>
       <header>
-        <h1>{{ parsed.subject || t('reader.eml.noSubject') }}</h1>
+        <h1 :class="{ 'grad-title': !hasEmoji(parsed.subject ?? '') }">{{ parsed.subject || t('reader.eml.noSubject') }}</h1>
         <dl>
           <dt>{{ t('reader.eml.from') }}</dt><dd>{{ parsed.from?.address }}</dd>
           <template v-if="recipients"><dt>{{ t('reader.eml.to') }}</dt><dd>{{ recipients }}</dd></template>
@@ -70,12 +71,13 @@ const recipients = computed(() => (parsed.value?.to ?? []).map((r: any) => r.add
 </template>
 
 <style scoped>
-.eml { max-width:780px; min-height:100%; margin:0 auto; padding:24px 0; display:flex; flex-direction:column; gap:16px; color:var(--text-0); }
+.eml { max-width:828px; min-height:calc(100% - 2 * var(--gap)); margin:var(--gap) auto; padding:24px; display:flex; flex-direction:column; gap:16px; color:var(--text-0); }
 h1 { font-family:var(--font-display); font-size:var(--fs-h2); line-height:1.25; margin:0 0 12px; overflow-wrap:anywhere; }
 dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 12px; margin:0; font-size:var(--fs-small); }
 dt { color:var(--text-2); }
 dd { margin:0; color:var(--text-1); overflow-wrap:anywhere; }
 .body-frame { width:100%; min-height:320px; flex:1; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-2); }
+@media (max-width: 599px) { .eml { padding:18px 14px 14px; } }
 .eml-loading { flex:1; display:grid; place-items:center; color:var(--honey-text); }
 .eml-error { margin:auto; text-align:center; color:var(--danger-text); }
 .eml-error small { display:block; margin-top:4px; font-size:var(--fs-small); color:var(--text-2); }

@@ -19,8 +19,8 @@ const rows = computed(() => KEYS.map(k => ({ k, label: t(`inspector.sig_${k}`), 
 .signals { display:flex; flex-direction:column; gap:10px; }
 .sig { display:grid; grid-template-columns:100px 1fr 44px; align-items:center; gap:10px; font-size:var(--fs-small); }
 .sig .lbl { color:var(--text-1); }
-.sig .track { display:block; height:6px; border-radius:4px; background:var(--line-2); overflow:hidden; }
+.sig .track { display:block; height:6px; border-radius:var(--pill); background:var(--line-2); overflow:hidden; }
 /* display:block: width and height do nothing on an inline span, and every bar looked empty. */
-.sig .fill { display:block; height:100%; border-radius:4px; background:var(--honey); }
+.sig .fill { display:block; height:100%; border-radius:var(--pill); background:var(--grad-action) var(--honey); }
 .sig .val { font-variant-numeric:tabular-nums; color:var(--text-1); text-align:right; }
 </style>

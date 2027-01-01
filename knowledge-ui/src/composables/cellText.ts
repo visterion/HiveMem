@@ -78,6 +78,9 @@ export function rowSnippet(c: TextCell, query: string): string {
   return summary === cellTitle(c) ? '' : summary
 }
 
+/** The gradient fill of a title would turn an emoji into a flat silhouette. */
+export const hasEmoji = (text: string): boolean => /\p{Extended_Pictographic}/u.test(text)
+
 export interface TextPart { text: string; hit: boolean }
 
 /** Splits a text at the words of the query so the template can mark them. */

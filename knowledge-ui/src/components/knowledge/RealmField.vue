@@ -30,7 +30,7 @@ defineExpose({ focus: () => input.value?.focus() })
   <div class="rf">
     <label :for="id" class="rf-label">{{ label }}</label>
     <input
-      :id="id" ref="input" v-model="model" :list="`${id}-list`" :data-test="test" class="rf-input" :disabled="disabled" autocomplete="off"
+      :id="id" ref="input" v-model="model" :list="`${id}-list`" :data-test="test" class="rf-input hm-field" :disabled="disabled" autocomplete="off"
       autocapitalize="off" spellcheck="false" :placeholder="t('editor.realmPlaceholder')"
       :aria-invalid="error ? 'true' : undefined" :aria-describedby="error || isNew ? `${id}-hint` : undefined"
     />
@@ -43,13 +43,10 @@ defineExpose({ focus: () => input.value?.focus() })
 <style scoped>
 .rf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rf-label { font-size: var(--fs-small); font-weight: 500; color: var(--text-1); }
-.rf-input { width: 100%; min-height: 40px; padding: 8px 12px; background: var(--bg-0); color: var(--text-0);
-  border: 1px solid var(--line-2); border-radius: 8px; font-size: var(--fs-small); }
-.rf-input:focus { outline: 2px solid var(--honey); outline-offset: -1px; }
+.rf-input { width: 100%; }
 .rf-input:disabled { opacity: .6; }
 .rf-input::-webkit-calendar-picker-indicator { opacity: .6; }
 .rf-input[aria-invalid] { border-color: var(--danger); }
 .rf-hint { margin: 0; font-size: var(--fs-label); line-height: 1.4; color: var(--text-2); }
 .rf-hint.error { color: var(--danger-text); }
-@media (pointer:coarse) { .rf-input { min-height: var(--tap); } }
 </style>

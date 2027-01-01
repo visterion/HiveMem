@@ -54,11 +54,11 @@ onBeforeUnmount(() => {
 <template>
   <div :class="['ds-overlay', { alert }]" :style="visibleArea" @pointerdown="onPointerdown" @click.self="onBackdropClick">
     <div
-      ref="panel" class="ds-panel" :role="alert ? 'alertdialog' : 'dialog'" aria-modal="true"
+      ref="panel" class="ds-panel glass" :role="alert ? 'alertdialog' : 'dialog'" aria-modal="true"
       :aria-labelledby="titleId" tabindex="-1" :style="{ '--ds-width': `${width}px` }" @keydown.tab="trapTab"
     >
       <header class="ds-head">
-        <h2 :id="titleId" class="ds-title">{{ title }}</h2>
+        <h2 :id="titleId" class="ds-title grad-title">{{ title }}</h2>
         <button
           v-if="!alert" type="button" class="ds-close" :data-test="closeTest" :disabled="closeDisabled"
           :aria-label="t('common.close')" :title="t('common.close')" @click="emit('close')"
@@ -77,24 +77,24 @@ onBeforeUnmount(() => {
   background: rgba(4, 7, 24, .6); }
 .ds-overlay.alert { z-index: 70; }
 .ds-panel { width: min(var(--ds-width), 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column;
-  background: var(--bg-1); color: var(--text-1); border: 1px solid var(--line-2); border-radius: var(--radius);
-  box-shadow: var(--shadow-2); outline: none; overflow: hidden; }
+  color: var(--text-1); box-shadow: var(--shadow-2); outline: none; overflow: hidden; }
 .ds-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 16px 12px 24px; }
-.ds-title { font-family: var(--font-display); font-size: var(--fs-h3); font-weight: 600; line-height: 1.3; margin: 0; color: var(--text-0); }
-.ds-close { flex: none; width: 36px; height: 36px; display: grid; place-items: center; background: none; border: 0;
-  border-radius: 8px; color: var(--text-2); cursor: pointer; }
-.ds-close:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
+.ds-title { font-family: var(--font-display); font-size: var(--fs-h2); font-weight: 600; line-height: 1.25; margin: 0; color: var(--text-0); overflow-wrap: anywhere; }
+.ds-close { flex: none; width: 40px; height: 40px; display: grid; place-items: center; background: none; border: 1px solid var(--line-2);
+  border-radius: 50%; color: var(--text-2); cursor: pointer; }
+.ds-close:hover:not(:disabled) { background: var(--line); color: var(--text-0); }
 .ds-close:disabled { opacity: .4; cursor: default; }
-.ds-close:focus-visible { outline: 2px solid var(--honey); outline-offset: 1px; }
+.ds-close:focus-visible { outline: 2px solid var(--honey-text); outline-offset: 1px; }
 .ds-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; --ds-pad: 24px; padding: 4px 24px var(--ds-pad); display: flex; flex-direction: column; gap: 16px; }
-.ds-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px 20px; }
+.ds-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 24px 20px; }
 .alert .ds-head { padding: 24px 24px 8px; }
+.alert .ds-title { font-size: var(--fs-h3); }
 .alert .ds-body { --ds-pad: 12px; }
 @media (max-width: 599px), (max-height: 500px) {
   .ds-overlay:not(.alert) { padding: 0; }
   .ds-overlay:not(.alert) .ds-panel { width: 100%; height: 100%; border: 0; border-radius: 0;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  .ds-overlay:not(.alert) .ds-head { padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+  .ds-overlay:not(.alert) .ds-head { padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); }
   .ds-overlay:not(.alert) .ds-body { --ds-pad: 16px; padding: 16px; }
   .ds-overlay:not(.alert) .ds-foot { padding: 12px 16px; border-top: 1px solid var(--line); }
 }

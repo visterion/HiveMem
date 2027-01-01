@@ -46,7 +46,7 @@ useEscapeLayer(close, open)
 </template>
 
 <style scoped>
-.panel { border:1px solid var(--glass-line); border-top-color:var(--glass-edge); background:var(--grad-panel) border-box;
+.panel { border:1px solid var(--glass-line); border-top-color:var(--glass-edge); background:var(--grad-panel) border-box var(--bg-1);
   display:flex; flex-direction:column; min-height:0; overflow:hidden; }
 .panel.docked { grid-column:2; width:var(--panel-w); margin:var(--gap) 0 var(--gap) var(--gap); border-radius:var(--radius);
   box-shadow:var(--shadow-1); z-index:20; }

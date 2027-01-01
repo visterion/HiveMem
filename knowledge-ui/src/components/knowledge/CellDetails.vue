@@ -70,7 +70,7 @@ async function showGraph() {
 .cd-why summary { display:flex; align-items:center; justify-content:space-between; min-height:44px; cursor:pointer;
   list-style:none; font-size:var(--fs-small); font-weight:500; color:var(--text-0); }
 .cd-why summary::-webkit-details-marker { display:none; }
-.cd-why summary:focus-visible { outline:2px solid var(--honey); outline-offset:2px; border-radius:6px; }
+.cd-why summary:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; border-radius:6px; }
 .cd-why[open] summary svg { transform:rotate(180deg); }
 .cd-why > div { padding:4px 0 16px; }
 </style>

@@ -78,14 +78,14 @@ const theme = EditorView.theme({
   '.cm-line': { padding: '0 16px 0 12px' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--honey)', borderLeftWidth: '2px' },
   '.cm-placeholder': { color: 'var(--text-2)' },
-  '.cm-gutters': { backgroundColor: 'var(--bg-1)', color: 'var(--text-2)', borderRight: '1px solid var(--line)' },
+  '.cm-gutters': { backgroundColor: 'var(--field)', color: 'var(--text-2)', borderRight: '1px solid var(--line)' },
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--honey-dim)' },
   '.cm-activeLineGutter': { color: 'var(--text-0)' },
   '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
     { backgroundColor: 'var(--honey-glow)' },
   '.cm-selectionMatch': { backgroundColor: 'var(--honey-dim)' },
   '.cm-panels': { backgroundColor: 'var(--bg-1)', color: 'var(--text-1)', borderColor: 'var(--line)' },
-  '.cm-textfield': { backgroundColor: 'var(--bg-0)', color: 'var(--text-0)', borderColor: 'var(--line-2)' },
+  '.cm-textfield': { backgroundColor: 'var(--field)', color: 'var(--text-0)', borderColor: 'var(--field-line)' },
   '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--bg-3)', color: 'var(--text-0)', borderColor: 'var(--line-2)' },
 })
 
@@ -150,25 +150,25 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ce { display: flex; flex-direction: column; gap: 12px; padding-bottom: var(--ce-covered); }
-.ce-cm { flex: 1 0 auto; display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 10px;
-  overflow: hidden; background: var(--bg-0); }
-.ce-cm:focus-within { border-color: var(--honey); box-shadow: 0 0 0 1px var(--honey); }
+.ce-cm { flex: 1 0 auto; display: flex; flex-direction: column; border: 1px solid var(--field-line); border-radius: var(--radius-sm);
+  overflow: hidden; background: var(--field); }
+.ce-cm:focus-within { border-color: var(--honey-text); box-shadow: 0 0 0 1px var(--honey-text); }
 .ce-cm :deep(.cm-editor) { flex: 1 0 auto; max-height: 52vh; font-size: 14px; }
 /* On the content, so the whole area takes a click and the gutter reaches the bottom. */
 .ce-cm :deep(:is(.cm-content, .cm-gutter)) { min-height: 240px; }
 /* CodeMirror's own highlight colours are made for white paper; keep weight and slant only. */
 .ce-cm :deep(.cm-line span) { color: inherit; text-decoration: none; }
 .ce-cm :deep(.cm-line .cm-placeholder) { color: var(--text-2); }
-.ce-diff { border: 1px solid var(--line); border-radius: 10px; padding: 8px 0; background: var(--bg-0); max-height: 30vh; overflow: auto; }
+.ce-diff { border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 8px 0; background: var(--field); max-height: 30vh; overflow: auto; }
 .ce-line { margin: 0; font-family: var(--font-mono); font-size: var(--fs-label); line-height: 1.5; white-space: pre-wrap;
   overflow-wrap: anywhere; padding: 0 12px; }
 .ce-line.add { background: rgba(80, 200, 120, .10); color: var(--good-text); }
 .ce-line.del { background: rgba(230, 90, 90, .10); color: var(--danger-text); }
 .ce-line.context { color: var(--text-2); }
-/* Reaches over the dialog's bottom padding (--ds-pad) and the editor's focus ring, so no text
-   shows below or beside it. */
+/* Reaches over the dialog's padding (--ds-pad) and the editor's focus ring, so no text shows below
+   or beside it; in a dialog it is the foot of the whole panel. */
 .ce-bar { position: sticky; bottom: calc(var(--ce-covered) - var(--ds-pad, 0px)); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-  margin: 0 -2px calc(-1 * var(--ds-pad, 0px)); padding: 8px 2px max(8px, var(--ds-pad, 0px)); background: var(--bg-1); }
+  margin: 0 calc(-1 * var(--ds-pad, 2px)) calc(-1 * var(--ds-pad, 0px)); padding: 10px var(--ds-pad, 2px) max(8px, var(--ds-pad, 0px)); border-top: 1px solid var(--line); background: var(--glass-end); }
 .ce-changes { display: flex; align-items: center; gap: 8px; }
 .ce-stat { display: inline-flex; gap: 8px; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 .ce-stat .add { color: var(--good-text); }

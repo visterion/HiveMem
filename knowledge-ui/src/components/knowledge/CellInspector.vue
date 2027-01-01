@@ -26,9 +26,9 @@ const cell = computed(() => cellStore.current?.cell ?? null)
 
 <style scoped>
 .inspector { grid-column:4; width:min(var(--inspector-w), 296px); margin:var(--gap); border:1px solid var(--glass-line);
-  border-top-color:var(--glass-edge); border-radius:var(--radius); background:var(--grad-panel) border-box; box-shadow:var(--shadow-1); z-index:20; min-height:0; overflow-y:auto; padding:18px 20px 28px; }
+  border-top-color:var(--glass-edge); border-radius:var(--radius); background:var(--grad-panel) border-box var(--bg-1); box-shadow:var(--shadow-1); z-index:20; min-height:0; overflow-y:auto; padding:18px 20px 28px; }
 .insp-title { margin:0 0 20px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.3; color:var(--text-0); }
-.skeleton-line { height:40px; margin-bottom:16px; border-radius:6px; background:var(--bg-3); animation:insp-pulse 1.4s ease-in-out infinite; }
+.skeleton-line { height:40px; margin-bottom:16px; border-radius:var(--radius-sm); background:var(--line); animation:insp-pulse 1.4s ease-in-out infinite; }
 @keyframes insp-pulse { 50% { opacity:.5; } }
 @media (prefers-reduced-motion:reduce) { .skeleton-line { animation:none; } }
 </style>

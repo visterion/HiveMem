@@ -15,7 +15,7 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="vt">
+  <div class="vt glass">
     <div v-if="pageCount > 1" class="vt-group" data-test="vt-pages">
       <button class="vt-btn" data-test="vt-prev" :disabled="page <= 1" :title="t('reader.viewer.prevPage')" :aria-label="t('reader.viewer.prevPage')" @click="$emit('prev')">‹</button>
       <span class="vt-pageno">{{ page }} / {{ pageCount }}</span>
@@ -38,38 +38,16 @@ const { t } = useI18n()
 </template>
 
 <style scoped>
-.vt {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 10px;
-  background: var(--bg-1);
-  border-bottom: 1px solid var(--line);
-  color: var(--text-1);
-  font-size: 13px;
-}
-.vt-group { display: flex; align-items: center; gap: 6px; }
-.vt-btn {
-  min-width: 44px; min-height: 44px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: none; border: none; color: inherit; cursor: pointer;
-  font-size: 18px; border-radius: 8px;
-}
-.vt-btn:hover:not(:disabled) { background: var(--bg-3); }
-.vt-btn:disabled { opacity: .4; cursor: default; }
-.vt-btn:focus-visible { outline: 2px solid var(--honey-text); outline-offset: -2px; }
-.vt-pageno, .vt-pct { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
-.vt-dl {
-  margin-left: auto;
-  min-width: 40px; min-height: 40px;
-  border: 1px solid var(--line);
-  color: var(--text-2);
-}
-.vt-dl:hover { background: var(--bg-3); color: var(--text-1); border-color: var(--honey); }
+.vt { flex:none; align-self:center; display:flex; align-items:center; gap:10px; max-width:calc(100% - 16px); margin:var(--gap) 0; padding:3px 6px;
+  border-radius:var(--pill); color:var(--text-1); font-size:var(--fs-small); }
+.vt-group { display:flex; align-items:center; gap:2px; }
+.vt-btn { min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center; border:none; border-radius:50%;
+  background:none; color:var(--text-0); font-size:18px; cursor:pointer; }
+.vt-btn:hover:not(:disabled) { background:var(--line); }
+.vt-btn:disabled { opacity:.4; cursor:default; }
+.vt-btn:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
+.vt-pageno, .vt-pct { min-width:52px; text-align:center; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.vt-dl { color:var(--honey-text); }
 .vt-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-@media (max-width: 700px) {
-  .vt { gap: 8px; padding: 4px 6px; }
-  .vt-pageno, .vt-pct { min-width: 48px; font-size: 12px; }
-}
-@media (pointer:coarse) { .vt-dl { min-width: var(--tap); min-height: var(--tap); } }
+@media (max-width: 400px) { .vt { max-width:100%; gap:0; padding-inline:2px; } .vt-group { gap:0; } .vt-pageno, .vt-pct { min-width:36px; font-size:var(--fs-label); } }
 </style>

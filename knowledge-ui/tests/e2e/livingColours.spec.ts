@@ -119,6 +119,53 @@ for (const theme of ['dark', 'light'] as const) {
       expect(cut).toEqual([])
     })
 
+    test('search at 320px: heading, sorting and filter are whole with a filter in use', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 700 })
+      await gotoMock(page, theme, '/')
+      await page.locator('[data-test="realm-chip"]').first().click()
+      await expect(page.locator('.sr-tools .sort-btn')).toBeVisible()
+      const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sr-scroll, .sr-count, .sr-tools button, .row')]
+        .filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > innerWidth).map((el) => el.className))
+      expect(cut).toEqual([])
+    })
+
+    test('the question about a draft keeps both buttons whole at 320px', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 700 })
+      await gotoMock(page, theme, '/')
+      await page.locator('[data-test="reader-new"]').first().click()
+      await page.locator('[data-test="new-cell-topic"]').fill('synthetic topic')
+      await page.locator('[data-test="new-cell-close"]').click()
+      const panel = (await page.locator('[data-test="discard-draft"] .ds-panel').boundingBox())!
+      for (const button of ['discard-confirm', 'discard-keep']) {
+        const box = (await page.locator(`[data-test="${button}"]`).boundingBox())!
+        expect(box.x, button).toBeGreaterThanOrEqual(panel.x + 8)
+        expect(box.x + box.width, button).toBeLessThanOrEqual(panel.x + panel.width - 8)
+      }
+    })
+
+    test('an opened cell floats on the sky, with the list out of sight behind it', async ({ page }) => {
+      await page.setViewportSize({ width: 1100, height: 800 })
+      await gotoMock(page, theme, '/')
+      const row = page.locator('.stage-results .row').nth(1)
+      await row.click()
+      const cell = page.locator('.cell-overlay')
+      expect(await cell.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient')
+      await expect(row).toBeHidden()
+      await page.keyboard.press('Escape')
+      await expect(cell).toHaveCount(0)
+      await expect(row).toBeFocused()
+    })
+
+    test('forced colours: cell and dialog are opaque', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.emulateMedia({ forcedColors: 'active' })
+      await gotoMock(page, theme, '/?cell=doc-contract-001')
+      await page.locator('[data-test="reader-new"]').first().click()
+      for (const box of ['.cell-overlay', '.ds-panel']) {
+        expect(await page.locator(box).evaluate((el) => getComputedStyle(el).backgroundColor), box).toMatch(/^rgb\(/)
+      }
+    })
+
     test('the Queen tabs fade where more of them wait, and never over the chosen or focused one', async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 700 })
       await gotoMock(page, theme, '/queen')

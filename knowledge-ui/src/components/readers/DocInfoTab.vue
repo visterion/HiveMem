@@ -8,7 +8,8 @@ import { useReaderStore } from '../../stores/reader'
 import type { DocumentRow } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { docName } from '../../api/cellLabel'
-import { formatDay } from '../../composables/cellText'
+import { formatDay, hasEmoji } from '../../composables/cellText'
+import { realmColorFor } from '../../composables/realmMeta'
 import MarkdownTab from './MarkdownTab.vue'
 import HmIcon from '../shell/HmIcon.vue'
 import { isDocumentCell, splitPages } from './attachmentTabs'
@@ -189,12 +190,12 @@ async function approve() {
 </script>
 
 <template>
-  <div v-if="cell" class="dinfo">
+  <div v-if="cell" class="dinfo glass">
     <header class="di-head">
-      <h1 class="di-title">{{ docName(cell) }}</h1>
+      <h1 :class="['di-title', { 'grad-title': !hasEmoji(docName(cell)) }]">{{ docName(cell) }}</h1>
       <div class="di-chips">
-        <span v-if="cell.realm" class="chip">{{ cell.realm }}</span>
-        <span v-if="status" :class="['chip', status]" data-test="di-status">{{ statusLabel }}</span>
+        <span v-if="cell.realm" class="chip hm-chip"><span class="hm-dot" :style="{ background: realmColorFor(cell.realm) }" />{{ cell.realm }}</span>
+        <span v-if="status" :class="['chip', 'hm-chip', status]" data-test="di-status">{{ statusLabel }}</span>
       </div>
     </header>
 
@@ -255,7 +256,7 @@ async function approve() {
         <button class="hm-btn" data-test="di-tag-undo" @click="undoInline">{{ t('reader.undo') }}</button>
       </div>
       <div v-if="tags.length" class="di-tags">
-        <span v-for="tag in tags" :key="tag" data-test="di-tag" :class="['chip', { editing: editingTags }]">
+        <span v-for="tag in tags" :key="tag" data-test="di-tag" :class="['chip', 'hm-chip', { editing: editingTags }]">
           {{ tag }}
           <button
             v-if="editingTags"
@@ -270,7 +271,7 @@ async function approve() {
       <p v-else class="di-none">{{ t('reader.noTags') }}</p>
       <form v-if="editingTags" class="di-tag-form" data-test="di-tag-form" @submit.prevent="addTag">
         <input
-          ref="tagInput" v-model="newTags" type="text" data-test="di-tag-input"
+          ref="tagInput" class="hm-field" v-model="newTags" type="text" data-test="di-tag-input"
           :placeholder="t('reader.newTag')" :aria-label="t('reader.newTag')"
           autocapitalize="off" autocomplete="off"
         >
@@ -300,18 +301,17 @@ async function approve() {
 </template>
 
 <style scoped>
-.dinfo { max-width:720px; margin:0 auto; padding:32px 0 64px; display:flex; flex-direction:column; gap:28px; color:var(--text-0); }
+.dinfo { max-width:784px; margin:20px auto 40px; padding:28px 32px 36px; display:flex; flex-direction:column; gap:28px; color:var(--text-0); }
 .di-head { display:flex; flex-direction:column; gap:10px; }
 .di-title { font-family:var(--font-display); font-size:var(--fs-h2); line-height:1.25; margin:0; overflow-wrap:anywhere; }
 .di-chips, .di-tags { display:flex; flex-wrap:wrap; gap:8px; }
-.chip { display:inline-flex; align-items:center; max-width:100%; font-size:var(--fs-small); line-height:1.4; padding:3px 10px; border-radius:7px;
-  background:var(--bg-3); color:var(--text-1); border:1px solid var(--line-2); overflow-wrap:anywhere; }
+.chip { min-height:30px; font-size:var(--fs-small); overflow-wrap:anywhere; }
 .chip.committed { color:var(--good-text); border-color:var(--good); }
 .chip.pending { color:var(--honey-text); border-color:var(--honey); }
 .chip.rejected { color:var(--danger-text); border-color:var(--danger); }
-.chip.editing { padding:0 0 0 12px; color:var(--text-0); }
+.chip.editing { gap:2px; padding:0 0 0 14px; color:var(--text-0); }
 
-:is(.di-tag-del, .di-tag-form input):focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
+.di-tag-del:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 
 .di-approve, .di-text-toggle { align-self:flex-start; }
 .di-h-row .quiet { margin-right:-8px; }
@@ -328,30 +328,29 @@ async function approve() {
 .meta-grid dt { color:var(--text-2); }
 .meta-grid dd { margin:0; overflow-wrap:anywhere; }
 .conf { display:flex; align-items:center; gap:10px; font-variant-numeric:tabular-nums; }
-.conf-track { width:96px; height:5px; border-radius:3px; background:var(--line-2); overflow:hidden; }
-.conf-fill { display:block; height:100%; background:var(--honey); }
+.conf-track { width:96px; height:6px; border-radius:var(--pill); background:var(--line-2); overflow:hidden; }
+.conf-fill { display:block; height:100%; border-radius:var(--pill); background:var(--grad-action) var(--honey); }
 
 .di-tag-section:focus { outline:none; }
 .di-tag-section:focus-visible { outline:2px solid var(--honey-text); outline-offset:8px; border-radius:var(--radius-sm); }
 .di-undo { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
 .di-undo .hm-btn { flex:none; align-self:center; }
-.di-tag-del { display:grid; place-items:center; width:32px; height:32px; background:none; border:none; border-radius:7px; cursor:pointer; color:var(--text-2); }
+.di-tag-del { display:grid; place-items:center; width:32px; height:32px; background:none; border:none; border-radius:50%; cursor:pointer; color:var(--text-2); }
 .di-tag-del:hover { color:var(--danger-text); }
 .di-tag-form { display:flex; gap:8px; }
-.di-tag-form input { flex:1; min-width:0; height:40px; padding:0 12px; font:var(--fs-body) var(--font-sans); color:var(--text-0);
-  background:var(--bg-2); border:1px solid var(--line-2); border-radius:var(--radius-sm); }
+.di-tag-form { align-items:center; }
+.di-tag-form input { flex:1; }
 .di-none { margin:0; font-size:var(--fs-small); color:var(--text-2); }
 
 .di-text-toggle svg { transition:transform .15s; }
 .di-text-toggle svg.flip { transform:rotate(180deg); }
-.di-pages { background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius-sm); padding:16px; }
+.di-pages { background:var(--field); border:1px solid var(--line); border-radius:var(--radius-sm); padding:16px; }
 .di-page { margin:24px 0 8px; padding-top:16px; border-top:1px solid var(--line-2); font-size:var(--fs-small); font-weight:600; color:var(--text-2); }
 .di-page:first-child { margin-top:0; padding-top:0; border-top:none; }
 .di-plain { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-body); line-height:1.6; }
 
-@media (max-width: 959px) { .dinfo { padding:20px 0 40px; gap:24px; } }
+@media (max-width: 959px) { .dinfo { margin:var(--gap) auto 24px; padding:20px 18px 28px; gap:24px; } }
 @media (pointer:coarse) {
-  .di-tag-form input { min-height:var(--tap); }
   .di-tag-del { width:var(--tap); height:var(--tap); }
 }
 </style>

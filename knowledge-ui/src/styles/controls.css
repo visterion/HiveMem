@@ -3,7 +3,7 @@
 /* Surface for panels, cards and lists. lift: the whole card can be clicked. */
 .glass {
   border:1px solid var(--glass-line); border-top-color:var(--glass-edge); border-radius:var(--radius);
-  background:var(--glass) border-box; box-shadow:var(--shadow-1); color:var(--text-0);
+  background:var(--glass) border-box var(--bg-1); /* the colour is for forced colours, which drop the gradient */ box-shadow:var(--shadow-1); color:var(--text-0);
 }
 .glass.lift { cursor:pointer; transition:box-shadow .16s, border-color .16s; }
 .glass.lift:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
@@ -11,9 +11,14 @@
 @media (hover:hover) { .glass.lift:hover { border-color:var(--line-honey); box-shadow:var(--glow); } }
 
 /* The shape of every honeycomb. */
-.hm-comb, .hm-dot, .toast-mark { --hex:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+:root { --hex:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
 /* Flat little comb in the colour of a realm (set its background), cheap enough for every row of a list. */
 .hm-dot { flex:none; width:11px; height:12.5px; clip-path:var(--hex); }
+/* The same as an open cell: a rim in the realm's colour with light from above. Set --tone, and --comb for its width. */
+.hm-dot.open { position:relative; width:var(--comb, 26px); height:calc(var(--comb, 26px) * 1.14);
+  background:linear-gradient(170deg, color-mix(in srgb, var(--tone) 65%, #FFF), var(--tone) 45%, color-mix(in srgb, var(--tone) 62%, #000)); }
+.hm-dot.open::after { content:''; position:absolute; inset:calc(var(--comb, 26px) * .13); clip-path:var(--hex);
+  background:linear-gradient(170deg, color-mix(in srgb, var(--tone) 22%, var(--field)), color-mix(in srgb, var(--tone) 52%, var(--field))); }
 
 /* Honeycomb around an icon or a letter; lit: the one that is on. Size it with --comb (its width).
    Lit combs are for single marks, not for every row of a list: each one costs a drop-shadow filter. */
@@ -122,6 +127,7 @@ button.hm-chip:focus-visible { outline:2px solid var(--honey-text); outline-offs
 /* Toasts stand above the bottom bar, not on it. --toast-lift: top of a bar the page itself has there. */
 .v-snackbar .v-snackbar__wrapper { margin-bottom:var(--toast-lift, 0px); }
 @media (max-width: 959px) { .v-snackbar .v-snackbar__wrapper { margin-bottom:var(--toast-lift, calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px)); } }
+@media print { .glass { box-shadow:none; } }
 @media (pointer:coarse) { .hm-btn, .hm-seg > button, button.hm-chip { min-height:var(--tap); } }
 @media (prefers-reduced-motion:reduce) { .hm-btn, .hm-seg > button, .hm-chip, .glass.lift { transition:none !important; } }
 /* Gradients are dropped here, so what is chosen needs a line. */

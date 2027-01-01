@@ -93,7 +93,7 @@ async function runImport() {
     <template v-if="!done">
       <label :class="['oi-drop', { disabled: importing }]">
         <input type="file" class="oi-file" accept=".zip,application/zip" data-test="obsidian-file" :disabled="importing" @change="onFile" />
-        <HmIcon name="upload" :size="22" class="oi-icon" />
+        <span class="hm-comb lit"><HmIcon name="upload" :size="22" /></span>
         <span class="oi-droptext">
           <span class="oi-name">{{ fileName || t('editor.importPickZip') }}</span>
           <span v-if="fileName" class="oi-sub">{{ t('editor.importPickOther') }}</span>
@@ -147,13 +147,12 @@ async function runImport() {
 <style scoped>
 .oi-lead { margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--text-1); }
 .oi-drop { position: relative; display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 16px; cursor: pointer;
-  border: 1px dashed var(--line-2); border-radius: 10px; background: var(--bg-0); }
+  border: 1px dashed var(--field-line); border-radius: var(--radius-sm); background: var(--field); --comb: 46px; }
 .oi-drop:hover:not(.disabled) { border-color: var(--honey); }
-.oi-drop:focus-within { outline: 2px solid var(--honey); outline-offset: 2px; }
+.oi-drop:focus-within { outline: 2px solid var(--honey-text); outline-offset: 2px; }
 .oi-drop.disabled { opacity: .6; cursor: default; }
 /* Covers the whole area: a click opens the picker, a dropped file lands in it. */
 .oi-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
-.oi-icon { flex: none; color: var(--honey-text); }
 .oi-droptext { display: flex; flex-direction: column; min-width: 0; }
 .oi-name { font-size: var(--fs-body); font-weight: 500; color: var(--text-0); overflow-wrap: anywhere; }
 .oi-sub { font-size: var(--fs-small); color: var(--text-2); }
@@ -162,8 +161,8 @@ async function runImport() {
   font-variant-numeric: tabular-nums; }
 .oi-heading { grid-column: 1 / -1; font-weight: 600; color: var(--text-0); }
 .oi-progress { display: flex; align-items: center; gap: 12px; }
-.oi-track { flex: 1; height: 8px; border-radius: 4px; background: var(--bg-3); overflow: hidden; }
-.oi-bar { height: 100%; background: var(--honey); border-radius: 4px; transition: width .15s ease; }
+.oi-track { flex: 1; height: 8px; border-radius: var(--pill); background: var(--line-2); overflow: hidden; }
+.oi-bar { height: 100%; background: var(--grad-action) var(--honey); border-radius: var(--pill); transition: width .15s ease; }
 .oi-pct { font-size: var(--fs-small); color: var(--text-1); font-variant-numeric: tabular-nums; }
 .oi-result { display: flex; flex-direction: column; gap: 8px; }
 .oi-done { display: flex; gap: 12px; margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--text-0); }

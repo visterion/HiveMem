@@ -178,12 +178,13 @@ useEventListener(window, 'keydown', async (e: KeyboardEvent) => {
 
 <style scoped>
 .ks { position:absolute; inset:0; }
-.ks-cell { position:absolute; inset:0; z-index:6; }
+.ks-cell { position:absolute; inset:var(--gap); z-index:6; }
+/* The cell floats on the sky, not on the list. */
+@media (max-width: 1279px) { .has-cell .ks-list { visibility:hidden; } }
 @media (min-width: 1280px) {
   .ks.has-cell { display:grid; grid-template:minmax(0, 1fr) / 348px minmax(0, 1fr); }
-  .has-cell .ks-list { border-right:1px solid var(--line); }
-  .ks-cell { position:static; }
+  .ks-cell { position:static; margin:var(--gap) 0; }
 }
 /* A page of its own, over the top bar and the navigation. */
-@media (max-width: 959px) { .ks-cell { position:fixed; z-index:60; } }
+@media (max-width: 959px) { .ks-cell { position:fixed; inset:0; z-index:60; } }
 </style>

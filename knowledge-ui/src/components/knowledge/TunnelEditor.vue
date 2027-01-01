@@ -145,7 +145,7 @@ async function add() {
     <form v-else class="tn-form" @submit.prevent="add">
       <label class="tn-field wide">
         <span>{{ t('knowledge.linkTarget') }}</span>
-        <input ref="field" v-model="query" class="tn-input" data-test="tunnel-search" autocomplete="off" :placeholder="t('knowledge.linkTargetHint')" @input="onSearch" />
+        <input ref="field" v-model="query" class="hm-field" data-test="tunnel-search" autocomplete="off" :placeholder="t('knowledge.linkTargetHint')" @input="onSearch" />
       </label>
       <ul v-if="results.length" class="tn-results" data-test="tunnel-results">
         <li v-for="c in results" :key="c.id"><button type="button" data-test="tunnel-result" @click="pick(c)">
@@ -155,13 +155,13 @@ async function add() {
       <p v-else-if="searched" class="tn-none">{{ t('knowledge.linkNoHits') }}</p>
       <label class="tn-field">
         <span>{{ t('knowledge.linkRelation') }}</span>
-        <select v-model="relation" class="tn-input" data-test="tunnel-relation">
+        <select v-model="relation" class="hm-field tn-select" data-test="tunnel-relation">
           <option v-for="r in RELATIONS" :key="r" :value="r">{{ t(`knowledge.relations.${r}`) }}</option>
         </select>
       </label>
       <label class="tn-field">
         <span>{{ t('knowledge.linkNote') }}</span>
-        <input v-model="note" class="tn-input" data-test="tunnel-note" />
+        <input v-model="note" class="hm-field" data-test="tunnel-note" />
       </label>
       <div class="tn-actions">
         <button type="button" class="hm-btn" @click="closeForm">{{ t('common.cancel') }}</button>
@@ -187,26 +187,25 @@ async function add() {
 .tn-row:disabled .tn-to { color:var(--text-2); }
 .tn-note { grid-column:2; font-size:var(--fs-small); color:var(--text-1); overflow-wrap:anywhere; }
 .tn-all { margin:0 8px 0 -8px; }
-.tn-form { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:20px; border:1px solid var(--line-2); border-radius:var(--radius); }
+.tn-form { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:20px; border:1px solid var(--line-honey); border-radius:var(--radius); }
 .tn-form .tn-none { grid-column:1 / -1; margin:0; }
 .tn-field { min-width:0; display:flex; flex-direction:column; gap:6px; }
 .tn-field.wide, .tn-results, .tn-actions { grid-column:1 / -1; }
 .tn-field span { font-size:var(--fs-small); color:var(--text-1); }
-.tn-input { width:100%; min-height:40px; padding:0 12px; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-0); color:var(--text-0); font-size:var(--fs-body); }
-.tn-input:focus { outline:none; border-color:var(--honey); box-shadow:0 0 0 1px var(--honey); }
-.tn-results { margin:-8px 0 0; padding:4px; list-style:none; max-height:280px; overflow-y:auto; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--bg-0); }
-.tn-results button { display:block; width:100%; min-height:40px; padding:8px 10px; border:none; border-radius:6px; background:none; color:var(--text-0);
+.tn-field .hm-field { width:100%; }
+.tn-results { margin:-8px 0 0; padding:4px; list-style:none; max-height:280px; overflow-y:auto; border:1px solid var(--line-2); border-radius:var(--radius-sm); background:var(--field); }
+.tn-results button { display:block; width:100%; min-height:40px; padding:8px 12px; border:none; border-radius:10px; background:none; color:var(--text-0);
   font-size:var(--fs-small); text-align:left; cursor:pointer; }
 .tn-results :is(span, small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tn-results small { font-size:var(--fs-label); color:var(--text-2); }
-.tn-results button:hover { background:var(--bg-3); }
+.tn-results button:hover { background:var(--line); }
 .tn-actions { display:flex; justify-content:flex-end; gap:8px; }
-:is(.tn-row, .tn-results button):focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+:is(.tn-row, .tn-results button):focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 @media (max-width: 599px) {
   .tn-row { grid-template-columns:1fr; }
   .tn-note { grid-column:1; }
   .tn-form { grid-template-columns:1fr; padding:16px; }
   .tn-actions .hm-btn { flex:1; }
 }
-@media (pointer:coarse) { .tn-input, .tn-results button { min-height:var(--tap); } }
+@media (pointer:coarse) { .tn-results button { min-height:var(--tap); } }
 </style>

@@ -135,15 +135,15 @@ const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: strin
   ['Queen run running', ['--honey-text'], '8% --honey-text', ['--glass', '--bg-1']],
   ['Queen run failed', ['--danger-text'], '8% --danger-text', ['--glass', '--bg-1']],
   ['Snippet highlight', ['--text-0'], '--honey-glow', ['--glass']],
-  ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
+  ['search result, selected', ['--text-0', '--text-1', '--text-2'], '--honey-dim', ['--glass']],
   ['ScansPanel active view', ['--text-0', '--text-2', '--honey-text', '--danger-text'], '--honey-dim', ['--bg-1', '--glass']],
   ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--glass']],
   ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2', '--glass']],
   ['NavMoreSheet current page', ['--text-0', '--text-2'], '--honey-dim', ['--glass']],
   ['chip in use', ['--honey-text'], '--honey-dim', ['--field']],
-  ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1', '--glass']],
-  ['CellEditor added line', ['--good-text'], 'rgba(80, 200, 120, .14)', ['--bg-0', '--bg-1', '--bg-2']],
-  ['CellEditor removed line', ['--danger-text'], 'rgba(230, 90, 90, .14)', ['--bg-0', '--bg-1', '--bg-2']],
+  ['CellEditor current line', ['--text-0', '--text-2'], '--honey-dim', ['--field']],
+  ['CellEditor added line', ['--good-text'], 'rgba(80, 200, 120, .14)', ['--bg-0', '--bg-1', '--bg-2', '--field']],
+  ['CellEditor removed line', ['--danger-text'], 'rgba(230, 90, 90, .14)', ['--bg-0', '--bg-1', '--bg-2', '--field']],
 ]
 
 describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (theme) => {
@@ -165,6 +165,20 @@ describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (them
   })
 })
 
+describe.each(['dark', 'light'] as const)('search results in the %s theme', (theme) => {
+  const t = themes[theme]
+  it('a highlighted word is readable in the selected card too', () => {
+    for (const s of stops(t['--glass'])) {
+      const bg = flatten(t['--honey-glow'], flatten(t['--honey-dim'], s))
+      expect(contrastRatio(t['--text-0'], bg), bg).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+  it('the frame of the selected card reaches 3:1 on the sky, its combs and the card', () => {
+    const points = [...skyPoints(t), ...combPoints(t), ...stops(t['--glass']).map((s) => flatten(t['--honey-dim'], s))]
+    for (const bg of points) expect(contrastRatio(t['--honey-text'], bg), bg).toBeGreaterThanOrEqual(3)
+  })
+})
+
 describe.each(['dark', 'light'] as const)('gradients in the %s theme', (theme) => {
   const t = themes[theme]
   const plain = ['--bg-0', '--bg-1', '--bg-2', '--bg-3'].map((k) => t[k])
@@ -179,6 +193,9 @@ describe.each(['dark', 'light'] as const)('gradients in the %s theme', (theme) =
     for (const s of [...stops(t['--grad-action']), t['--honey'], t['--honey-bright']]) {
       expect(contrastRatio(t['--on-honey'], s), s).toBeGreaterThanOrEqual(4.5)
     }
+  })
+  it('a bar at the bottom of a panel has the colour the glass ends in', () => {
+    expect(t['--glass-end']).toBe(stops(t['--glass']).at(-1))
   })
   it('side panels are glass', () => {
     expect(t['--grad-panel']).toBe('var(--glass)')
