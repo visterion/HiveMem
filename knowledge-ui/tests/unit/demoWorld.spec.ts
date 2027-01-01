@@ -115,6 +115,11 @@ describe('mock backend with the demo world', () => {
     expect(cells.some(c => c.id.startsWith('demo-'))).toBe(false)
   })
 
+  it('says so when the world cannot be loaded', async () => {
+    const broken = new MockApiClient({ latencyMs: [0, 0], loadWorld: () => Promise.reject(new Error('404')) })
+    await expect(broken.call('status')).rejects.toThrow('Mock world could not be loaded')
+  })
+
   it('changes stay in this client', async () => {
     await api.call('add_cell', { content: 'x', realm: 'Birds' })
     const fresh = new MockApiClient({ loadWorld: async () => demoWorld() })

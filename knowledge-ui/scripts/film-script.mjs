@@ -251,7 +251,7 @@ export function installScript({ lead }) {
 
   window.__film = {
     async ready() {
-      await clock.load(() => window.__hive?.input && $('[data-test=graph-full]'))
+      await clock.load('the 3D view with the demo world', () => window.__hive?.input && $('[data-test=graph-full]'))
       $('[data-test=graph-full]').click()
       addOverlay()
       const fonts = ['600 22px Figtree', '400 15px "IBM Plex Sans"', '500 15px "IBM Plex Sans"', '600 15px "IBM Plex Sans"', '700 15px "IBM Plex Sans"']
@@ -265,7 +265,7 @@ export function installScript({ lead }) {
       const draw = hive.picture.draw.bind(hive.picture)
       hive.picture.draw = (...a) => { if (drawing) draw(...a) }
       let settled = 0
-      await clock.load(() => settled++ > 30)
+      await clock.load('the page to settle', () => settled++ > 30)
       await clock.start()
       for (; tick < 0;) await step(false)
     },

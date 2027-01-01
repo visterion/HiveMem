@@ -3,7 +3,11 @@
  * numbers all follow one clock that only moves when `window.__clock.tick()` is called.
  */
 export function installClock() {
-  const real = { setTimeout: window.setTimeout.bind(window), frame: window.requestAnimationFrame.bind(window) }
+  const real = {
+    setTimeout: window.setTimeout.bind(window),
+    frame: window.requestAnimationFrame.bind(window),
+    now: performance.now.bind(performance),
+  }
   const EPOCH = Date.parse('2026-09-20T18:05:00Z')
   /** Later than any loading takes, in ms. */
   const START = 600_000
@@ -76,8 +80,10 @@ export function installClock() {
   window.__clock = {
     get now() { return now },
     /** While the page loads: timers run, but nothing is drawn. The time this takes does not count. */
-    async load(until) {
+    async load(what, until, limit = 60_000) {
+      const end = real.now() + limit
       while (!until()) {
+        if (real.now() > end) throw new Error(`waited ${limit / 1000} s for ${what}`)
         now += 10
         await runTimers()
         moveAnimations()

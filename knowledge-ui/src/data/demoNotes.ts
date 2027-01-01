@@ -198,7 +198,7 @@ const PRODUCT: RealmNotes = {
     },
     {
       name: 'Membership', signal: 'facts', tags: ['members'],
-      points: ['One price, no small print', 'Ends at any time', 'Helpers join for free'],
+      points: ['One price, no small print', 'Cancel at any time', 'Helpers join for free'],
       insight: 'A simple price is easier to trust than a low one.',
       notes: [
         ['One price for the whole year', 'Three levels confused everybody, including us.'],
@@ -243,11 +243,11 @@ const BIRDS: RealmNotes = {
   log: {
     topic: 'Sightings', title: 'Morning count', weeks: 12,
     entries: [
-      'Eleven kinds in twenty minutes, most of them in the hedge.',
+      'Eleven species in twenty minutes, most of them in the hedge.',
       'Fog, so more heard than seen.',
       'First chiffchaff of the year, singing its own name.',
       'Starlings took over the lawn for half an hour.',
-      'Only six kinds; the sparrowhawk sat in the pear tree.',
+      'Only six species; the sparrowhawk sat in the pear tree.',
       'A pair of bullfinches stayed for breakfast.',
     ],
   },
@@ -368,7 +368,7 @@ const GARDEN: RealmNotes = {
         ['Compost in three boxes', 'One fills, one rests, one is used; turned twice a year.'],
         ['Stop digging, start covering', 'Since the beds are covered with leaves, they stay loose by themselves.'],
         ['Clay that learned to drain', 'Three years of compost did what the spade never could.'],
-        ['What the weeds tell', 'Nettles mean plenty of food, so the squash goes there.'],
+        ['What the weeds tell us', 'Nettles mean plenty of food, so the squash goes there.'],
         ['Coffee grounds, but few', 'A handful per square metre, or the seedlings sulk.'],
         ['Leaf mould takes two years', 'A wire ring and patience make the best soil for seeds.'],
       ],
@@ -622,7 +622,7 @@ const PIANO: RealmNotes = {
         ['A lullaby by heart', 'Played for the first time without the sheet on the stand.'],
         ['Ragtime for rainy days', 'The left hand jumps, the right one pretends it is easy.'],
         ['Old pieces come back fast', 'Ten minutes, and the minuet from last year was there.'],
-        ['Duet with my sister', 'We agreed on the tempo after the third cup of tea.'],
+        ['Duet with a friend', 'We agreed on the tempo after the third cup of tea.'],
         ['Pieces for the summer party', 'Four short ones, all in a good mood.'],
       ],
     },

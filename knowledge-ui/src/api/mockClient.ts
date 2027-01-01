@@ -64,7 +64,13 @@ export class MockApiClient implements ApiClient {
   private mediaSeed: MediaItem[] | null = null
 
   constructor({ loadWorld, ...config }: MockConfig = {}) {
-    if (loadWorld) this.arriving = loadWorld().then(world => { this.world = world })
+    if (loadWorld) {
+      this.arriving = loadWorld().then(world => { this.world = world }, cause => {
+        throw new Error('Mock world could not be loaded', { cause })
+      })
+      // Every call reports it; without a call there is nobody to tell.
+      this.arriving.catch(() => {})
+    }
     // In Vitest the real timers still run, but 900 ms per cell makes the streaming
     // tests time out. Use minimal latency when running inside the test runner.
     const isTest = (import.meta.env as unknown as Record<string, string>).MODE === 'test'
