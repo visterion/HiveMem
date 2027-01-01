@@ -19,19 +19,78 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
+/** Where a picture comes from in a mail: an address on the web, also relative to the mail's own <base>. */
+function isRemote(address: string, base?: string): boolean {
+  if (/^\s*[\\/]{2}/.test(address)) return true
+  try {
+    return /^https?:$/.test(new URL(address, base).protocol)
+  } catch {
+    return false
+  }
+}
+
+function hasRemoteCssImage(css: string): boolean {
+  // Remote style sheets and fonts stay blocked, so they are no reason to offer the pictures.
+  const pictures = css.replace(/@import[^;]*;?|@font-face\s*\{[^}]*\}/gi, '')
+  return [...pictures.matchAll(/url\(\s*["']?([^"')]+)|image-set\(\s*["']([^"']+)/gi)].some((m) => isRemote(m[1] ?? m[2]))
+}
+
+/** <param> is as empty and invisible as <link>, but loads nothing and opens no connections. */
+function withoutLinks(html: string): string {
+  return html.replace(/<link(?=[\s/>])/gi, '<param')
+}
+
+/** Whether the mail shows pictures from the web. Parsing with DOMParser loads and runs nothing. */
+export function hasRemoteImages(html?: string | null): boolean {
+  if (!html) return false
+  const doc = new DOMParser().parseFromString(withoutLinks(html), 'text/html')
+  const base = doc.querySelector('base[href]')?.getAttribute('href') ?? undefined
+  for (const el of doc.querySelectorAll('img, source, input, video, image, [background], [style], style')) {
+    const values = ['src', 'poster', 'background', 'xlink:href', ...(el.localName === 'image' ? ['href'] : [])]
+      .map((name) => el.getAttribute(name))
+    const candidates = (el.getAttribute('srcset') ?? '').split(/,\s+|,(?=https?:)/).map((c) => c.trim().split(/\s+/)[0])
+    if ([...values, ...candidates].some((v) => v && isRemote(v, base))) return true
+    if (hasRemoteCssImage(el.localName === 'style' ? el.textContent ?? '' : el.getAttribute('style') ?? '')) return true
+  }
+  return false
+}
+
+export interface MailAttachment { contentId?: string | null; mimeType?: string; content?: unknown }
+
+/** Pictures sent along with the mail are named by "cid:" addresses, which no browser can load. */
+function embedPictures(html: string, attachments: MailAttachment[] = []): string {
+  const pictures = new Map(attachments
+    .filter((a) => a.contentId && /^image\/[\w.+-]+$/i.test(a.mimeType ?? '') && typeof a.content === 'string')
+    .map((a) => [a.contentId!.replace(/^<|>$/g, ''), `data:${a.mimeType};base64,${a.content}`]))
+  if (!pictures.size) return html
+  return html.replace(/\bcid:([^"'()<>\s]+)/gi, (address, id: string) => {
+    let name = id
+    try { name = decodeURIComponent(id) } catch { /* not encoded */ }
+    return pictures.get(name) ?? pictures.get(id) ?? address
+  })
+}
+
 /**
  * Builds the srcdoc of the sandboxed mail iframe.
  * HTML mails are written for a light page (often with fixed dark text colours), so they get light
  * paper in both themes; plain text follows the theme.
  * The referrer meta comes first: WebKit does not apply the iframe's referrerpolicy to requests
  * from inside a srcdoc document, so remote images would learn the app's address.
+ * Nothing is loaded from the web unless remoteImages is set, and then only pictures: opening a mail
+ * must not tell its sender. The policy does not cover connections opened ahead of use, so <link> is made
+ * ineffective and the early name lookup for links is switched off.
  */
-export function mailDocument(mail: { html?: string | null; text?: string | null }, theme: Theme): string {
+export function mailDocument(
+  mail: { html?: string | null; text?: string | null; attachments?: MailAttachment[] }, theme: Theme, remoteImages = false,
+): string {
   const c = MAIL_COLORS[mail.html ? 'light' : theme]
   const body = mail.html
-    ? String(mail.html)
+    ? embedPictures(withoutLinks(String(mail.html)), mail.attachments)
     : `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;margin:0">${escapeHtml(String(mail.text ?? ''))}</pre>`
-  return `<!doctype html><html><head><meta name="referrer" content="no-referrer"><meta charset="utf-8">`
+  return `<!doctype html><html><head><meta name="referrer" content="no-referrer">`
+    + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; `
+    + `img-src data:${remoteImages ? ' https: http:' : ''}; font-src data:; media-src data:">`
+    + `<meta http-equiv="x-dns-prefetch-control" content="off"><meta charset="utf-8">`
     + `<meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank">`
     + `<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif;font-size:15px;line-height:1.55;`
     + `color:${c.text};background:${c.background};overflow-wrap:break-word}`

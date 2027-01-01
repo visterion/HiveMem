@@ -106,7 +106,9 @@ export default {
       from: 'From:',
       to: 'To:',
       date: 'Date:',
-      parseError: 'Failed to parse email.'
+      parseError: 'Failed to parse email.',
+      imagesBlocked: 'Images from the internet are blocked. They can tell the sender that you opened the email.',
+      loadImages: 'Load images'
     },
     viewer: {
       prevPage: 'Previous page',

@@ -64,7 +64,6 @@ write directly.
 | What | To whom | When | How to stop it |
 |---|---|---|---|
 | The embedding service's IP address and the name of the model | Hugging Face | First start of the embedding service, to download the model. No cell text is sent. | Put the model in place yourself and set `MODEL_PATH` |
-| The browser's IP address, to the hosts named in a mail | Senders of that mail | An HTML mail attachment with remote images is opened in the web interface | No setting |
 
 **Leaves your machines only when you switch it on:**
 
@@ -77,6 +76,7 @@ write directly.
 | Cells read by the Queen's Bees and the archivist | the same | `HIVEMEM_QUEEN_ENABLED` |
 | Conflicting facts | the same | `HIVEMEM_CONTRADICTION_ENABLED` |
 | The exact GPS coordinates from the EXIF data of your photos, and the server's IP address | `nominatim.openstreetmap.org` | `HIVEMEM_GEOCODING_ENABLED`. Up to version 9.51.0 this was on by default: set it to `false` there, in compose files of those versions under `environment` |
+| The browser's IP address and the time you open a mail | The hosts named in that HTML mail | The button **Load images** in the web interface, for the open mail only. Until then a mail loads nothing; remote styles, fonts, media and frames always stay blocked |
 | Source text of diagrams | The Kroki server you name | `HIVEMEM_KROKI_URL`; empty = off |
 | Your writes | Other HiveMem instances | Only peers that an admin has registered |
 | A request for public keys, no data of yours | Your Cloudflare Access domain | `HIVEMEM_ACCESS_ENABLED` |
