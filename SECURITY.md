@@ -20,7 +20,7 @@ public issue.
 
 - **Local Storage:** All your knowledge (cells, facts, tunnels) is stored in your own PostgreSQL instance, attachments in your own SeaweedFS.
 - **Embeddings:** Vector embeddings are computed by an embedding service that you host. It downloads its model from Hugging Face on first start and sends no cell text there.
-- **Network Access:** By default HiveMem does contact outside services: the GPS coordinates of uploaded photos go to OpenStreetMap's Nominatim (`HIVEMEM_GEOCODING_ENABLED=false` stops it), and the web interface loads its fonts from Google. Cell text and images go to a model provider only after you switch on a feature that needs one. The complete list, with the switch for each, is in [SAFE.md](SAFE.md#3-bounded-scope).
+- **Network Access:** By default HiveMem does contact an outside service: the web interface loads its fonts from Google. Cell text and images go to a model provider, and coordinates of photos to OpenStreetMap, only after you switch on a feature that needs it. The complete list, with the switch for each, is in [SAFE.md](SAFE.md#3-bounded-scope).
 - **Telemetry:** The HiveMem server, web interface, hook client and command-line client send no telemetry or usage statistics.
 
 ## Security Architecture

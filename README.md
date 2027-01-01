@@ -144,7 +144,7 @@ An honest snapshot. The [roadmap](documentation/roadmap.md) has the details on e
 | [Auto-Summarizer for long cells](documentation/summarizer.md) | ✅ Stable | summary is embedded for semantic search, cost-capped per realm |
 | [OCR for scanned PDFs](documentation/ocr.md) | ✅ Stable | Tesseract, async backfill, Vision fallback |
 | [Document-Type Extraction](documentation/extraction.md) | ✅ Stable | invoices/contracts/etc → typed facts in the knowledge graph; language + tax-relevance detection, document-date → `valid_from` |
-| [Photos & EXIF gallery](documentation/architecture.md#image-exif--geolocation) | ✅ Stable | EXIF pixel size/capture date/camera/GPS at ingest, reverse-geocoded place name, justified-grid Photos route + lightbox |
+| [Photos & EXIF gallery](documentation/architecture.md#image-exif--geolocation) | ✅ Stable | EXIF pixel size/capture date/camera/GPS at ingest, optional place name from OpenStreetMap (off by default), justified-grid Photos route + lightbox |
 | Re-scan content dedup | ✅ Stable | post-embedding pgvector recall + Jaccard gate; soft-deletes `consumption:` re-scans, `duplicate_of` tunnel to the original; `POST /admin/dedup-backfill` retro-dedupes existing scans |
 | [Kroki + Vision](documentation/kroki-vision.md) | ✅ Stable | diagram thumbnails + Claude Haiku image description, opt-in, budget-capped |
 | [Append-Only Versioning + Time Machine](documentation/structure.md) | ✅ Stable | `time_machine` queries by event time and ingestion time |
@@ -175,7 +175,7 @@ flowchart LR
     H -.->|optional| V["Vistierie<br/>agents and model calls"]
 ```
 
-HiveMem, the database, the file store and the embedding service run on your machines. Language models are only called by features you switch on, and every assistant you connect sees what it reads. Three things go out by default: GPS coordinates of photos to OpenStreetMap for the place name, the fonts of the web interface from Google, and one download of the embedding model. **[The full list, and how to stop each of them](SAFE.md#3-bounded-scope)**
+HiveMem, the database, the file store and the embedding service run on your machines. Language models are only called by features you switch on, and every assistant you connect sees what it reads. Two things go out by default: the fonts of the web interface from Google, and one download of the embedding model. **[The full list, and how to stop each of them](SAFE.md#3-bounded-scope)**
 
 ## Why HiveMem exists
 

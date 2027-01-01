@@ -171,5 +171,6 @@ still sign in first. Pictures and files of the sample data are not included.
 - The page loads its fonts from Google Fonts. Without access to them it uses the fonts of the system. Nothing else
   comes from outside, except pictures in HTML emails you open and the map you follow a link to. All connections to the outside:
   [SAFE.md](../SAFE.md#3-bounded-scope).
-- The server looks up place names for photos that carry GPS coordinates. By default it asks the public Nominatim service of
-  OpenStreetMap; `HIVEMEM_GEOCODING_ENABLED=false` switches that off.
+- Photos that carry GPS coordinates show these as their place. With `HIVEMEM_GEOCODING_ENABLED=true` the server looks up the
+  name of the place, also for photos already there. It sends the coordinates to the public Nominatim service of OpenStreetMap
+  for that, so it is off by default.

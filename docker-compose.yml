@@ -145,8 +145,9 @@ services:
       HIVEMEM_LANGUAGE: ${HIVEMEM_LANGUAGE:-de}
       # Learned working rules, see documentation/instincts.md.
       HIVEMEM_INSTINCTS_ENABLED: ${HIVEMEM_INSTINCTS_ENABLED:-false}
-      # Place names for photos: sends their coordinates to OpenStreetMap. false stops it.
-      HIVEMEM_GEOCODING_ENABLED: ${HIVEMEM_GEOCODING_ENABLED:-true}
+      # Place names for photos. Off by default: true sends the exact coordinates of your photos to
+      # OpenStreetMap. Photos uploaded before get their place name then, up to 50 per hour.
+      HIVEMEM_GEOCODING_ENABLED: ${HIVEMEM_GEOCODING_ENABLED:-false}
       HIVEMEM_ATTACHMENT_ENABLED: "true"
       SEAWEEDFS_S3_ENDPOINT: http://seaweedfs:8333
       SEAWEEDFS_S3_BUCKET: hivemem-attachments

@@ -7,7 +7,8 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "hivemem.geocoding")
 public class GeocodingProperties {
 
-    private boolean enabled = true;
+    /** Off by default: a lookup sends the exact coordinates of a photo to {@link #baseUrl}. */
+    private boolean enabled = false;
     private String baseUrl = "https://nominatim.openstreetmap.org";
     private String userAgent = "HiveMem/1.0 (+https://github.com/visterion/hivemem)";
     /** Connect+read timeout for reverse-geocode calls. Without this, the JDK HTTP client used

@@ -214,7 +214,8 @@ timezone, so cross-timezone sort order can be off by the local UTC offset), `cam
 `camera_model`, GPS `gps_lat`/`gps_lon`, and EXIF `orientation`. Thumbnails are rotated
 upright per the EXIF orientation flag. EXIF failures never abort ingest.
 
-When GPS coordinates are present, ingest publishes a `GeocodeRequestedEvent` and
+Place names are off by default, because a lookup sends the exact coordinates of a photo to the
+service named below. With `HIVEMEM_GEOCODING_ENABLED=true` and GPS coordinates present, ingest publishes a `GeocodeRequestedEvent` and
 `GeocodingService` (async, `@TransactionalEventListener` AFTER_COMMIT) reverse-geocodes them to a `place_name`
 ("City, CC") via a Nominatim endpoint, caching by rounded coordinates and throttling to
 ≤1 request/second. The resolution state is tracked in `geocode_status`
@@ -222,6 +223,10 @@ When GPS coordinates are present, ingest publishes a `GeocodeRequestedEvent` and
 the row `pending` — an hourly sweep retries them; `failed` is reserved for a definitive
 "no place found" answer. On startup the coordinate cache is seeded from already-resolved
 rows so restarts don't re-hit Nominatim.
+
+While it is off, photos with coordinates are stored as `pending` and nothing else happens: no lookup, no
+sweep. Switched on later, the sweep resolves them, 50 per hour, starting 5 minutes after the start.
+Switching it off again keeps the place names already stored.
 
 A one-time idempotent startup backfill (`ImageMetaBackfillRunner`) populates metadata for
 images uploaded before this feature existed. The `list_media` MCP tool reads this table
@@ -231,7 +236,7 @@ Configuration (`hivemem.geocoding.*`):
 
 | Property | Default | Purpose |
 |---|---|---|
-| `hivemem.geocoding.enabled` | `true` | Master switch for reverse-geocoding |
+| `hivemem.geocoding.enabled` | `false` | Master switch for reverse-geocoding |
 | `hivemem.geocoding.base-url` | `https://nominatim.openstreetmap.org` | Reverse-geocode endpoint |
 | `hivemem.geocoding.user-agent` | `HiveMem/1.0 (+https://github.com/visterion/hivemem)` | Required by Nominatim usage policy |
 | `hivemem.geocoding.timeout-seconds` | `10` | HTTP timeout of one lookup |
@@ -547,9 +552,8 @@ wrong because a quick check does not expose them:
 ## Security & Compliance
 
 - **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. Some data
-  does leave them, a little of it by default: GPS coordinates of uploaded photos go to
-  OpenStreetMap's Nominatim, and the web interface loads its fonts from Google. Cell text and images go
-  to a model provider only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
+  does leave them, a little of it by default: the web interface loads its fonts from Google. Cell text and
+  images go to a model provider, and coordinates of photos to OpenStreetMap, only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
   where and how to switch it off.
 - **Traceability:** cells and facts carry `created_by`, revisions keep the earlier versions, and the
   op log (`ops_log`) records most writes. There is no separate audit log file of requests or tool calls.
