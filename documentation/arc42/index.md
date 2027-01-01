@@ -11,4 +11,4 @@ A slim [arc42](https://arc42.org/) subset. Deep reference lives in the sibling
 | Architecture Decision Records | [adr/](adr/) |
 
 Full detail: [../architecture.md](../architecture.md), [../structure.md](../structure.md),
-[../auth.md](../auth.md), [../tools.md](../tools.md).
+[../auth.md](../auth.md), [../tools.md](../tools.md), [../web-interface.md](../web-interface.md).

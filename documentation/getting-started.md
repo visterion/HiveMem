@@ -152,7 +152,7 @@ services:
     restart: unless-stopped
 
   hivemem-embeddings:
-    image: ghcr.io/visterion/hivemem-embeddings:latest
+    image: ghcr.io/visterion/hivemem-embeddings:main
     container_name: hivemem-embeddings
     volumes:
       - hivemem-embeddings-models:/app/models
@@ -204,9 +204,19 @@ docker exec hivemem hivemem-token create my-admin --role admin
 # Save the printed token — it's shown once and never stored
 ```
 
-That's it. Three containers, all images from GHCR, no build needed.
+That's it. Three containers, no build needed.
 
-For a pinned production rollout, use the current release tags such as `:8.1.0`. Use `:main` only if you explicitly want the rolling branch build.
+Then open `http://localhost:8421` and sign in with the token. What you find there is described in [The Web
+Interface](web-interface.md); it starts in German unless `HIVEMEM_LANGUAGE: en` is set in the `environment` of the
+`hivemem` service.
+
+This smallest setup stores no files: uploads, scans and photos need the SeaweedFS service as well. The
+[`docker-compose.yml`](../docker-compose.yml) in the repository contains it, see
+[Attachment Storage](operations.md#attachment-storage-seaweedfs).
+
+For a pinned production rollout, use a release tag of the server image such as `:9.51.0`; `:latest` is the newest
+release and `:main` the rolling branch build. The embeddings image has no release tags of its own: use `:main` (its
+`:latest` dates from before `max_chars` became mandatory and no longer works with a current server).
 
 ### Build from source (optional)
 
@@ -255,7 +265,7 @@ claude mcp add --scope user hivemem --transport http http://localhost:8421/mcp \
   --header "Authorization: Bearer YOUR_TOKEN_HERE"
 ```
 
-Restart Claude Code. The 50 HiveMem tools are now available in every session.
+Restart Claude Code. The HiveMem tools (50 for an `admin` token, [fewer for other roles](auth.md)) are now available in every session.
 
 **Manual config** (`~/.claude.json` for user-level, or `.mcp.json` for project-level):
 
@@ -306,9 +316,23 @@ The stdio bridge works here too, and keeps the token out of the file:
 { "mcpServers": { "hivemem": { "command": "hivemem", "args": ["mcp-serve"] } } }
 ```
 
+## Let HiveMem Learn Your Working Rules (optional)
+
+Rules you state to Claude Code while working ("always ask before you delete anything") can be recognised, kept with
+their evidence, and brought back in later sessions. These are [instincts](instincts.md). They are off by default. To
+switch them on:
+
+1. Set `HIVEMEM_INSTINCTS_ENABLED: "true"` in the `environment` of the `hivemem` service and run `docker compose up -d`.
+2. Create a token for the hooks: `docker exec hivemem hivemem-token create claude-hooks --role hook`
+3. Copy the two hook scripts and enter the hooks in `~/.claude/settings.json`, as described in
+   [Instincts → Setup](instincts.md#setup).
+
+The same hooks also bring fitting cells into every prompt. If you want only that, without instincts, see
+[Hook Integration](hook/README.md).
+
 ## Teach Your Agent to Use HiveMem
 
-The MCP server ships instructions that tell the agent *how* to use the 50 tools. But the agent won't reliably *remember to archive* unless you tell it to in your own CLAUDE.md.
+The MCP server ships instructions that tell the agent *how* to use the tools. But the agent won't reliably *remember to archive* unless you tell it to in your own CLAUDE.md.
 
 Add this to your **user-level** CLAUDE.md (`~/.claude/CLAUDE.md`) so it applies to every project:
 

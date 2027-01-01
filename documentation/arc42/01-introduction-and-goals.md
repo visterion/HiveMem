@@ -22,6 +22,6 @@ documents and photos, and exposes the whole store to AI agents as long-term memo
 
 | Role | Interest |
 |---|---|
-| Primary user | Owns the knowledge base; uses the Vue UI and MCP-backed agents. |
+| Primary user | Owns the knowledge base; uses the [web interface](../web-interface.md) and MCP-backed agents. |
 | AI agents (MCP clients) | Read/write memory through the MCP tools. |
 | Contributors | Extend backend modules, UI, or the ingestion pipeline. |

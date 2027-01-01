@@ -1,6 +1,6 @@
 # The Structure
 
-HiveMem organizes knowledge in a spatial hierarchy that is easy to navigate. Realms, signals, topics, and cells -- four levels from broad to specific. Tunnels connect cells across the entire structure, revealing hidden relationships in your knowledge.
+HiveMem organizes knowledge in a spatial hierarchy that is easy to navigate; the [web interface](web-interface.md) shows it as a hive of combs. Realms, signals, topics, and cells -- four levels from broad to specific. Tunnels connect cells across the entire structure, revealing hidden relationships in your knowledge.
 
 ```mermaid
 graph TB
@@ -9,7 +9,7 @@ graph TB
 
         subgraph Realm1["Realm: Projects"]
             direction TB
-            subgraph Signal1["Signal: Software"]
+            subgraph Signal1["Signal: discoveries"]
                 direction LR
                 subgraph Topic1A["Topic: HiveMem"]
                     D1["Cell<br/><i>content</i><br/><i>summary</i><br/><i>key points</i><br/><i>insight</i>"]
@@ -23,7 +23,7 @@ graph TB
 
         subgraph Realm2["Realm: Knowledge"]
             direction TB
-            subgraph Signal2["Signal: Tech"]
+            subgraph Signal2["Signal: facts"]
                 direction LR
                 subgraph Topic2A["Topic: AI"]
                     D5["Cell"]
@@ -72,18 +72,18 @@ graph TB
 
 | Concept | Description | Example |
 |---|---|---|
-| **Realm** | Top-level category | "Projects", "Knowledge", "Cooking" |
-| **Signal** | A signal within a realm | "Software", "Italian Cuisine" |
-| **Topic** | A topic within a signal | "HiveMem", "Pasta Recipes" |
+| **Realm** | Top-level area, free-form | "Projects", "Knowledge", "Cooking" |
+| **Signal** | The kind of knowledge, one of five fixed values (or none) | `facts`, `events`, `discoveries`, `preferences`, `advice` |
+| **Topic** | A free-form subject within a signal | "HiveMem", "Pasta Recipes" |
 | **Cell** | Single knowledge item with content, summary, key points, and insight | A design decision, a recipe, a meeting note |
-| **Tunnel** | Passage connecting two cells | `builds_on`, `related_to`, `contradicts`, `refines` |
+| **Tunnel** | Passage connecting two cells | `builds_on`, `related_to`, `contradicts`, `refines` (and `duplicate_of`, set by the re-scan check) |
 | **Fact** | Atomic knowledge triple in the knowledge graph | "HiveMem → uses → PostgreSQL" with temporal validity |
 | **Blueprint** | Narrative overview of a realm | How signals, topics, and key cells in a realm connect |
 | **Instinct** | A standing working rule you stated to Claude Code, kept with its evidence (outside the realm hierarchy; optional) | "When writing a commit message: write it in English." See [Instincts](instincts.md) |
 
 ## How It Works
 
-1. **Store** -- Content is classified into realm/signal/topic and stored as a cell with progressive summarization (content, summary, key points, insight)
+1. **Store** -- Content is classified into realm/signal/topic and stored as a cell with up to four layers (content, summary, key points, insight)
 2. **Connect** -- Tunnels link related cells across the structure; facts capture atomic relationships in the knowledge graph
 3. **Search** -- 6-signal ranked search finds cells by meaning, keywords, recency, importance, popularity, and graph proximity
 4. **Traverse** -- Follow tunnels to discover hidden connections; use time machine to see what was known at any point

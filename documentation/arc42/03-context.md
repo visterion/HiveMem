@@ -12,11 +12,16 @@ an MCP endpoint, and persists to Postgres and an S3-compatible object store.
 
 | Interface | Direction | Purpose | Auth |
 |---|---|---|---|
-| `/` (SPA) + `/api/**` | inbound | Web UI and its data API | session cookie `s` |
-| `/admin/**` | inbound | Administrative operations | session cookie `s` |
+| `/` (SPA) + `/api/**` | inbound | [Web UI](../web-interface.md) and its data API | session cookie `s`, or a Cloudflare Access JWT |
+| `/admin/**` | inbound | Administrative operations | the same, or bearer token (`admin`) |
 | `/mcp` | inbound | Agent memory (MCP tools) | bearer token |
-| `/login`, OAuth | inbound | Authentication | credentials / OAuth |
-| Embedding service | outbound | Text → vector embeddings (ONNX sidecar) | network-local |
+| `/hooks/**` | inbound | Context and [instincts](../instincts.md) for Claude Code | bearer token |
+| `/sync/**` | inbound | Operation log for peer instances | bearer token |
+| `/vistierie/**` | inbound | Tool and completion webhooks of the agent runtime | webhook tokens |
+| `/login`, `/oauth/**` | inbound | Authentication | access token / OAuth |
+| Vistierie (optional) | outbound | LLM calls and agent runs (summaries, vision, separation, Queen) | bearer token |
+| Kroki, geocoding (optional) | outbound | Diagram pictures, place names for photos | none |
+| Embedding service | outbound | Text → vector embeddings (sidecar, ONNX or Ollama) | network-local |
 | Object store (SeaweedFS / S3) | outbound | Attachment & media bytes | S3 credentials |
 | Postgres | outbound | Cells, facts, tunnels, metadata | DB credentials |
 

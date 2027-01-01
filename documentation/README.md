@@ -5,10 +5,13 @@ Welcome. Pick the topic you need:
 ---
 
 ### [Getting Started](getting-started.md)
-Prerequisites, Docker Compose setup, first token, connecting to Claude Code and Claude Desktop, and the CLAUDE.md snippet that teaches your agent to use HiveMem.
+Prerequisites, Docker Compose setup, first token, the web interface, connecting to Claude Code and Claude Desktop, instincts, and the CLAUDE.md snippet that teaches your agent to use HiveMem.
 
 ### [The Structure](structure.md)
 The four-level knowledge hierarchy — Realms, Signals, Topics, Cells — plus Tunnels, Facts, and Blueprints. Start here if you want to understand how HiveMem organizes knowledge.
+
+### [Web Interface](web-interface.md)
+What each page does, how to use the 3D graph, keyboard shortcuts, sign-in, themes and language, installing it as an app, and sample data.
 
 ### [Tools](tools.md)
 All 50 MCP tools with descriptions (52 with `hivemem.instincts.enabled=true`, 53 with `hivemem.contradiction.enabled=true`, 55 with both), the parallel REST attachment API, the 6 search signals and their weights, and the progressive summarization layers (content → summary → key points → insight).

@@ -9,7 +9,10 @@
 |---|---|---|
 | Backend | `java-server/` | Spring Boot: REST, MCP, persistence, ingestion. |
 | Frontend | `knowledge-ui/` | Vue 3 + Vite SPA (built and bundled into the backend jar). |
-| Embedding sidecar | `embedding-service/` | Python ONNX service turning text into vectors. |
+| Embedding sidecar | `embedding-service/` | Python service turning text into vectors (ONNX on the CPU, or Ollama). |
+| Command-line client | `cli/` | Go binary: MCP tools as subcommands and a stdio bridge. |
+| Hook client | `scripts/claude-hooks/` | Python scripts that Claude Code starts: context and [instincts](../instincts.md). |
+| Benchmark | `benchmarks/longmemeval/` | Retrieval and answer benchmark with its own stack. |
 
 ## Level 2 — Backend packages (`java-server/src/main/java/com/hivemem/`)
 
@@ -22,9 +25,13 @@
 | `web`, `admin` | REST controllers and admin operations. |
 | `auth`, `oauth`, `hooks` | Authentication, OAuth, and hook pipeline. |
 | `extraction`, `ocr`, `summarize`, `consumption` | Document/photo ingestion & enrichment. |
-| `embedding` | Client to the embedding sidecar. |
+| `embedding`, `chunk` | Client to the embedding sidecar, re-encoding, passages of long cells. |
+| `instinct` | Learned working rules: evidence, strength, injection. |
+| `contradiction` | Sweep for contradicting facts (off by default). |
+| `llm` | Cost accounting for model calls. |
 | `attachment` | Object-store (S3) attachment handling. |
 | `queen`, `sync`, `backup` | Orchestration, sync, and backup concerns. |
 
-Detailed package prose: [../structure.md](../structure.md). Ingestion flow:
+The knowledge hierarchy itself: [../structure.md](../structure.md). Details per area:
+[../architecture.md](../architecture.md). The pages of the frontend: [../web-interface.md](../web-interface.md). Ingestion flow:
 [../document-pipeline.md](../document-pipeline.md).

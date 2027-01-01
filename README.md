@@ -1,6 +1,10 @@
 # HiveMem
 
-<img width="1637" height="811" alt="image" src="https://github.com/user-attachments/assets/b9ceda91-0678-4d9b-bae8-2b5ba69d53d4" />
+<p align="center">
+  <a href="documentation/media/hivemem-film.mp4"><img width="100%" alt="HiveMem's 3D graph: a search lights up cells in several realms, the view flies to one of them and travels along a link to the next" src="documentation/media/hivemem-film.webp" /></a>
+  <br />
+  <strong><a href="documentation/media/hivemem-film.mp4">▶ Watch the film in full quality</a></strong> (25 seconds, no sound, the real app with invented notes)
+</p>
 
 > **Your second brain — and it stays yours. Forever. Local.**
 >
@@ -12,6 +16,8 @@
 ---
 
 ## Why HiveMem exists
+
+<img width="1637" height="811" alt="HiveMem: personal knowledge system with semantic search and a temporal knowledge graph" src="https://github.com/user-attachments/assets/b9ceda91-0678-4d9b-bae8-2b5ba69d53d4" />
 
 When you think hard today, you often think with an LLM in the loop. School,
 work, authorities, court cases, taxes, family, health, relationships — these
@@ -32,8 +38,8 @@ HiveMem is built around the opposite stance:
 2. **Persistence** — Everything is append-only with `valid_from`/`valid_until`.
    No subscription change can revoke access. No retention policy you didn't
    author can delete what's yours.
-3. **Portability** — A HiveMem instance packs into one encrypted archive
-   (Postgres dump + binary store + config) and restores anywhere.
+3. **Portability** — A HiveMem instance packs into one archive
+   (Postgres dump + binary store + manifest) and restores anywhere.
    Vendor lock-in: zero.
 4. **Aggregation** — What you write in Claude.ai, ChatGPT, Gemini, Claude
    Code, Copilot lands in HiveMem too. Those tools become front-ends;
@@ -76,8 +82,8 @@ Extended Mind, Forgetting Curve, Zettelkasten, PARA).
 [![codecov](https://codecov.io/gh/visterion/HiveMem/graph/badge.svg)](https://codecov.io/gh/visterion/HiveMem)
 [![GitHub release](https://img.shields.io/github/v/tag/visterion/HiveMem?label=release)](https://github.com/visterion/HiveMem/releases)
 [![GHCR](https://img.shields.io/badge/ghcr.io-visterion%2Fhivemem-blue)](https://github.com/visterion/HiveMem/pkgs/container/hivemem)
-[![Java](https://img.shields.io/badge/java-25-blue)](https://openjdk.org)
-[![Spring Boot](https://img.shields.io/badge/spring%20boot-4.1.0-6DB33F)](https://spring.io/projects/spring-boot)
+[![Java](https://img.shields.io/badge/java-26-blue)](https://openjdk.org)
+[![Spring Boot](https://img.shields.io/badge/spring%20boot-4.1.2-6DB33F)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/postgresql-17-336791)](https://postgresql.org)
 [![Tests](https://img.shields.io/badge/tests-JUnit%20%2B%20Testcontainers-brightgreen)](https://github.com/visterion/HiveMem/actions/workflows/ci.yml)
 [![MCP Tools](https://img.shields.io/badge/MCP%20tools-50-orange)](documentation/tools.md)
@@ -147,12 +153,12 @@ Published figures as read from the linked pages on 2026-11-15.
 - **[Consumption folder — auto document separation](documentation/consumption.md)** — Drop a stack of mixed scans into a network folder (SMB); HiveMem OCRs each page and uses a Vistierie LLM agent to split multi-page batches into individual documents **by content** — no separator or barcode sheets. The USP over Paperless-ngx; live in production.
 - **[Document-Type Extraction](documentation/extraction.md)** — invoices, contracts, and other typed documents are auto-classified during summarization; typed facts (vendor, amount, parties, dates) land in the knowledge graph. The summarizer also detects content language and **tax relevance** (auto-applying a `steuerrelevant`/`tax-relevant` tag) and parses each document's own date into the cell's `valid_from`, so timeline and sort-by-date views reflect the document date, not the ingest time.
 - **[Photos & EXIF gallery](documentation/architecture.md#image-exif--geolocation)** — image uploads get pixel size, capture date, camera, and GPS extracted at ingest; GPS coordinates are reverse-geocoded to a place name. A justified-grid **Photos** route groups shots by date with an EXIF lightbox and "show in graph".
-- **[3D hive graph](documentation/architecture.md)** — the **Graph** page shows every realm as a comb of glowing cells with links as threads of light; fly from cell to cell, search inside the hive, or switch to a calm flat view.
+- **[3D hive graph](documentation/web-interface.md#the-3d-graph)** — the **Graph** page of the [web interface](documentation/web-interface.md) shows every realm as a comb of glowing cells with links as threads of light; fly from cell to cell, search inside the hive, or switch to a calm flat view.
 - **Re-scan deduplication** — the same paper scanned twice (different bytes, same content) is caught after embedding via a two-stage pgvector-recall + character-4-gram Jaccard gate; the re-scan is soft-deleted, its orphaned binary removed, and a `duplicate_of` tunnel links it to the original. Byte-identical re-uploads are already deduped earlier by SHA-256.
 - **[Kroki + Vision](documentation/kroki-vision.md)** — Diagram thumbnails (Mermaid/PlantUML/Graphviz/D2) and image description via Claude Haiku — async, opt-in, budget-capped.
 - **[Inbox Archivist](documentation/archivist.md)** — a Vistierie agent auto-files cells out of the `inbox` staging realm into the right realm/signal/topic once enrichment settles (plus a daily safety-net cron), preferring existing taxonomy and skipping rather than guessing when unsure. Every move (or skip) is logged with a reason and fully reversible via history/time-machine.
 - **[Append-Only Versioning + Time Machine](documentation/structure.md)** — No data is ever deleted. Query your knowledge at any point in time.
-- **[Agent Fleet + Approval Workflow](documentation/auth.md)** — Agents write pending suggestions; only admins approve. Every write is human-gated.
+- **[Agent Fleet + Approval Workflow](documentation/auth.md)** — Agents write pending suggestions; only admins approve. Applies to tokens with the `agent` role.
 - **[Auto-Inject Hook for Claude Code](documentation/hook/)** — Relevant memories injected into every session automatically, before you even ask.
 - **[Instincts](documentation/instincts.md)** — Rules you state while working ("always ask before deleting") are recognised, kept with their evidence, scaled down when you doubt them, and brought back in later sessions. Rules from old chats can be imported once with `/instincts-import`. Opt-in.
 - **[Full instance portability](documentation/backup.md)** — Export the entire HiveMem instance (Postgres + attachments + identity) into one tar.gz, restore it on another host with one command. Mission promise made provable.
@@ -171,7 +177,7 @@ for details on every 🟡 / 🔴 row.
 |---|---|---|
 | [6-Signal Ranked Search](documentation/tools.md#search-signals) | ✅ Stable | semantic + keyword + recency + importance + popularity + graph proximity, all wired into one SQL ranker |
 | [Passage-Level Matching](documentation/tools.md#passage-level-matching-match) | ✅ Stable | long cells are chunked in the background and ranked per-passage; a hit whose score came from a chunk carries a `match` object (page range when known, excerpt always) |
-| [Progressive Summarization](documentation/tools.md#progressive-summarization) | ✅ Stable | content / summary / key points / insight, all four populated automatically |
+| [Progressive Summarization](documentation/tools.md#progressive-summarization) | ✅ Stable | content / summary / key points / insight, written by your agent or, for long cells, by the auto-summarizer |
 | [Auto-Summarizer for long cells](documentation/summarizer.md) | ✅ Stable | summary is embedded for semantic search, cost-capped per realm |
 | [OCR for scanned PDFs](documentation/ocr.md) | ✅ Stable | Tesseract, async backfill, Vision fallback |
 | [Document-Type Extraction](documentation/extraction.md) | ✅ Stable | invoices/contracts/etc → typed facts in the knowledge graph; language + tax-relevance detection, document-date → `valid_from` |
@@ -179,7 +185,7 @@ for details on every 🟡 / 🔴 row.
 | Re-scan content dedup | ✅ Stable | post-embedding pgvector recall + Jaccard gate; soft-deletes `consumption:` re-scans, `duplicate_of` tunnel to the original; `POST /admin/dedup-backfill` retro-dedupes existing scans |
 | [Kroki + Vision](documentation/kroki-vision.md) | ✅ Stable | diagram thumbnails + Claude Haiku image description, opt-in, budget-capped |
 | [Append-Only Versioning + Time Machine](documentation/structure.md) | ✅ Stable | `time_machine` queries by event time and ingestion time |
-| [Agent Approval Workflow](documentation/auth.md) | ✅ Stable | every agent write lands as `pending` until an admin approves |
+| [Agent Approval Workflow](documentation/auth.md) | ✅ Stable | every write with an `agent` token lands as `pending` until an admin approves |
 | [Auto-Inject Hook (Claude Code)](documentation/hook/) | ✅ Stable | 6-stage filter pipeline, Bearer-token auth |
 | [Instincts](documentation/instincts.md) | 🆕 New | working rules you state to Claude Code, learned with their evidence and brought back in later sessions; live since 9.46.0 and still young. Opt-in (`hivemem.instincts.enabled=false` by default); needs the command hooks, not the plain `http` hook |
 | [Full Instance Portability](documentation/backup.md) | ✅ Stable | one-command tar.gz of Postgres + attachments + identity |
@@ -187,7 +193,7 @@ for details on every 🟡 / 🔴 row.
 | Temporal Knowledge Graph | 🟡 Partial | bi-temporal facts and multi-hop traversal ship; automatic contradiction detection (throttled two-stage Vistierie sweep, `resolve_contradiction`, deterministic freshness) is implemented end-to-end but **not yet verified against a live Vistierie run**; gated off by default (`hivemem.contradiction.enabled=false`) |
 | Privacy by Realm — model routing | 🟡 Partial | data segregation by realm works; **per-realm enforcement of "stays on local models" is not yet wired into the LLM call path** |
 | Queen + Bees periodic agent | 🟡 Partial | Queen + isolated-cell-Bee run on Vistierie's agent runtime (cron, subagent dispatch, run/cost audit, kill switch); proposals land as `pending` tunnels via the approval workflow. An admin-only Queen page (`/queen`) shows the proposal approval queue, the scan review, runs + event timelines and the archivist's log. **Still missing: preference UI, further Bee types.** |
-| [Consumption folder — auto document separation](documentation/consumption.md) | ✅ Stable | Drop a stack of mixed scans into a network folder; HiveMem ingests off a bounded worker pool, OCRs each page (auto-oriented), and uses a Vistierie LLM agent to split by content — no separator/barcode sheets. High-confidence splits → `committed`, low-confidence → `pending`. The HiveMem→Vistierie run contract is reconciled; live in production. Reassembly of non-contiguous/shuffled pages is a separate roadmap item. |
+| [Consumption folder — auto document separation](documentation/consumption.md) | ✅ Stable | Drop a stack of mixed scans into a network folder; HiveMem ingests off a bounded worker pool, OCRs each page (auto-oriented), and uses a Vistierie LLM agent to split by content — no separator/barcode sheets. High-confidence splits → `committed`, low-confidence → `pending`. The HiveMem→Vistierie run contract is reconciled; live in production. Reassembly of non-contiguous/shuffled pages is built too, off by default. |
 | [Inbox Archivist](documentation/archivist.md) | ✅ Stable | Vistierie agent auto-classifies `inbox` cells (realm/signal/topic) once enrichment settles, plus a daily safety-net cron; guarded webhooks require a reason on every move/skip; moves are logged (`archivist_log` MCP tool) and reversible. |
 
 ## Documentation
@@ -197,6 +203,7 @@ for details on every 🟡 / 🔴 row.
 | [Vision](documentation/vision.md) | Cognitive-science and PKM foundations behind HiveMem's design |
 | [Getting Started](documentation/getting-started.md) | Prerequisites, embedding service, token creation, connect to Claude |
 | [The Structure](documentation/structure.md) | Realms, signals, topics, cells, tunnels — the knowledge hierarchy |
+| [Web Interface](documentation/web-interface.md) | What each page does, the 3D graph, shortcuts, sign-in, installing it as an app |
 | [Architecture](documentation/architecture.md) | System diagram, data model, security matrix |
 | [Tools](documentation/tools.md) | All 50 MCP tools (52 with `hivemem.instincts.enabled=true`, 53 with `hivemem.contradiction.enabled=true`, 55 with both), the parallel REST attachment API, search signals, progressive summarization |
 | [Authentication](documentation/auth.md) | Roles, token management, security details |
