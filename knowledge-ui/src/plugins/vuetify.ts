@@ -39,7 +39,9 @@ export const vuetify = createVuetify({
     },
   },
   defaults: {
-    VBtn: { rounded: 'lg' },
-    VCard: { rounded: 'lg' },
+    // 'pill', 'xl': the shapes of --pill and --radius in styles/tokens.css
+    VBtn: { rounded: 'pill' },
+    VCard: { rounded: 'xl' },
+    VSnackbar: { rounded: 'xl' },
   },
 })

@@ -54,7 +54,7 @@ function go(name: string) {
       <nav class="more-grid" :aria-label="t('nav.more')">
         <button v-for="it in items" :key="it.name" class="more-item" :data-test="'more-' + it.name"
                 :aria-current="route.name === it.name ? 'page' : undefined" @click="go(it.name)">
-          <span class="more-ic"><HmIcon :name="it.icon" :size="22" /></span>
+          <span :class="['more-ic hm-comb', { lit: route.name === it.name }]"><HmIcon :name="it.icon" :size="20" /></span>
           <span class="more-txt">
             <span class="more-nm">{{ t('nav.' + it.name) }}</span>
             <span class="more-sub">{{ t('nav.sub.' + it.name) }}</span>
@@ -67,27 +67,26 @@ function go(name: string) {
 
 <style scoped>
 .more { position:fixed; inset:auto 0 0; margin:0 auto; padding:0; width:100%; max-width:640px; max-height:85dvh;
-  overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line-2); border-bottom:none;
-  border-radius:18px 18px 0 0; background:var(--bg-1); color:var(--text-0); box-shadow:var(--shadow-2);
+  overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--glass-line); border-top-color:var(--glass-edge); border-bottom:none;
+  border-radius:var(--radius) var(--radius) 0 0; background:var(--glass) border-box; color:var(--text-0); box-shadow:var(--shadow-2);
   animation:more-in .22s ease-out; }
 .more::backdrop { background:rgba(4,7,24,0.55); animation:more-fade .22s ease-out; }
 .more-body { padding:12px 12px calc(16px + env(safe-area-inset-bottom)); }
 .more-head { display:flex; align-items:center; justify-content:space-between; padding:0 0 4px 12px; }
 .more-head h2 { margin:0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; outline:none; }
-.more-close { width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:11px;
+.more-close { width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:50%;
   background:none; color:var(--text-1); cursor:pointer; }
 .more-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:2px 8px; }
-.more-item { display:flex; align-items:center; gap:14px; min-height:60px; padding:8px 12px; border:none; border-radius:12px;
+.more-item { display:flex; align-items:center; gap:14px; min-height:60px; padding:8px 12px; border:none; border-radius:var(--radius-sm);
   background:none; color:inherit; text-align:left; cursor:pointer; }
-.more-ic { flex:none; width:42px; height:42px; display:grid; place-items:center; border-radius:11px;
-  background:var(--bg-3); color:var(--text-1); }
+.more-ic { --comb:40px; }
+.more-ic:not(.lit) { color:var(--text-1); }
 .more-txt { display:flex; flex-direction:column; min-width:0; }
 .more-nm { font-size:var(--fs-body); font-weight:600; line-height:1.35; }
 .more-sub { font-size:var(--fs-small); color:var(--text-2); line-height:1.35; }
 .more-item[aria-current] { background:var(--honey-dim); }
-.more-item[aria-current] .more-ic { background:none; color:var(--honey-text); }
-.more-item:active, .more-close:active { background:var(--bg-3); }
-@media (hover:hover) { .more-item:not([aria-current]):hover, .more-close:hover { background:var(--bg-3); } }
+.more-item:active, .more-close:active { background:var(--line); }
+@media (hover:hover) { .more-item:not([aria-current]):hover, .more-close:hover { background:var(--line); } }
 .more-item:focus-visible, .more-close:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
 @keyframes more-in { from { transform:translateY(24px); opacity:0; } }
 @keyframes more-fade { from { opacity:0; } }

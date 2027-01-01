@@ -12,18 +12,21 @@ const title = computed(() => t((route.meta?.title as string) || 'nav.search'))
 <template>
   <div class="topbar">
     <div class="crumbs">
-      <span class="root">HiveMem</span><span class="sep"><HmIcon name="chevron" :size="14" /></span><b class="grad-title">{{ title }}</b>
+      <span class="root grad-title">HiveMem</span><span class="sep"><HmIcon name="chevron" :size="14" /></span><b class="grad-title">{{ title }}</b>
     </div>
   </div>
 </template>
 
 <style scoped>
 .topbar { height:calc(56px + env(safe-area-inset-top)); flex:none; display:flex; align-items:center; gap:14px;
-  padding:env(safe-area-inset-top) 20px 0; border-bottom:1px solid var(--line);
-  background:color-mix(in srgb, var(--bg-0) 80%, transparent); backdrop-filter:blur(8px); z-index:10; overflow:hidden; }
+  padding:env(safe-area-inset-top) 20px 0; position:relative; z-index:10; overflow:hidden; }
+/* The page scrolls away under a line that fades out to both sides. */
+.topbar::after { content:''; position:absolute; inset:auto 0 0; height:1px;
+  background:linear-gradient(90deg, transparent, var(--glass-line) 12% 88%, transparent); }
 .crumbs { display:flex; align-items:center; gap:9px; font-size:var(--fs-small); color:var(--text-1);
   min-width:0; flex:1 1 auto; overflow:hidden; }
 .crumbs .root, .crumbs .sep { flex:none; }
+.crumbs .root { font-family:var(--font-display); font-size:20px; font-weight:600; line-height:1.3; letter-spacing:-.01em; }
 .crumbs .sep { color:var(--text-3); display:inline-flex; }
 .crumbs b { color:var(--text-0); font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* Wide screens have the title on the page itself, here it is only a crumb. */

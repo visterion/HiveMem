@@ -143,7 +143,7 @@ test.describe('desktop (1280) keeps the multi-column shell', () => {
   test('rail is a left vertical column, the filters stand beside the results', async ({ page }) => {
     await gotoMock(page, '/')
     const box = await page.locator('.rail').boundingBox()
-    expect(box!.x).toBeLessThan(10)        // left edge
+    expect(box!.x).toBeLessThan(20)        // floats just off the left edge
     expect(box!.height).toBeGreaterThan(400) // tall vertical rail
     await expect(page.locator('[data-test="stage-filter"]')).toHaveCount(0)
     await expect(page.locator('.panel')).toBeVisible()

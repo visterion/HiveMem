@@ -44,6 +44,36 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await page.locator('.crumbs b').evaluate(textFill)).not.toBe('rgba(0, 0, 0, 0)')
     })
 
+    test('one sky lies behind rail, panel and stage, and nothing on it moves or blurs', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await gotoMock(page, theme, '/')
+      await expect(page.locator('.stage-results .row').first()).toBeVisible()
+      const bg = (selector: string) => page.locator(selector).first().evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { color: s.backgroundColor, image: s.backgroundImage }
+      })
+      expect((await bg('.v-application')).image).toContain('radial-gradient')
+      for (const clear of ['.app', '.stage', '.topbar', '.stage-results']) {
+        expect(await bg(clear), clear).toEqual({ color: 'rgba(0, 0, 0, 0)', image: 'none' })
+      }
+      for (const glass of ['.rail', '.panel']) expect((await bg(glass)).image, glass).toContain('linear-gradient')
+      await expect(page.locator('.sr-skeleton')).toHaveCount(0)
+      const busy = await page.evaluate(() => ({
+        running: document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length,
+        blurred: [...document.querySelectorAll('body *')].filter((el) => getComputedStyle(el).backdropFilter !== 'none').length,
+      }))
+      expect(busy).toEqual({ running: 0, blurred: 0 })
+    })
+
+    test('the combs in the corner follow the hive setting', async ({ page }) => {
+      await gotoMock(page, theme, '/settings')
+      const combs = page.locator('.hexfield')
+      await expect(combs).toBeVisible()
+      expect(await combs.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('data:image/svg+xml')
+      await page.evaluate(() => { document.documentElement.dataset.hive = 'subtil' })
+      await expect(combs).toBeHidden()
+    })
+
     test('a primary button has solid honey under its gradient', async ({ page }) => {
       await gotoMock(page, theme, '/upload')
       const button = page.locator('[data-test="upload-choose"]')

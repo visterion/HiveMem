@@ -13,7 +13,7 @@ const RELATION_HEX: Record<Relation, string> = {
 }
 
 // `--text-2` per theme, as realmColorFor(null) uses it in CSS.
-const NO_REALM_HEX: Record<Theme, string> = { dark: '#A3A8C8', light: '#555B80' }
+const NO_REALM_HEX: Record<Theme, string> = { dark: '#AEB3D1', light: '#4E5478' }
 
 export function colorForRealm(name: string | null | undefined, theme: Theme): string {
   return name ? REALM_TONES[theme][realmTone(name)] : NO_REALM_HEX[theme]

@@ -28,6 +28,7 @@ describe('AppShell', () => {
     expect(w.find('.topbar').exists()).toBe(true)
     expect(w.find('.routed').text()).toBe('STAGE')
     expect(w.find('.stage').classes()).toContain('full')
+    expect(w.findAll('.hexfield')).toHaveLength(1)
   })
 
   it('a page can stand alone, until the route changes', async () => {

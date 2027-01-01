@@ -34,19 +34,19 @@ function isActive(name: string) { return route.name === name }
 
 <template>
   <nav class="rail" :aria-label="t('nav.main')">
-    <div class="logo" aria-hidden="true"><span class="hex" /><b>H</b></div>
+    <div class="logo hm-comb lit" aria-hidden="true"><b>H</b></div>
     <div v-for="g in groups" :key="g.key" :class="['rail-group', g.key]">
       <button v-for="it in g.items" :key="it.name" :data-test="'nav-' + it.name"
               :class="['rail-btn', { active: isActive(it.name) }]"
               :aria-label="t('nav.' + it.name)" :aria-current="isActive(it.name) ? 'page' : undefined"
               @click="go(it.name)">
-        <HmIcon :name="it.icon" :size="22" />
+        <span :class="['rail-ic', { 'hm-comb lit': isActive(it.name) }]"><HmIcon :name="it.icon" :size="20" /></span>
         <span class="rail-label">{{ t('nav.' + it.name) }}</span>
       </button>
       <button v-if="isMobile" :class="['rail-btn', { active: inMore }]" data-test="nav-more"
               :aria-label="t('nav.more')" aria-haspopup="dialog" :aria-expanded="moreOpen"
               @click="moreOpen = true">
-        <HmIcon name="more" :size="22" />
+        <span :class="['rail-ic', { 'hm-comb lit': inMore }]"><HmIcon name="more" :size="20" /></span>
         <span class="rail-label">{{ t('nav.more') }}</span>
       </button>
     </div>
@@ -55,40 +55,43 @@ function isActive(name: string) { return route.name === name }
 </template>
 
 <style scoped>
-.rail { grid-column:1; background:var(--bg-1); border-right:1px solid var(--line); min-height:0;
+.rail { grid-column:1; width:var(--rail-w); min-height:0; margin:var(--gap) 0 var(--gap) calc(var(--gap) + env(safe-area-inset-left));
+  border:1px solid var(--glass-line); border-top-color:var(--glass-edge); border-radius:var(--radius);
+  background:var(--glass) border-box; box-shadow:var(--shadow-1);
   display:flex; flex-direction:column; align-items:stretch; z-index:30; overflow:hidden auto; scrollbar-width:none;
   padding:calc(14px + env(safe-area-inset-top)) 4px calc(10px + env(safe-area-inset-bottom)); }
-.logo { width:40px; height:44px; margin:0 auto 14px; flex:none; display:grid; place-items:center; color:var(--on-honey); position:relative; }
-.logo .hex { position:absolute; inset:0; background:var(--grad-action);
-  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
-.logo b { position:relative; font-family:var(--font-display); font-weight:700; font-size:20px; }
+.logo { --comb:42px; margin:0 auto 12px; }
+.logo b { font-family:var(--font-display); font-weight:700; font-size:20px; line-height:1; }
 .rail-group { flex:none; display:flex; flex-direction:column; gap:2px; }
-.rail-group + .rail-group { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+.rail-group + .rail-group { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
 .rail-group.system { margin-top:auto; }
-.rail-btn { flex:none; min-width:0; min-height:52px; padding:6px 0 5px; border:none; border-radius:11px; background:none;
-  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
-  color:var(--text-1); position:relative; cursor:pointer; transition:color .15s, background .15s; }
+.rail-btn { flex:none; min-width:0; min-height:54px; padding:2px 0 4px; border:none; border-radius:var(--radius-sm); background:none;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+  color:var(--text-1); position:relative; cursor:pointer; transition:color .15s; }
+.rail-ic { --comb:30px; flex:none; display:grid; place-items:center; width:30px; height:34px; }
 .rail-label { max-width:100%; font-size:var(--fs-label); line-height:1.25; font-weight:500; letter-spacing:-.01em;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-@media (hover:hover) { .rail-btn:not(.active):hover { color:var(--text-0); background:var(--bg-3); } }
-.rail-btn.active { color:var(--honey-text); background:var(--honey-dim); }
-.rail-btn.active::before { content:''; position:absolute; left:-4px; top:50%; transform:translateY(-50%);
-  width:3px; height:24px; border-radius:0 3px 3px 0; background:var(--honey); }
+@media (hover:hover) { .rail-btn:not(.active):hover { color:var(--text-0); background:var(--line); } }
+.rail-btn.active { color:var(--honey-text); font-weight:600; }
+/* Glow of the lit comb. */
+.rail-btn.active::before { content:''; position:absolute; inset:-4px 0 4px; background:radial-gradient(closest-side, var(--honey-glow), transparent); }
+.rail-btn > * { position:relative; }
 .rail-btn:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+@media (prefers-reduced-motion:reduce) { .rail-btn { transition:none; } }
+@media (forced-colors:active) { .rail-btn.active { outline:2px solid Highlight; outline-offset:-2px; } }
 
 @media (max-width: 959px) {
   .rail {
-    grid-column:1 / -1; position:fixed; inset:auto 0 0; z-index:40; overflow:visible;
+    grid-column:1 / -1; position:fixed; inset:auto 0 0; z-index:40; overflow:visible; width:auto; margin:0;
     height:calc(var(--nav-h) + env(safe-area-inset-bottom));
     padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    border-right:none; border-top:1px solid var(--line);
+    border-width:1px 0 0; border-radius:var(--radius) var(--radius) 0 0;
   }
   .logo { display:none; }
   .rail-group { flex:1; min-height:0; width:100%; max-width:640px; margin:0 auto; padding:0 4px;
     display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:0; }
   .rail-btn { min-height:0; padding:0; }
-  /* The bar marks the active item by colour only: the filled tile is for the vertical rail. */
-  .rail-btn.active { background:none; }
+  /* No room for the glow: the lit comb alone marks the active item. */
   .rail-btn.active::before { content:none; }
 }
 /* Phone on its side: icon and label share one line, the bar gives height back to the page. */

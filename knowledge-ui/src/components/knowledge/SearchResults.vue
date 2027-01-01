@@ -101,7 +101,7 @@ defineExpose({
 
 <template>
   <section class="stage-results" :aria-label="t('nav.search')">
-    <div class="sr-inner">
+    <div class="sr-top"><div class="sr-inner sr-head">
       <div class="sr-bar">
         <div class="sr-field">
           <HmIcon name="search" :size="20" />
@@ -119,7 +119,9 @@ defineExpose({
           <HmIcon name="plus" :size="20" /><span>{{ t('knowledge.newCell') }}</span>
         </button>
       </div>
+    </div></div>
 
+    <div class="sr-scroll"><div class="sr-inner">
       <div v-if="!archiveEmpty" class="sr-tools">
         <h2 class="sr-count" aria-live="polite">{{ loading && !rows.length && !isHome ? t('search.searching') : heading }}</h2>
         <SortMenu v-if="!isHome && rows.length > 1" :sort="sortShown" :options="sortOptions" @change="setSort($event as KnowledgeSort)" />
@@ -177,14 +179,19 @@ defineExpose({
         <button v-if="activeFilters" type="button" class="hm-btn" @click="clearFacets()">{{ t('search.reset') }}</button>
         <button v-else type="button" class="hm-btn" @click="clearQuery">{{ t('search.clear') }}</button>
       </StateMessage>
-    </div>
+    </div></div>
   </section>
 </template>
 
 <style scoped>
-.stage-results { height:100%; min-width:0; overflow:hidden auto; container-type:inline-size; background:var(--bg-0); }
-.sr-inner { max-width:848px; margin:0 auto; padding:0 24px 40px; }
-.sr-bar { position:sticky; top:0; z-index:5; display:flex; gap:12px; margin:0 -24px; padding:16px 24px 12px; background:var(--bg-0); }
+.stage-results { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; container-type:inline-size; }
+/* The bar stands above the scrolling part, so the sky shows through behind it. */
+.sr-scroll { flex:1; min-height:0; overflow:hidden auto; scrollbar-gutter:stable; }
+.sr-inner { width:100%; max-width:848px; margin:0 auto; padding:0 24px 40px; }
+.sr-head { padding-bottom:0; }
+/* Leaves the same room for a scroll bar, so bar and list keep one left and right edge. */
+.sr-top { flex:none; overflow:hidden; scrollbar-gutter:stable; }
+.sr-bar { display:flex; gap:12px; padding:16px 0 12px; }
 .sr-field { flex:1; min-width:0; height:48px; display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--text-2);
   background:var(--bg-2); border:1px solid var(--line-2); border-radius:12px; }
 .sr-field:focus-within { border-color:var(--honey); box-shadow:0 0 0 1px var(--honey); }
@@ -243,7 +250,7 @@ defineExpose({
 @media (prefers-reduced-motion:reduce) { .sr-skeleton div { animation:none; } }
 @container (max-width: 560px) {
   .sr-inner { padding-inline:16px; }
-  .sr-bar { margin-inline:-16px; padding:12px 16px 8px; gap:8px; }
+  .sr-bar { padding:12px 0 8px; gap:8px; }
   .sr-chips { margin-inline:-16px; padding-inline:16px; }
   .sr-new { padding:0; }
   .sr-new span { display:none; }

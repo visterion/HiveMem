@@ -53,7 +53,7 @@ function toggleMock() {
         <div class="set-card">
           <div class="set-row">
             <div id="set-theme" class="set-nm">{{ t('tweaks.theme') }}</div>
-            <div class="seg" role="group" aria-labelledby="set-theme">
+            <div class="hm-seg" role="group" aria-labelledby="set-theme">
               <button v-for="th in THEMES" :key="th.id" :data-test="'theme-' + th.id"
                       :aria-pressed="prefs.theme === th.id" @click="prefs.setTheme(th.id)">
                 <HmIcon :name="th.icon" :size="16" />{{ t('tweaks.themes.' + th.id) }}
@@ -62,7 +62,7 @@ function toggleMock() {
           </div>
           <div class="set-row">
             <div id="set-lang" class="set-nm">{{ t('tweaks.language') }}</div>
-            <div class="seg" role="group" aria-labelledby="set-lang">
+            <div class="hm-seg" role="group" aria-labelledby="set-lang">
               <button v-for="l in SUPPORTED" :key="l" :data-test="'lang-' + l" :lang="l"
                       :aria-pressed="locale === l" @click="setLocale(l)">{{ LANGUAGES[l] }}</button>
             </div>
@@ -73,7 +73,7 @@ function toggleMock() {
               <div id="set-density" class="set-nm">{{ t('tweaks.density') }}</div>
               <div class="set-sub">{{ t('tweaks.densitySub') }}</div>
             </div>
-            <div class="seg" role="group" aria-labelledby="set-density">
+            <div class="hm-seg" role="group" aria-labelledby="set-density">
               <button v-for="d in DENSITIES" :key="d" :data-test="'density-' + d"
                       :aria-pressed="prefs.density === d" @click="prefs.setDensity(d)">{{ t('tweaks.densities.' + d) }}</button>
             </div>
@@ -125,11 +125,7 @@ h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--tex
 .set-sub { margin-top:2px; font-size:var(--fs-small); color:var(--text-2); }
 
 
-.seg { flex:none; display:inline-flex; gap:2px; padding:2px; border-radius:11px; background:var(--bg-3); border:1px solid var(--line); }
-.seg button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:0 14px;
-  border:none; border-radius:var(--radius-sm); background:none; color:var(--text-1); font-size:var(--fs-small); font-weight:500; cursor:pointer; }
-.seg button:hover { color:var(--text-0); }
-.seg button[aria-pressed="true"] { background:var(--honey-dim); color:var(--honey-text); box-shadow:inset 0 0 0 1px var(--line-honey); }
+.hm-seg { flex:none; }
 
 .switch { flex:none; width:52px; height:44px; padding:0; border:none; background:none; display:grid; place-items:center; cursor:pointer; }
 .switch span { width:44px; height:26px; border-radius:13px; background:var(--text-3); position:relative; transition:background .18s; }
@@ -142,5 +138,4 @@ button:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
   .page-title + .set-section { margin-top:0; }
   .set-wrap { padding:16px 16px 32px; }
 }
-@media (pointer:coarse) { .seg button { min-height:var(--tap); min-width:var(--tap); } }
 </style>

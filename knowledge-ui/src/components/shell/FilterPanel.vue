@@ -46,9 +46,12 @@ useEscapeLayer(close, open)
 </template>
 
 <style scoped>
-.panel { background:var(--grad-panel); display:flex; flex-direction:column; min-height:0; }
-.panel.docked { grid-column:2; width:var(--panel-w); border-right:1px solid var(--line); z-index:20; }
+.panel { border:1px solid var(--glass-line); border-top-color:var(--glass-edge); background:var(--grad-panel) border-box;
+  display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.panel.docked { grid-column:2; width:var(--panel-w); margin:var(--gap) 0 var(--gap) var(--gap); border-radius:var(--radius);
+  box-shadow:var(--shadow-1); z-index:20; }
 .panel:not(.docked) { position:fixed; inset:0 auto 0 0; width:min(88vw, 366px); z-index:50; visibility:hidden;
+  border-width:1px 1px 1px 0; border-radius:0 var(--radius) var(--radius) 0;
   transform:translateX(-100%); transition:transform .2s ease, visibility .2s;
   padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .panel.open { transform:none; visibility:visible; box-shadow:var(--shadow-2); }
@@ -56,9 +59,9 @@ useEscapeLayer(close, open)
 .panel-head { flex:none; display:flex; align-items:center; gap:4px; min-height:56px; padding:6px 10px 6px 18px; }
 .panel-title { margin:0 auto 0 0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
 .panel-body { flex:1; min-height:0; overflow-y:auto; padding:4px 10px 16px; }
-.panel-close { flex:none; width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:var(--radius-sm);
+.panel-close { flex:none; width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:50%;
   background:none; color:var(--text-1); cursor:pointer; }
-.panel-close:hover { background:var(--bg-3); }
+.panel-close:hover { background:var(--line); }
 .panel-close:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
 .panel-foot { flex:none; padding:12px 16px; border-top:1px solid var(--line); }
 .panel-foot .hm-btn { width:100%; min-height:48px; }

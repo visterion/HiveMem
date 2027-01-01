@@ -51,6 +51,59 @@ describe.each(['dark', 'light'] as const)('text tokens in the %s theme', (theme)
   })
 })
 
+const TEXT_TOKENS = ['--text-0', '--text-1', '--text-2', '--text-3',
+  '--honey-text', '--danger-text', '--good-text', '--warn-text', '--cyber-text']
+const stops = (gradient: string) => gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
+
+/** The sky at its extremes: bare, under the middle of each light, and where the lights overlap. */
+function skyPoints(t: Record<string, string>): string[] {
+  const base = stops(t['--sky']).at(-1)!
+  const layers = t['--sky'].match(/rgba\([^)]*\)/g) ?? []
+  const single = layers.map((l) => flatten(l, base))
+  // Painted bottom to top: the last one listed lies lowest.
+  const pairs = layers.flatMap((top, i) => layers.slice(i + 1).map((low) => flatten(top, flatten(low, base))))
+  return [base, ...single, ...pairs]
+}
+/** The lit combs at full strength (hive setting "stark"). They stand in the corner with the
+ *  amber light, the first one listed; the other lights do not reach it. */
+function combPoints(t: Record<string, string>): string[] {
+  const amber = flatten(t['--sky'].match(/rgba\([^)]*\)/)![0], stops(t['--sky']).at(-1)!)
+  const svg = decodeURIComponent(t['--comb-field'])
+  const gradients = [...svg.matchAll(/<linearGradient id='(\w)'.*?<\/linearGradient>/g)]
+  expect(gradients).toHaveLength(2)
+  return gradients.flatMap(([markup, id]) => {
+    const alpha = svg.match(new RegExp(`url\\(#${id}\\)'[^>]*fill-opacity='([\\d.]+)'`))![1]
+    return stops(markup).map((c) => flatten(rgba(c, Number(alpha)), amber))
+  })
+}
+function rgba(color: string, alpha: number): string {
+  const n = parseInt(color.slice(1), 16)
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${alpha})`
+}
+
+describe.each(['dark', 'light'] as const)('sky and glass in the %s theme', (theme) => {
+  const t = themes[theme]
+  const surfaces: [string, string[]][] = [
+    ['sky', skyPoints(t)], ['combs in the corner', combPoints(t)], ['glass', stops(t['--glass'])], ['fields', [t['--field']]],
+  ]
+  it.each(surfaces)('every text token and title stop reaches 4.5:1 on the %s', (_name, points) => {
+    expect(points.length).toBeGreaterThan(0)
+    for (const bg of points) {
+      for (const k of TEXT_TOKENS) expect(contrastRatio(t[k], bg), `${k} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+      for (const s of stops(t['--grad-title'])) expect(contrastRatio(s, bg), `${s} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+  it('the line of a field reaches 3:1 inside and outside', () => {
+    for (const bg of [t['--field'], ...skyPoints(t), ...stops(t['--glass'])]) {
+      expect(contrastRatio(t['--field-line'], bg), bg).toBeGreaterThanOrEqual(3)
+    }
+  })
+  it('icons and letters are readable on a lit and on an unlit comb', () => {
+    for (const s of stops(t['--comb-lit'])) expect(contrastRatio(t['--on-honey'], s), s).toBeGreaterThanOrEqual(4.5)
+    for (const s of stops(t['--comb-off'])) expect(contrastRatio(t['--text-1'], s), s).toBeGreaterThanOrEqual(3)
+  })
+})
+
 // Every text colour that sits on a tint, with the tint as written in the component and the
 // surfaces under it. '18% --x' stands for color-mix(in srgb, var(--x) 18%, transparent).
 const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: string[]][] = [
@@ -62,28 +115,26 @@ const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: strin
   ['DocCard rejected badge', ['--danger-text'], '18% --danger', ['--bg-1']],
   ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0']],
   ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
-  ['ScansPanel active view', ['--text-0', '--text-2', '--honey-text', '--danger-text'], '--honey-dim', ['--bg-1', '--grad-panel']],
-  ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--grad-panel']],
-  ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2', '--grad-panel']],
-  ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1', '--grad-panel']],
+  ['ScansPanel active view', ['--text-0', '--text-2', '--honey-text', '--danger-text'], '--honey-dim', ['--bg-1', '--glass']],
+  ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--glass']],
+  ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2', '--glass']],
+  ['NavMoreSheet current page', ['--text-0', '--text-2'], '--honey-dim', ['--glass']],
+  ['chip in use', ['--honey-text'], '--honey-dim', ['--field']],
+  ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1', '--glass']],
   ['CellEditor added line', ['--good-text'], 'rgba(80, 200, 120, .14)', ['--bg-0', '--bg-1', '--bg-2']],
   ['CellEditor removed line', ['--danger-text'], 'rgba(230, 90, 90, .14)', ['--bg-0', '--bg-1', '--bg-2']],
 ]
-
-const stops = (gradient: string) => gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
 
 describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (theme) => {
   const t = themes[theme]
   function tintColor(tint: string): string {
     const mixed = tint.match(/^(\d+)% (--[\w-]+)$/)
-    if (!mixed) return t[tint] ?? tint
-    const n = parseInt(t[mixed[2]].slice(1), 16)
-    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Number(mixed[1]) / 100})`
+    return mixed ? rgba(t[mixed[2]], Number(mixed[1]) / 100) : t[tint] ?? tint
   }
 
   it.each(TINTED_TEXT)('%s', (_where, texts, tint, surfaces) => {
     // A gradient stands for each of its stops.
-    for (const surface of surfaces.flatMap((s) => (s.startsWith('--grad-') ? stops(t[s]) : [t[s]]))) {
+    for (const surface of surfaces.flatMap((s) => (s === '--glass' ? stops(t[s]) : [t[s]]))) {
       const bg = flatten(tintColor(tint), surface)
       for (const text of texts) {
         expect(contrastRatio(t[text], bg), `${text} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(4.5)
@@ -107,12 +158,8 @@ describe.each(['dark', 'light'] as const)('gradients in the %s theme', (theme) =
       expect(contrastRatio(t['--on-honey'], s), s).toBeGreaterThanOrEqual(4.5)
     }
   })
-  it('every text token reaches 4.5:1 on the panel gradient', () => {
-    for (const s of stops(t['--grad-panel'])) {
-      for (const k of ['--text-0', '--text-1', '--text-2', '--text-3', '--honey-text', '--danger-text', '--good-text', '--warn-text', '--cyber-text']) {
-        expect(contrastRatio(t[k], s), `${k} on ${s}`).toBeGreaterThanOrEqual(4.5)
-      }
-    }
+  it('side panels are glass', () => {
+    expect(t['--grad-panel']).toBe('var(--glass)')
   })
 })
 

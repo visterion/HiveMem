@@ -52,6 +52,8 @@ describe('IconRail', () => {
     await mountRail({ mobile: false, role: 'admin', at: '/scans' })
     expect(w.findAll('.rail-btn.active').map(b => b.text())).toEqual(['Scans'])
     expect(w.findAll('[aria-current="page"]').map(b => b.text())).toEqual(['Scans'])
+    expect(w.findAll('.rail-btn .hm-comb.lit')).toHaveLength(1)
+    expect(w.find('.rail-btn.active .hm-comb.lit').exists()).toBe(true)
   })
 
   it('hides admin entries from non-admins', async () => {

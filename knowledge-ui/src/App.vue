@@ -8,6 +8,7 @@ import { usePrefsStore } from './stores/prefs'
 import { loadAuthMode } from './api/authMode'
 import { clearReauthGuard } from './api/reauth'
 import AppShell from './components/shell/AppShell.vue'
+import CombCluster from './components/shell/CombCluster.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -49,11 +50,16 @@ function onToastAction() {
   <v-app>
     <v-main>
       <AppShell v-if="auth.isAuthenticated" />
-      <div v-else-if="authError" class="splash error">
+      <div v-else-if="authError" class="splash error" role="alert">
+        <CombCluster unlit :size="64" />
         <span>{{ t('common.connectError') }}</span>
         <button type="button" class="hm-btn" data-test="auth-retry" @click="initAuth(true)">{{ t('common.retry') }}</button>
       </div>
-      <div v-else class="splash">{{ t('common.connecting') }}</div>
+      <div v-else class="splash" role="status">
+        <CombCluster :size="64" />
+        <b class="splash-name grad-title">HiveMem</b>
+        <span>{{ t('common.connecting') }}</span>
+      </div>
     </v-main>
     <v-snackbar
       v-if="ui.toast"
@@ -73,6 +79,9 @@ function onToastAction() {
 </template>
 
 <style scoped>
-.splash { display:flex; align-items:center; justify-content:center; height:100dvh; color:var(--text-1); }
-.splash.error { flex-direction:column; gap:16px; padding:24px; text-align:center; color:var(--text-0); }
+.splash { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; height:100dvh; padding:24px;
+  text-align:center; color:var(--text-1); }
+.splash > .combs { margin-bottom:32px; }
+.splash-name { font-family:var(--font-display); font-size:var(--fs-h1); font-weight:600; line-height:1.2; }
+.splash.error { gap:16px; color:var(--text-0); }
 </style>
