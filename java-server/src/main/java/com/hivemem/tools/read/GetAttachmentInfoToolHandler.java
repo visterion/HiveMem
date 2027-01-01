@@ -49,8 +49,10 @@ public class GetAttachmentInfoToolHandler implements ToolHandler {
                 .orElseThrow(() -> new IllegalArgumentException("Attachment not found: " + id));
 
         Record cellRow = dsl.fetchOne("""
-                SELECT cell_id FROM cell_attachments
-                WHERE attachment_id = ? AND extraction_source = true
+                SELECT ca.cell_id FROM cell_attachments ca JOIN cells c ON c.id = ca.cell_id
+                WHERE ca.attachment_id = ? AND ca.extraction_source = true
+                ORDER BY c.valid_until IS NULL AND c.status = 'committed' DESC,
+                         c.valid_until IS NULL AND c.status = 'pending' DESC, c.created_at DESC, c.id
                 LIMIT 1
                 """, id);
 

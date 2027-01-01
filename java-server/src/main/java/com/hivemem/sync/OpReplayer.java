@@ -140,7 +140,7 @@ public class OpReplayer {
                 text(p, "realm"), text(p, "signal"), text(p, "topic"), text(p, "source"),
                 tags, intField(p, "importance"),
                 text(p, "summary"), keyPoints, text(p, "insight"), text(p, "actionability"),
-                textOrDefault(p, "status", "committed"), text(p, "agent_id"),
+                linkedStatus(p, "cells", cellId), text(p, "agent_id"),
                 validFrom);
         return ReplayResult.REPLAYED;
     }
@@ -219,6 +219,23 @@ public class OpReplayer {
         });
     }
 
+    /**
+     * The status to store for an add op. A proposal whose base this peer does not hold would pass
+     * for a new item and could be approved beside the version that replaced the base, so it is
+     * stored as rejected. Skipping it would block later ops that refer to the row, such as tunnels.
+     */
+    private String linkedStatus(JsonNode p, String table, UUID id) {
+        String status = textOrDefault(p, "status", "committed");
+        UUID parent = uuid(p, "parent_id");
+        if (!"pending".equals(status) || parent == null
+                || dsl.fetchOne("SELECT 1 FROM " + table + " WHERE id = ?", parent) != null) {
+            return status;
+        }
+        log.warn("Replay: proposal {} in {} changes version {}, which is unknown here; stored as rejected",
+                id, table, parent);
+        return "rejected";
+    }
+
     private ReplayResult replayKgAdd(JsonNode p) {
         UUID factId = uuid(p, "fact_id");
         if (dsl.fetchOne("SELECT 1 FROM facts WHERE id = ?", factId) != null) return ReplayResult.SKIPPED;
@@ -233,7 +250,7 @@ public class OpReplayer {
                 factId, uuid(p, "parent_id"), text(p, "subject"), text(p, "predicate"), text(p, "object"),
                 p.hasNonNull("confidence") ? p.get("confidence").asDouble() : 1.0,
                 sourceId,
-                textOrDefault(p, "status", "committed"), text(p, "agent_id"), validFrom);
+                linkedStatus(p, "facts", factId), text(p, "agent_id"), validFrom);
         return ReplayResult.REPLAYED;
     }
 

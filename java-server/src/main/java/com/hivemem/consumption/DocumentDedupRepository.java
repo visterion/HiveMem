@@ -413,6 +413,7 @@ public class DocumentDedupRepository {
     public void linkAndSoftDelete(UUID duplicateCellId, UUID originalCellId, String note, String createdBy) {
         dsl.transaction(cfg -> {
             DSLContext tx = DSL.using(cfg);
+            ChangeProposals.lockWithProposals(tx, List.of(duplicateCellId, originalCellId));
             tx.execute(
                     "INSERT INTO tunnels (from_cell, to_cell, relation, note, status, created_by) "
                     + "VALUES (?, ?, 'duplicate_of', ?, 'committed', ?)",
@@ -484,6 +485,9 @@ public class DocumentDedupRepository {
         if (target == null) {
             return new FactSettlement(FactSettlement.Branch.SKIPPED, 0);
         }
+        ChangeProposals.lockWithAncestors(tx, ChangeProposals.Versioned.FACTS, tx.fetch(
+                "SELECT id FROM facts WHERE source_id = ? AND valid_until IS NULL", duplicateCellId)
+                .map(r -> r.get("id", UUID.class)));
         boolean targetHasFacts = tx.fetchOne(
                 "SELECT EXISTS (SELECT 1 FROM facts WHERE source_id = ? "
                 + "AND valid_until IS NULL AND status = 'committed') AS e",
@@ -505,6 +509,12 @@ public class DocumentDedupRepository {
                 "UPDATE facts SET source_id = ?, "
                 + "subject = CASE WHEN subject = ?::text THEN ?::text ELSE subject END "
                 + "WHERE source_id = ? AND valid_until IS NULL AND status = 'committed'",
+                target, duplicateCellId, target, duplicateCellId);
+        // An open proposal follows the fact it changes; not counted, it is no live fact.
+        tx.execute(
+                "UPDATE facts SET source_id = ?, "
+                + "subject = CASE WHEN subject = ?::text THEN ?::text ELSE subject END "
+                + "WHERE source_id = ? AND valid_until IS NULL AND status = 'pending' AND parent_id IS NOT NULL",
                 target, duplicateCellId, target, duplicateCellId);
         return new FactSettlement(FactSettlement.Branch.REPOINTED, rows);
     }
@@ -568,8 +578,9 @@ public class DocumentDedupRepository {
      * {@link #reassignOrInvalidateFacts}, landing the facts on a target that is already dead by the
      * time the transaction finishes.
      *
-     * <p>Residual risk, accepted rather than redesigned: {@link #linkAndSoftDelete} takes its
-     * exclusive {@code UPDATE cells} on the DUPLICATE before this shared lock on the TARGET runs, so
+     * <p>Residual risk, accepted rather than redesigned: {@link #linkAndSoftDelete} locks the
+     * duplicate and the original in the common order, but a target found further along the revision
+     * chain is locked only here, after the DUPLICATE, so
      * two concurrent discards over an intersecting revision chain (each one's duplicate is the
      * other's target, or its ancestor) can lock-order against each other and deadlock. Postgres
      * detects that and aborts one side with a serialization failure; dedup is already best-effort

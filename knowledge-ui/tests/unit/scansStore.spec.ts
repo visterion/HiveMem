@@ -88,6 +88,15 @@ describe('scans store', () => {
     expect(s.totalDocs).toBe(buckets.reduce((n, b) => n + b.count, 0))
   })
 
+  it('"all" counts a document with an open change proposal once', async () => {
+    const s = useScansStore()
+    vi.spyOn(useApi(), 'call').mockImplementation(async () => ({
+      realm: [{ value: 'documents', count: 5 }], status: [{ value: 'committed', count: 5 }, { value: 'pending', count: 1 }] }))
+    s.setStatusView('all')
+    await s.loadFacets()
+    expect(s.totalDocs).toBe(5)
+  })
+
   it('facets follow the status view and leave the status out for "all"', async () => {
     const s = useScansStore()
     const spy = vi.spyOn(useApi(), 'call')
@@ -181,7 +190,7 @@ describe('scans store', () => {
     function facets(total: number, tags: Record<string, number>) {
       vi.spyOn(useApi(), 'call').mockImplementation(async (tool: string, args: any) => {
         if (tool !== 'facet_count') return []
-        return args.fields.length === 1 ? { status: [{ value: 'committed', count: total }] }
+        return !args.fields.includes('tag') ? { status: [{ value: 'committed', count: total }] }
           : { tag: Object.entries(tags).map(([value, count]) => ({ value, count })) }
       })
     }

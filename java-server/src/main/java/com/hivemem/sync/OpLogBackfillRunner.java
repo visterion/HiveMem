@@ -96,7 +96,6 @@ public class OpLogBackfillRunner {
         }
         for (Record row : rows) {
             Map<String, Object> payload = new LinkedHashMap<>();
-            UUID base = proposalBase(tableName, row);
             for (var f : row.fields()) {
                 if ("embedding".equals(f.getName())) continue;
                 Object value = row.get(f);
@@ -104,21 +103,29 @@ public class OpLogBackfillRunner {
                 String key = keyOverrides.getOrDefault(f.getName(), f.getName());
                 payload.put(key, toPayloadValue(f, value));
             }
-            if (base != null) {
-                // The direct parent may be a closed earlier proposal, which is not backfilled.
-                payload.put("parent_id", base.toString());
+            if (REVISED_TABLES.containsKey(tableName)) {
+                // Closed versions are not backfilled, so the link goes to the version a proposal
+                // changes, and is left out where nothing has to be replaced.
+                UUID base = proposalBase(tableName, row);
+                payload.remove("parent_id");
+                if (base != null) payload.put("parent_id", base.toString());
             }
             opLogWriter.append(opType, payload);
         }
     }
 
     private UUID proposalBase(String tableName, Record row) {
-        ChangeProposals.Versioned kind = REVISED_TABLES.get(tableName);
-        if (kind == null || !"pending".equals(row.get("status", String.class)) || row.get("parent_id") == null) {
+        if ("committed".equals(row.get("status", String.class)) || row.get("parent_id") == null) {
             return null;
         }
-        return dsl.fetchOne("SELECT " + ChangeProposals.baseIdSql(kind, "x") + " AS base FROM " + tableName
-                + " x WHERE x.id = ?", row.get("id", UUID.class)).get("base", UUID.class);
+        UUID id = row.get("id", UUID.class);
+        ChangeProposals.Standing standing = ChangeProposals.standing(dsl, REVISED_TABLES.get(tableName), id);
+        if (standing.outdated()) {
+            log.warn("Backfill: {} row {} is an outdated proposal; a peer that does not hold its base "
+                    + "stores it as rejected", tableName, id);
+            return standing.root();
+        }
+        return standing.base();
     }
 
     private Object toPayloadValue(Field<?> field, Object value) {

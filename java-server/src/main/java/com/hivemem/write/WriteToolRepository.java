@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,12 +44,33 @@ public class WriteToolRepository {
             OffsetDateTime validFrom,
             List<Float> embedding
     ) {
+        return addFact(subject, predicate, object, confidence, sourceId, status, createdBy, validFrom, embedding, null);
+    }
+
+    /** {@code parentId} links a pending or rejected fact to the version it changes, else null. */
+    public Map<String, Object> addFact(
+            String subject,
+            String predicate,
+            String object,
+            double confidence,
+            UUID sourceId,
+            String status,
+            String createdBy,
+            OffsetDateTime validFrom,
+            List<Float> embedding,
+            UUID parentId
+    ) {
         Float[] embeddingArray = embedding == null ? null : embedding.toArray(Float[]::new);
+        // A linked fact can be written in the same transaction as its base. clock_timestamp() keeps
+        // it younger, which the lock order and the sync backfill rely on.
         Record row = dslContext.fetchOne("""
-                INSERT INTO facts (subject, predicate, "object", confidence, source_id, status, created_by, valid_from, embedding)
-                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()), ?::vector)
+                INSERT INTO facts (subject, predicate, "object", confidence, source_id, status, created_by, valid_from,
+                                   embedding, parent_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()), ?::vector, ?::uuid,
+                        CASE WHEN ?::uuid IS NULL THEN now() ELSE clock_timestamp() END)
                 RETURNING id, subject, predicate, "object", status
-                """, subject, predicate, object, confidence, sourceId, status, createdBy, validFrom, embeddingArray);
+                """, subject, predicate, object, confidence, sourceId, status, createdBy, validFrom, embeddingArray,
+                parentId, parentId);
         return factRow(row);
     }
 
@@ -356,6 +378,32 @@ public class WriteToolRepository {
                 WHERE id = ?
                   AND valid_until IS NULL
                 """, tunnelId);
+    }
+
+    /** Locks facts in the common order before a transaction changes several of them. */
+    public void lockFacts(Collection<UUID> ids) {
+        ChangeProposals.lockWithAncestors(dslContext, ChangeProposals.Versioned.FACTS, ids);
+    }
+
+    /** Locks cells and their open proposals in the common order, see {@link ChangeProposals}. */
+    public void lockCells(Collection<UUID> ids) {
+        ChangeProposals.lockWithProposals(dslContext, ids);
+    }
+
+    /** What a pending or rejected fact hangs on. */
+    public ChangeProposals.Standing factStanding(UUID id) {
+        return ChangeProposals.standing(dslContext, ChangeProposals.Versioned.FACTS, id);
+    }
+
+    /** The given facts as they are now: live ones only, committed first, then oldest first. */
+    public List<Map<String, Object>> findLiveFacts(Collection<UUID> ids) {
+        return dslContext.fetch("""
+                SELECT id, subject, predicate, "object", confidence, source_id, status, created_by AS agent_id,
+                       valid_from, parent_id
+                FROM facts
+                WHERE id = ANY(?::uuid[]) AND valid_until IS NULL
+                ORDER BY status <> 'committed', created_at, id
+                """, (Object) ids.toArray(UUID[]::new)).map(Record::intoMap);
     }
 
     public int invalidateFact(UUID factId) {
@@ -667,7 +715,7 @@ public class WriteToolRepository {
     public List<Map<String, Object>> findActiveFactsByPredicate(String predicate, String subject, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
         for (Record row : dslContext.fetch("""
-                SELECT id, subject, "object", confidence, source_id, status, created_by AS agent_id, valid_from
+                SELECT id, subject, predicate, "object", confidence, source_id, status, created_by AS agent_id, valid_from
                 FROM facts
                 WHERE predicate = ?
                   AND valid_until IS NULL
@@ -678,6 +726,7 @@ public class WriteToolRepository {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("id", row.get("id", UUID.class));
             result.put("subject", row.get("subject", String.class));
+            result.put("predicate", row.get("predicate", String.class));
             result.put("object", row.get("object", String.class));
             result.put("confidence", row.get("confidence", Float.class));
             result.put("source_id", row.get("source_id", UUID.class));

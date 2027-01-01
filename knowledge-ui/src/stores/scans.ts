@@ -46,6 +46,9 @@ export const useScansStore = defineStore('scans', {
     selection: new Set<string>(),
     results: [] as (DocumentRow | SearchDocumentRow)[],
     facetCounts: {} as FacetCounts,
+    /** Documents over all statuses, each once. The status buckets do not add up to it: they count
+     *  an open change proposal beside the document it changes. */
+    allDocs: 0,
     /** Tags on (nearly) every document, per status view; learned while browsing, still used in a search. */
     ubiquitousByView: {} as Partial<Record<StatusView, Set<string>>>,
     openId: null as string | null,
@@ -107,7 +110,7 @@ export const useScansStore = defineStore('scans', {
     totalDocs(s): number {
       const buckets = s.facetCounts.status
       if (s.query.trim() || !buckets?.length) return s.results.length
-      if (s.statusView === 'all') return buckets.reduce((n, b) => n + b.count, 0)
+      if (s.statusView === 'all') return s.allDocs
       return buckets.find(b => b.value === s.statusView)?.count ?? 0
     },
     /** How many documents the current filters leave; year, realm, signal and correspondent
@@ -239,7 +242,7 @@ export const useScansStore = defineStore('scans', {
       }
       if (this.query.trim()) args.query = this.query
       const tags = [...this.facets.tag]; if (tags.length) args.tags = tags
-      const statusArgs = { ...args, fields: ['status'] }
+      const statusArgs = { ...args, fields: ['status', 'realm'] }
       // facet_count has no `all`: leaving the status out counts every status.
       const view = this.statusView
       if (view !== 'all') args.status = view
@@ -273,6 +276,7 @@ export const useScansStore = defineStore('scans', {
       // Expose standard facets + correspondent; drop the raw fact: keys
       const merged: FacetCounts = {}
       if (statuses.status) merged.status = statuses.status
+      this.allDocs = (statuses.realm ?? statuses.status ?? []).reduce((n, b) => n + b.count, 0)
       for (const k of SERVER_FACET_FIELDS) {
         if (raw[k]) merged[k] = raw[k]
       }
@@ -280,7 +284,7 @@ export const useScansStore = defineStore('scans', {
       this.facetCounts = merged
       // A search counts something else, and under a tag filter the chosen tag is on everything.
       if (!args.query && (!tags.length || !this.ubiquitousByView[view])) {
-        const total = (merged.status ?? []).reduce((n, b) => view === 'all' || b.value === view ? n + b.count : n, 0)
+        const total = view === 'all' ? this.allDocs : merged.status?.find(b => b.value === view)?.count ?? 0
         this.ubiquitousByView[view] = new Set(total < UBIQUITOUS_MIN_DOCS ? []
           : (merged.tag ?? []).filter(x => x.count >= total * UBIQUITOUS_SHARE).map(x => x.value))
       }

@@ -244,14 +244,22 @@ public class WriteToolService {
                             return rejection;
                         }
                         case "supersede" -> {
-                            for (Map<String, Object> conflict : conflicts) {
-                                UUID conflictId = UUID.fromString(String.valueOf(conflict.get("fact_id")));
-                                writeToolRepository.invalidateFact(conflictId);
+                            java.util.Set<UUID> locked = new java.util.LinkedHashSet<>();
+                            // A conflict can be revised while we wait for its lock: look again until
+                            // every current one is locked.
+                            while (locked.addAll(factIds(conflicts))) {
+                                writeToolRepository.lockFacts(locked);
+                                conflicts = writeToolRepository.checkContradiction(resolvedSubject, predicate, object);
+                            }
+                            for (UUID conflictId : factIds(conflicts)) {
+                                if (writeToolRepository.invalidateFact(conflictId) == 0) {
+                                    continue;
+                                }
                                 Map<String, Object> invalidatePayload = new java.util.LinkedHashMap<>();
                                 invalidatePayload.put("fact_id", conflictId.toString());
                                 pushDispatcher.dispatch(opLogWriter.append("kg_invalidate", invalidatePayload));
+                                superseded++;
                             }
-                            superseded = conflicts.size();
                         }
                         default -> throw new IllegalStateException("unreachable");
                     }
@@ -322,37 +330,8 @@ public class WriteToolService {
             embeddings.add(embedding);
         }
         return writeToolRepository.inTransaction(() -> {
-            for (int i = 0; i < facts.size(); i++) {
-                Map<String, Object> fact = facts.get(i);
-                UUID factId = (UUID) fact.get("id");
-                writeToolRepository.invalidateFact(factId);
-                Map<String, Object> invalidatePayload = new java.util.LinkedHashMap<>();
-                invalidatePayload.put("fact_id", factId.toString());
-                pushDispatcher.dispatch(opLogWriter.append("kg_invalidate", invalidatePayload));
-
-                String factSubject = (String) fact.get("subject");
-                String object = (String) fact.get("object");
-                Map<String, Object> inserted = writeToolRepository.addFact(
-                        factSubject, to, object,
-                        ((Number) fact.get("confidence")).doubleValue(),
-                        (UUID) fact.get("source_id"),
-                        (String) fact.get("status"),
-                        (String) fact.get("agent_id"),
-                        (OffsetDateTime) fact.get("valid_from"),
-                        embeddings.get(i));
-                Map<String, Object> addPayload = new java.util.LinkedHashMap<>();
-                addPayload.put("fact_id", inserted.get("id"));
-                addPayload.put("subject", factSubject);
-                addPayload.put("predicate", to);
-                addPayload.put("object", object);
-                addPayload.put("confidence", fact.get("confidence"));
-                addPayload.put("source_id", fact.get("source_id") == null ? null : fact.get("source_id").toString());
-                addPayload.put("status", fact.get("status"));
-                addPayload.put("agent_id", fact.get("agent_id"));
-                addPayload.put("valid_from", fact.get("valid_from") == null ? null : fact.get("valid_from").toString());
-                pushDispatcher.dispatch(opLogWriter.append("kg_add", addPayload));
-            }
-            return Map.of("renamed", facts.size(), "matched", facts.size());
+            int renamed = moveFacts(facts, embeddings, fact -> (String) fact.get("subject"), fact -> to);
+            return Map.of("renamed", renamed, "matched", facts.size());
         });
     }
 
@@ -415,45 +394,104 @@ public class WriteToolService {
         return writeToolRepository.inTransaction(() -> {
             kgEntityRepository.upsert(canonical, aliases, principal.name());
 
-            for (int i = 0; i < facts.size(); i++) {
-                Map<String, Object> fact = facts.get(i);
-                UUID factId = (UUID) fact.get("id");
-                writeToolRepository.invalidateFact(factId);
-                Map<String, Object> invalidatePayload = new java.util.LinkedHashMap<>();
-                invalidatePayload.put("fact_id", factId.toString());
-                pushDispatcher.dispatch(opLogWriter.append("kg_invalidate", invalidatePayload));
-
-                String predicate = (String) fact.get("predicate");
-                String object = (String) fact.get("object");
-                Map<String, Object> inserted = writeToolRepository.addFact(
-                        canonical, predicate, object,
-                        ((Number) fact.get("confidence")).doubleValue(),
-                        (UUID) fact.get("source_id"),
-                        (String) fact.get("status"),
-                        (String) fact.get("agent_id"),
-                        (OffsetDateTime) fact.get("valid_from"),
-                        embeddings.get(i));
-                Map<String, Object> addPayload = new java.util.LinkedHashMap<>();
-                addPayload.put("fact_id", inserted.get("id"));
-                addPayload.put("subject", canonical);
-                addPayload.put("predicate", predicate);
-                addPayload.put("object", object);
-                addPayload.put("confidence", fact.get("confidence"));
-                addPayload.put("source_id", fact.get("source_id") == null ? null : fact.get("source_id").toString());
-                addPayload.put("status", fact.get("status"));
-                addPayload.put("agent_id", fact.get("agent_id"));
-                addPayload.put("valid_from", fact.get("valid_from") == null ? null : fact.get("valid_from").toString());
-                pushDispatcher.dispatch(opLogWriter.append("kg_add", addPayload));
-            }
+            int migrated = moveFacts(facts, embeddings, fact -> canonical, fact -> (String) fact.get("predicate"));
 
             int resultingConflicts = writeToolRepository.countCanonicalConflicts(canonical);
 
             Map<String, Object> result = new java.util.LinkedHashMap<>();
             result.put("registered", true);
-            result.put("migrated", facts.size());
+            result.put("migrated", migrated);
             result.put("resulting_conflicts", resultingConflicts);
             return result;
         });
+    }
+
+    /**
+     * Invalidates each fact and adds it again under its new name, one kg_invalidate and one kg_add
+     * op each. Call inside a transaction.
+     *
+     * <p>{@code facts} were read before the embedding calls, so they are locked and read again here:
+     * a fact that was closed, decided or moved since is left alone. Committed facts come first, and
+     * a proposal is linked to the new row of the version it changes. If that version is not part of
+     * this move, the proposal keeps the old link and counts as outdated.
+     *
+     * @return number of facts really moved
+     */
+    private int moveFacts(List<Map<String, Object>> facts, List<List<Float>> embeddings,
+                          java.util.function.Function<Map<String, Object>, String> newSubject,
+                          java.util.function.Function<Map<String, Object>, String> newPredicate) {
+        Map<UUID, Integer> readAt = new java.util.HashMap<>();
+        for (int i = 0; i < facts.size(); i++) {
+            readAt.put((UUID) facts.get(i).get("id"), i);
+        }
+        writeToolRepository.lockFacts(readAt.keySet());
+        List<Map<String, Object>> current = writeToolRepository.findLiveFacts(readAt.keySet()).stream()
+                .filter(fact -> {
+                    Map<String, Object> read = facts.get(readAt.get((UUID) fact.get("id")));
+                    return List.of("status", "subject", "predicate").stream()
+                            .allMatch(field -> java.util.Objects.equals(fact.get(field), read.get(field)));
+                })
+                .toList();
+        // Before the first change: closing a base here must not look like the proposal closed it.
+        Map<UUID, ChangeProposals.Standing> standings = new java.util.HashMap<>();
+        for (Map<String, Object> fact : current) {
+            if (!STATUS_COMMITTED.equals(fact.get("status")) && fact.get("parent_id") != null) {
+                UUID id = (UUID) fact.get("id");
+                standings.put(id, writeToolRepository.factStanding(id));
+            }
+        }
+
+        Map<UUID, UUID> newIds = new java.util.HashMap<>();
+        for (Map<String, Object> fact : current) {
+            UUID factId = (UUID) fact.get("id");
+            if (writeToolRepository.invalidateFact(factId) == 0) {
+                continue;
+            }
+            Map<String, Object> invalidatePayload = new java.util.LinkedHashMap<>();
+            invalidatePayload.put("fact_id", factId.toString());
+            pushDispatcher.dispatch(opLogWriter.append("kg_invalidate", invalidatePayload));
+
+            String subject = newSubject.apply(fact);
+            String predicate = newPredicate.apply(fact);
+            String object = (String) fact.get("object");
+            UUID parentId = movedParent(standings.get(factId), newIds);
+            UUID sourceId = (UUID) fact.get("source_id");
+            OffsetDateTime validFrom = (OffsetDateTime) fact.get("valid_from");
+            Map<String, Object> inserted = writeToolRepository.addFact(
+                    subject, predicate, object,
+                    ((Number) fact.get("confidence")).doubleValue(),
+                    sourceId,
+                    (String) fact.get("status"),
+                    (String) fact.get("agent_id"),
+                    validFrom,
+                    embeddings.get(readAt.get(factId)),
+                    parentId);
+            newIds.put(factId, UUID.fromString(inserted.get("id").toString()));
+
+            Map<String, Object> addPayload = new java.util.LinkedHashMap<>();
+            addPayload.put("fact_id", inserted.get("id"));
+            addPayload.put("subject", subject);
+            addPayload.put("predicate", predicate);
+            addPayload.put("object", object);
+            addPayload.put("confidence", fact.get("confidence"));
+            addPayload.put("source_id", sourceId == null ? null : sourceId.toString());
+            addPayload.put("status", fact.get("status"));
+            addPayload.put("agent_id", fact.get("agent_id"));
+            addPayload.put("valid_from", validFrom == null ? null : validFrom.toString());
+            if (parentId != null) {
+                addPayload.put("parent_id", parentId.toString());
+            }
+            pushDispatcher.dispatch(opLogWriter.append("kg_add", addPayload));
+        }
+        return newIds.size();
+    }
+
+    /** The parent for the new row of a moved proposal; null when nothing is left to replace. */
+    private static UUID movedParent(ChangeProposals.Standing standing, Map<UUID, UUID> newIds) {
+        if (standing == null || (!standing.outdated() && standing.base() == null)) {
+            return null;
+        }
+        return newIds.getOrDefault(standing.root(), standing.root());
     }
 
     @Transactional
@@ -719,6 +757,7 @@ public class WriteToolService {
 
     @Transactional
     public Map<String, Object> bulkTag(AuthPrincipal principal, List<UUID> cellIds, List<String> addTagsList, List<String> removeTagsList) {
+        writeToolRepository.lockCells(cellIds);
         int updated = 0;
         for (UUID id : cellIds) {
             int rowsAffected = 0;
@@ -742,6 +781,7 @@ public class WriteToolService {
 
     @Transactional
     public Map<String, Object> bulkReclassify(AuthPrincipal principal, List<UUID> cellIds, String realm, String signal, String topic) {
+        writeToolRepository.lockCells(cellIds);
         int updated = 0;
         for (UUID id : cellIds) {
             reclassifyCell(principal, id, realm, topic, signal, null);
@@ -977,6 +1017,10 @@ public class WriteToolService {
             result.put("outdated", outdated.stream().map(UUID::toString).toList());
         }
         return result;
+    }
+
+    private static List<UUID> factIds(List<Map<String, Object>> conflicts) {
+        return conflicts.stream().map(c -> UUID.fromString(String.valueOf(c.get("fact_id")))).toList();
     }
 
     private static String effectiveStatus(AuthRole role, String requestedStatus) {

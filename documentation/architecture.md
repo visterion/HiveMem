@@ -206,11 +206,13 @@ Unknown or blank language falls back to the instance default language (`HIVEMEM_
 
 **Change proposals.** A `pending` revision of a committed cell or fact leaves the committed row open (`valid_until` NULL), so a row with a child is not always closed. The link is `parent_id`, through earlier pending steps if the agent revised its own proposal. `ChangeProposals` holds the rules for the write path and the sync replay alike:
 
-- At most one version per lineage is live and committed. Approvals and revisions lock the proposal and its ancestors, ordered by `(created_at, id)`, before they decide.
+- At most one version per lineage is live and committed, on every server that runs this version. Approvals and revisions lock the proposal and its ancestors, ordered by `(created_at, id)`, before they decide.
 - A revision closes its parent in its own transaction, so `parent.valid_until = child.created_at` tells that this child closed it. That is how a proposal of an older server, whose base is closed, is told apart from one whose base was replaced or invalidated later. Only the first can be approved.
 - Tags, classification and derived metadata written to the committed cell are written to its open proposals too, so an approval does not undo them.
 - Summarizer, OCR, vision, chunking and embedding work on committed cells only. Dedup, the quality report and lists over all statuses leave proposals out.
-- The op for an approval does not name outdated proposals, and a peer checks again against its own state.
+- `kg_alias` and `kg_rename_predicate` write new rows. They lock and re-read the facts after the embedding calls, skip what changed meanwhile, and link each open proposal to the new row of its base. The response counts what was really moved.
+- Writes that touch several rows (bulk tags and reclassification, alias, rename, supersede, dedup) lock them in the same order as approvals first.
+- The op for an approval does not name outdated proposals, and a peer checks again against its own state. A proposal whose base the peer does not hold is stored there as `rejected` and logged, never as a new item.
 
 ### Image EXIF & geolocation
 

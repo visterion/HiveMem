@@ -111,7 +111,7 @@ describe('scans store — pagination, stale responses, status facet', () => {
       if (tool === 'list_documents') return Promise.resolve([])
       if (tool !== 'facet_count') return Promise.resolve({})
       // the segment counts are a second facet_count, on status alone
-      if ((args?.fields as string[]).length === 1) return Promise.resolve({ status: [] })
+      if (!(args?.fields as string[]).includes('tag')) return Promise.resolve({ status: [] })
       call++
       if (call === 1) return new Promise(res => { resolveFirst = res })
       return Promise.resolve({ tag: [{ value: 'new', count: 1 }] })
@@ -131,7 +131,7 @@ describe('scans store — pagination, stale responses, status facet', () => {
     let resolveFacets!: (v: unknown) => void
     vi.spyOn(MockApiClient.prototype, 'call').mockImplementation((tool: string, args?: Record<string, unknown>) => {
       if (tool === 'list_documents') return Promise.resolve([docRow('a')])
-      if ((args?.fields as string[]).length === 1) return Promise.resolve({ status: [] })
+      if (!(args?.fields as string[]).includes('tag')) return Promise.resolve({ status: [] })
       return new Promise(res => { resolveFacets = res })
     })
     const s = useScansStore()

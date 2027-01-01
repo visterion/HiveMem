@@ -10,6 +10,7 @@ import com.hivemem.embedding.EmbeddingClient;
 import com.hivemem.embedding.FixedEmbeddingClient;
 import com.hivemem.ocr.OcrRepository;
 import com.hivemem.search.CellSearchRepository;
+import com.hivemem.search.CellSelector;
 import com.hivemem.search.DataQualityRepository;
 import com.hivemem.search.DocumentListRepository;
 import com.hivemem.search.FacetRepository;
@@ -45,6 +46,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -67,8 +69,24 @@ class ChangeProposalIntegrationTest {
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
         @Bean @Primary
-        EmbeddingClient testEmbeddingClient() { return new FixedEmbeddingClient(); }
+        EmbeddingClient testEmbeddingClient() {
+            FixedEmbeddingClient fixed = new FixedEmbeddingClient();
+            return new EmbeddingClient() {
+                @Override
+                public List<Float> encodeDocument(String text) {
+                    Runnable once = DURING_EMBEDDING.getAndSet(null);
+                    if (once != null) once.run();
+                    return fixed.encodeDocument(text);
+                }
+
+                @Override
+                public com.hivemem.embedding.EmbeddingInfo getInfo() { return fixed.getInfo(); }
+            };
+        }
     }
+
+    /** Runs once inside the next embedding call: what another client does while a tool is waiting. */
+    private static final AtomicReference<Runnable> DURING_EMBEDDING = new AtomicReference<>();
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("pgvector/pgvector:pg17")
@@ -96,6 +114,7 @@ class ChangeProposalIntegrationTest {
     @Autowired DataQualityRepository quality;
     @Autowired CellChunkRepository chunks;
     @Autowired OpReplayer replayer;
+    @Autowired com.hivemem.tools.read.GetAttachmentInfoToolHandler attachmentInfo;
     @Autowired OpLogBackfillRunner backfill;
 
     private final ObjectMapper json = new ObjectMapper();
@@ -103,7 +122,8 @@ class ChangeProposalIntegrationTest {
     @BeforeEach
     void reset() {
         truncateKnowledge();
-        dsl.execute("TRUNCATE ops_log, applied_ops CASCADE");
+        dsl.execute("TRUNCATE ops_log, applied_ops, kg_entity CASCADE");
+        DURING_EMBEDDING.set(null);
     }
 
     private void truncateKnowledge() {
@@ -556,7 +576,272 @@ class ChangeProposalIntegrationTest {
         assertThat(liveCommittedFacts()).containsExactly(factProposal);
     }
 
+    // ── Aliases, renames and bulk edits ────────────────────────────────────
+
+    @Test
+    void aliasKeepsAProposalLinkedToItsMovedBase() {
+        UUID base = fact("blue");
+        UUID draft = reviseFact(AGENT, base, "teal");
+        reviseFact(AGENT, draft, "green");
+
+        assertThat(alias()).containsEntry("migrated", 2);
+
+        approveAfterMove("green");
+    }
+
+    @Test
+    void renameKeepsAProposalLinkedToItsMovedBase() {
+        UUID base = fact("blue");
+        reviseFact(AGENT, base, "green");
+
+        assertThat(rename()).containsEntry("renamed", 2).containsEntry("matched", 2);
+
+        approveAfterMove("green");
+    }
+
+    @Test
+    void secondMoveStillKeepsTheLink() {
+        reviseFact(AGENT, fact("blue"), "green");
+        rename();
+        alias();
+        approveAfterMove("green");
+    }
+
+    @Test
+    void movedFactsReachAPeerWithTheirLink() {
+        UUID base = fact("blue");
+        reviseFact(AGENT, base, "green");
+        reviseFact(AGENT, base, "red");
+        alias();
+        rename();
+        List<String> before = snapshot();
+
+        replayOn(emptyPeer());
+
+        assertThat(snapshot()).isEqualTo(before);
+        List<UUID> proposals = openFacts("pending");
+        assertThat(writes.approvePending(proposals, "committed")).containsEntry("count", 1);
+        assertThat(liveCommittedFacts()).containsExactly(proposals.getFirst());
+    }
+
+    @Test
+    void outdatedAndRejectedFactsStayWhatTheyAreWhenMoved() {
+        UUID replaced = fact("blue");
+        reviseFact(AGENT, replaced, "outdated by revision");
+        reviseFact(WRITER, replaced, "yellow");
+        alias();
+        UUID outdated = openFacts("pending").getFirst();
+        assertThat(writes.approvePending(List.of(outdated), "committed")).containsEntry("count", 0);
+        assertThat(liveObjects()).containsExactly("yellow");
+
+        // A rejected base moves along with its proposal and still blocks it.
+        truncateKnowledge();
+        UUID rejected = fact("blue");
+        reviseFact(AGENT, rejected, "outdated by rejection");
+        dsl.execute("UPDATE facts SET status = 'rejected' WHERE id = ?", rejected);
+        rename();
+        assertThat(writes.approvePending(openFacts("pending"), "committed")).containsEntry("count", 0);
+        assertThat(liveObjects()).isEmpty();
+    }
+
+    @Test
+    void legacyProposalCanStillBeApprovedAfterAMove() {
+        UUID base = fact("blue");
+        UUID proposal = reviseFact(AGENT, base, "green");
+        makeLegacy("facts", base, proposal);
+        rename();
+        assertThat(writes.approvePending(openFacts("pending"), "committed")).containsEntry("count", 1);
+        assertThat(liveObjects()).containsExactly("green");
+    }
+
+    @Test
+    void moveDoesNotUndoADecisionMadeWhileItWasEmbedding() {
+        for (java.util.function.Supplier<Map<String, Object>> move
+                : List.<java.util.function.Supplier<Map<String, Object>>>of(this::alias, this::rename)) {
+            truncateKnowledge();
+            UUID base = fact("blue");
+            UUID proposal = reviseFact(AGENT, base, "green");
+            DURING_EMBEDDING.set(() -> writes.approvePending(List.of(proposal), "committed"));
+
+            Map<String, Object> result = move.get();
+
+            assertThat(liveObjects()).containsExactly("green");
+            assertThat(liveCommittedFacts()).containsExactly(proposal);
+            assertThat(result.getOrDefault("migrated", result.get("renamed"))).isEqualTo(0);
+        }
+    }
+
+    @Test
+    void proposalMadeWhileAMoveWasEmbeddingBecomesOutdated() {
+        UUID base = fact("blue");
+        AtomicReference<UUID> late = new AtomicReference<>();
+        // By SQL: a revise_fact here would ask for an embedding itself.
+        DURING_EMBEDDING.set(() -> late.set(dsl.fetchOne("""
+                INSERT INTO facts (parent_id, subject, predicate, object, status)
+                SELECT id, subject, predicate, 'late', 'pending' FROM facts WHERE id = ? RETURNING id
+                """, base).get(0, UUID.class)));
+        rename();
+
+        assertThat(writes.approvePending(List.of(late.get()), "committed"))
+                .containsEntry("count", 0).containsEntry("outdated", List.of(late.get().toString()));
+        assertThat(liveObjects()).containsExactly("blue");
+    }
+
+    @Test
+    void bulkEditsDoNotDeadlockWithApprovals() throws Exception {
+        CellSelector all = new CellSelector("documents", null, null, null, null, null, null);
+        for (int round = 0; round < 40; round++) {
+            truncateKnowledge();
+            List<UUID> bases = new ArrayList<>();
+            List<UUID> proposals = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                bases.add(cell("v1 " + i));
+                proposals.add(revise(AGENT, bases.get(i), "v2 " + i));
+            }
+            for (int i = 0; i < 12; i++) {
+                proposals.add(reviseFact(AGENT, fact("blue " + i), "green " + i));
+            }
+            List<Callable<Object>> work = List.of(
+                    () -> writes.approvePending(proposals, "committed"),
+                    () -> writes.bulkTagBySelector(WRITER, all, List.of("bulk"), null, true),
+                    () -> writes.bulkTag(WRITER, bases.reversed(), List.of("listed"), null),
+                    () -> writes.kgAdd(WRITER, "SYNTHETIC HOUSE", "has_colour", "white", 1.0, null,
+                            "committed", null, "supersede"),
+                    this::alias);
+            runTogether(work);
+            assertThat(liveCommittedCells()).as("cells, round %d", round).hasSize(12);
+        }
+    }
+
+    // ── Long chains and broken links ───────────────────────────────────────
+
+    @Test
+    void aVeryLongChainOfDraftsStillFindsItsBase() {
+        UUID base = cell("v1");
+        UUID draft = revise(AGENT, base, "draft");
+        for (int i = 0; i < 130; i++) {
+            draft = revise(AGENT, draft, "draft " + i);
+        }
+        assertThat(reads.pendingApprovals()).extracting(p -> p.get("revises")).containsExactly(base.toString());
+        assertThat(listed("all")).containsExactly(base.toString());
+
+        assertThat(writes.approvePending(List.of(draft), "committed")).containsEntry("count", 1);
+        assertThat(liveCommittedCells()).containsExactly(draft);
+    }
+
+    @Test
+    void aCycleCountsAsOutdated() {
+        UUID a = pendingCell("a");
+        UUID b = pendingCell("b");
+        dsl.execute("UPDATE cells SET parent_id = CASE id WHEN ? THEN ?::uuid ELSE ?::uuid END, created_at = now(), "
+                + "valid_until = CASE WHEN id = ? THEN NULL ELSE now() END", a, b, a, a);
+
+        assertThat(reads.pendingApprovals()).hasSize(1);
+        assertThat(writes.approvePending(List.of(a), "committed")).containsEntry("outdated", List.of(a.toString()));
+    }
+
+    @Test
+    void queueShowsTheLinkToARejectedBase() {
+        UUID base = cell("v1");
+        revise(AGENT, base, "v2");
+        writes.rejectCell(WRITER, base, null);
+        assertThat(reads.pendingApprovals()).extracting(p -> p.get("revises")).containsExactly(base.toString());
+    }
+
+    @Test
+    void backfillDoesNotTurnAnOutdatedProposalIntoANewItem() {
+        UUID base = cell("v1");
+        UUID outdated = revise(AGENT, base, "outdated");
+        UUID newer = revise(WRITER, base, "v2");
+        UUID baseFact = fact("blue");
+        UUID outdatedFact = reviseFact(AGENT, baseFact, "green");
+        reviseFact(WRITER, baseFact, "yellow");
+        UUID legacyBase = cell("legacy v1");
+        UUID legacy = revise(AGENT, legacyBase, "legacy v2");
+        makeLegacy("cells", legacyBase, legacy);
+        // Something that refers to the row must still find it on the peer.
+        writes.addTunnel(WRITER, outdated, newer, "related_to", null, "committed");
+        dsl.execute("TRUNCATE ops_log CASCADE");
+        backfill.runBackfill();
+
+        replayOn(emptyPeer());
+
+        writes.approvePending(List.of(outdated, outdatedFact, legacy), "committed");
+        assertThat(liveCommittedCells()).containsExactlyInAnyOrder(newer, legacy);
+        assertThat(liveObjects()).containsExactly("yellow");
+        assertThat(state("cells", outdated)).isEqualTo("rejected/live");
+    }
+
+    // ── Smaller reads ──────────────────────────────────────────────────────
+
+    @Test
+    void timeMachineByIngestionShowsAnApprovedFactOnlyFromItsApproval() {
+        UUID base = fact("blue");
+        UUID proposal = reviseFact(AGENT, base, "green");
+        OffsetDateTime proposed = dsl.fetchOne("SELECT clock_timestamp()").get(0, OffsetDateTime.class);
+        writes.approvePending(List.of(proposal), "committed");
+
+        assertThat(reads.timeMachine("SYNTHETIC HOUSE", null, proposed, 10))
+                .extracting(f -> f.get("object")).containsExactly("blue");
+    }
+
+    @Test
+    void attachmentInfoNamesTheCommittedCell() {
+        UUID base = cell("v1");
+        UUID attachment = attach(base);
+        UUID v2 = revise(WRITER, base, "v2");
+        revise(AGENT, v2, "proposal");
+
+        Map<?, ?> info = (Map<?, ?>) attachmentInfo.call(WRITER,
+                json.valueToTree(Map.of("attachment_id", attachment.toString())));
+        assertThat(info.get("cell_id")).isEqualTo(v2.toString());
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────
+
+    private Map<String, Object> alias() {
+        return writes.kgAlias(WRITER, "SYNTHETIC VILLA", List.of("SYNTHETIC HOUSE"), true);
+    }
+
+    private Map<String, Object> rename() {
+        return writes.kgRenamePredicate(WRITER, "has_colour", "colour", null, true);
+    }
+
+    private void approveAfterMove(String expected) {
+        assertThat(liveObjects()).containsExactly("blue");
+        assertThat(writes.approvePending(openFacts("pending"), "committed"))
+                .containsEntry("count", 1).doesNotContainKey("outdated");
+        assertThat(liveObjects()).containsExactly(expected);
+    }
+
+    private List<UUID> openFacts(String status) {
+        return dsl.fetch("SELECT id FROM facts WHERE status = ? AND valid_until IS NULL ORDER BY created_at, id", status)
+                .map(r -> r.get(0, UUID.class));
+    }
+
+    private List<String> liveObjects() {
+        return dsl.fetch("SELECT object FROM active_facts ORDER BY object").map(r -> r.get(0, String.class));
+    }
+
+    /** Starts all tasks at once; any failure, a deadlock included, fails the test. */
+    private static void runTogether(List<Callable<Object>> work) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(work.size());
+        try {
+            CyclicBarrier start = new CyclicBarrier(work.size());
+            List<Future<Object>> futures = new ArrayList<>();
+            for (Callable<Object> task : work) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return task.call();
+                }));
+            }
+            for (Future<Object> f : futures) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 
     private UUID cell(String content) {
         return add(content, "committed");

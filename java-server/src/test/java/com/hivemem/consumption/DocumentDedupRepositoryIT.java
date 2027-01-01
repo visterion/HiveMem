@@ -539,6 +539,25 @@ class DocumentDedupRepositoryIT extends ConsumptionITSupport {
         assertEquals(successor, factSource(dupFact), "must land on the successor, not the dead original");
     }
 
+    /** A handed-over fact takes its open proposal along, or the approval would move it back. */
+    @Test
+    void repointsAnOpenProposalTogetherWithItsFact() {
+        DocumentDedupRepository repo = new DocumentDedupRepository(dsl);
+        OffsetDateTime t0 = OffsetDateTime.parse("2026-06-22T10:00:00Z");
+        UUID original = seedCell(DOC_ORIGINAL, VEC_A, "consumption:a", "committed", t0);
+        UUID dup = seedCell(DOC_RESCAN, VEC_A, "consumption:b", "committed", t0.plusDays(1));
+        UUID fact = seedFact(dup, dup.toString(), "vendor", "SYNTHETIC INSURER");
+        UUID proposal = UUID.fromString(new WriteToolRepository(dsl)
+                .reviseFact(fact, "SYNTHETIC BANK", "agent-1", "pending", null).get("new_id").toString());
+
+        repo.linkAndSoftDelete(dup, original, "note", "system-dedup");
+
+        assertEquals(original, factSource(fact));
+        assertEquals(original, factSource(proposal));
+        assertEquals(original.toString(),
+                dsl.fetchOne("SELECT subject FROM facts WHERE id = ?", proposal).get(0, String.class));
+    }
+
     /** An agent's open proposal hangs off the same closed version but did not replace it: the facts
      *  must follow the real successor, not the newer proposal. */
     @Test

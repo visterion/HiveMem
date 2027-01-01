@@ -6,6 +6,7 @@ import org.jooq.Result;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,10 +59,16 @@ public final class ChangeProposals {
     private static final String COMMITTED = "committed";
     private static final String PENDING = "pending";
 
-    /** {@code base} is the live committed version the row changes, or null if there is none to close. */
-    private record Standing(boolean outdated, UUID base) {
-        static final Standing OUTDATED = new Standing(true, null);
-        static final Standing NOTHING_TO_CLOSE = new Standing(false, null);
+    /**
+     * What a not committed row hangs on. {@code base} is the live committed version it changes, or
+     * null if there is none to close. {@code ancestors} are the steps above the row, nearest first,
+     * up to the version that decided the answer.
+     */
+    public record Standing(boolean outdated, UUID base, List<UUID> ancestors) {
+        /** The version the row is based on, whatever became of it; null for a new item. */
+        public UUID root() {
+            return ancestors.isEmpty() ? null : ancestors.getLast();
+        }
     }
 
     private ChangeProposals() {}
@@ -131,8 +138,8 @@ public final class ChangeProposals {
                 if (open == null) {
                     continue;
                 }
-                Standing standing = open ? standing(tx, kind, id) : Standing.OUTDATED;
-                if (standing.outdated()) {
+                Standing standing = open ? standing(tx, kind, id) : null;
+                if (standing == null || standing.outdated()) {
                     outdated.add(id);
                 } else {
                     commit(tx, kind, id, standing.base());
@@ -167,7 +174,25 @@ public final class ChangeProposals {
                 """, cellId).map(r -> r.get("id", UUID.class));
     }
 
-    private static void lockWithAncestors(DSLContext tx, Versioned kind, List<UUID> ids) {
+    /**
+     * Locks cells and their open proposals in the common order. Every write that touches several
+     * cells calls this first; locking them one by one in another order can deadlock with approvals.
+     */
+    public static void lockWithProposals(DSLContext tx, Collection<UUID> cellIds) {
+        tx.fetch("""
+                WITH RECURSIVE down AS (
+                    SELECT id FROM cells WHERE id = ANY(?::uuid[])
+                    UNION
+                    SELECT c.id FROM down d JOIN cells c ON c.parent_id = d.id WHERE c.status <> 'committed'
+                )
+                SELECT id FROM cells WHERE id IN (SELECT id FROM down)
+                ORDER BY created_at, id
+                FOR UPDATE
+                """, (Object) cellIds.toArray(UUID[]::new));
+    }
+
+    /** Locks rows and the versions above them in the common order. */
+    public static void lockWithAncestors(DSLContext tx, Versioned kind, Collection<UUID> ids) {
         tx.fetch(("""
                 WITH RECURSIVE up AS (
                     SELECT id, parent_id FROM %1$s WHERE id = ANY(?::uuid[])
@@ -180,39 +205,42 @@ public final class ChangeProposals {
                 """).formatted(kind.table), (Object) ids.toArray(UUID[]::new));
     }
 
-    /** Walks from a not committed row up to the committed version it changes. Call with locks held. */
-    private static Standing standing(DSLContext tx, Versioned kind, UUID id) {
+    /**
+     * Walks from a not committed row up to the version it changes. Before writing, call it with
+     * locks held. There is no limit on the number of drafts; a cycle counts as outdated.
+     */
+    public static Standing standing(DSLContext tx, Versioned kind, UUID id) {
         Result<Record> chain = tx.fetch(("""
                 WITH RECURSIVE up AS (
-                    SELECT id, parent_id, status, valid_until, created_at, 0 AS depth
+                    SELECT id, parent_id, status, valid_until, created_at,
+                           NULL::timestamptz AS child_created, 0 AS depth
                     FROM %1$s WHERE id = ?
                     UNION ALL
-                    SELECT p.id, p.parent_id, p.status, p.valid_until, p.created_at, up.depth + 1
+                    SELECT p.id, p.parent_id, p.status, p.valid_until, p.created_at, up.created_at, up.depth + 1
                     FROM up JOIN %1$s p ON p.id = up.parent_id
-                    WHERE (up.depth = 0 OR up.status <> 'committed') AND up.depth < 100
-                )
-                SELECT id, status, valid_until, created_at FROM up ORDER BY depth
+                    -- Past a pending or rejected step that the next one replaced.
+                    WHERE up.depth = 0 OR (up.status <> 'committed' AND up.valid_until = up.child_created)
+                ) CYCLE id SET looped USING path
+                SELECT id, parent_id, status, valid_until, child_created, looped FROM up ORDER BY depth
                 """).formatted(kind.table), id);
-        for (int i = 1; i < chain.size(); i++) {
-            Record parent = chain.get(i);
-            OffsetDateTime closedAt = parent.get("valid_until", OffsetDateTime.class);
-            boolean committed = COMMITTED.equals(parent.get("status", String.class));
-            UUID parentId = parent.get("id", UUID.class);
-            if (closedAt == null) {
-                return committed && !hasLiveCommittedDescendant(tx, kind, parentId)
-                        ? new Standing(false, parentId) : Standing.OUTDATED;
-            }
-            if (!closedAt.isEqual(chain.get(i - 1).get("created_at", OffsetDateTime.class))) {
-                return Standing.OUTDATED;
-            }
-            if (committed) {
-                // Closed by the proposal itself: an older server wrote it.
-                return hasLiveCommittedDescendant(tx, kind, parentId)
-                        ? Standing.OUTDATED : Standing.NOTHING_TO_CLOSE;
-            }
-            // A pending or rejected step that the next one replaced: keep looking for the base.
+        List<UUID> ancestors = chain.stream().skip(1).map(r -> r.get("id", UUID.class)).toList();
+        if (ancestors.isEmpty()) {
+            return new Standing(false, null, ancestors);
         }
-        return Standing.NOTHING_TO_CLOSE;
+        Record last = chain.getLast();
+        boolean committed = COMMITTED.equals(last.get("status", String.class));
+        OffsetDateTime closedAt = last.get("valid_until", OffsetDateTime.class);
+        // Closed by the step below it: an older server wrote the proposal.
+        boolean closedByChild = closedAt != null
+                && closedAt.isEqual(last.get("child_created", OffsetDateTime.class));
+        boolean looped = last.get("looped", Boolean.class);
+        if (looped || (closedAt == null && !committed) || (closedAt != null && !closedByChild)) {
+            return new Standing(true, null, ancestors);
+        }
+        if (committed && hasLiveCommittedDescendant(tx, kind, last.get("id", UUID.class))) {
+            return new Standing(true, null, ancestors);
+        }
+        return new Standing(false, closedAt == null ? last.get("id", UUID.class) : null, ancestors);
     }
 
     private static boolean hasLiveCommittedDescendant(DSLContext tx, Versioned kind, UUID id) {
@@ -234,7 +262,9 @@ public final class ChangeProposals {
         close(tx, kind, base);
         if (kind == Versioned.FACTS) {
             // The new value starts where the old one ends, so no point in time has both.
-            tx.execute("UPDATE facts SET status = 'committed', valid_from = now() WHERE id = ?", id);
+            // ingested_at too: as of a moment before the approval the store did not hold it as true.
+            tx.execute("UPDATE facts SET status = 'committed', valid_from = now(), ingested_at = now() "
+                    + "WHERE id = ?", id);
             return;
         }
         // An enrichment stage that finished on the base without a new revision (rendered, failed)
@@ -269,37 +299,42 @@ public final class ChangeProposals {
     // ── Reading ────────────────────────────────────────────────────────────
 
     /**
-     * SQL scalar: the committed version the row of {@code alias} proposes to change, or NULL for a
-     * new item. {@code alias} must be a table alias or name visible to the expression.
+     * SQL scalar: the version the row of {@code alias} proposes to change, or NULL for a new item.
+     * It names the version also when that was replaced or rejected since. {@code alias} must be a
+     * table alias or name visible to the expression.
      */
     public static String baseIdSql(Versioned kind, String alias) {
-        return baseSql(kind, alias, "");
+        return baseSql(kind, alias, "(cp_up.status = 'committed' OR " + NOT_CLOSED_BY_CHILD + ")");
     }
 
     /**
-     * SQL boolean: the cell of {@code alias} is an open change proposal beside its committed
-     * version. Such a row is the same item a second time, so lists over all statuses, duplicate
+     * SQL boolean: the cell of {@code alias} is an open change proposal beside the version it
+     * changes. Such a row is the same item a second time, so lists over all statuses, duplicate
      * detection and quality counts leave it out. False for new pending cells, and for proposals of
      * older servers, whose committed version is closed: those rows are all there is of the item.
      */
     public static String isProposalSql(String alias) {
         return "(CASE WHEN " + alias + ".status = 'pending' AND " + alias + ".parent_id IS NOT NULL THEN "
-                + baseSql(Versioned.CELLS, alias, " AND cp_up.valid_until IS DISTINCT FROM cp_up.child_created")
-                + " IS NOT NULL ELSE false END)";
+                + baseSql(Versioned.CELLS, alias, NOT_CLOSED_BY_CHILD) + " IS NOT NULL ELSE false END)";
     }
 
-    /** Inner aliases are prefixed so that they never hide the caller's {@code alias}. */
+    private static final String NOT_CLOSED_BY_CHILD = "cp_up.valid_until IS DISTINCT FROM cp_up.child_created";
+
+    /**
+     * The same walk as {@link #standing}; only its last step can meet {@code condition}. Inner
+     * aliases are prefixed so that they never hide the caller's {@code alias}.
+     */
     private static String baseSql(Versioned kind, String alias, String condition) {
         return ("(WITH RECURSIVE cp_up AS ("
                 + "SELECT cp.id, cp.parent_id, cp.status, cp.valid_until, cp.created_at, "
-                + "%2$s.created_at AS child_created, 1 AS depth "
+                + "%2$s.created_at AS child_created "
                 + "FROM %1$s cp WHERE cp.id = %2$s.parent_id "
                 + "UNION ALL "
-                + "SELECT cp.id, cp.parent_id, cp.status, cp.valid_until, cp.created_at, "
-                + "cp_up.created_at, cp_up.depth + 1 "
+                + "SELECT cp.id, cp.parent_id, cp.status, cp.valid_until, cp.created_at, cp_up.created_at "
                 + "FROM cp_up JOIN %1$s cp ON cp.id = cp_up.parent_id "
-                + "WHERE cp_up.status <> 'committed' AND cp_up.depth < 100) "
-                + "SELECT cp_up.id FROM cp_up WHERE cp_up.status = 'committed'%3$s LIMIT 1)")
+                + "WHERE cp_up.status <> 'committed' AND cp_up.valid_until = cp_up.child_created"
+                + ") CYCLE id SET cp_looped USING cp_path "
+                + "SELECT cp_up.id FROM cp_up WHERE %3$s LIMIT 1)")
                 .formatted(kind.table, alias, condition);
     }
 }

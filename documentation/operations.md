@@ -429,6 +429,12 @@ removes one; revoke its token too.
 Cells, facts, links, references, blueprints, agents, diaries and the identity are exchanged. Not
 exchanged: attachments, saved searches, instincts and the alias registry of `kg_alias`.
 
+**Upgrade order.** When you update to the first version after 9.51, update the peers that only receive
+first and the instance where agents write and proposals are approved last. An older server does not know
+that a proposal leaves its base live: it ignores the link (`parent_id`) in replayed ops, so approving a
+change there can leave two live versions of one entry. Do not decide proposals until all instances are
+updated.
+
 ## Queen + Bees on Vistierie
 
 ### Prerequisites
