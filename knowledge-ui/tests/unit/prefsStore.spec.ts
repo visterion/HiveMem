@@ -41,6 +41,8 @@ describe('prefs store', () => {
     localStorage.setItem('hivemem_prefs', JSON.stringify({ theme: 'light', accent: '#46D6E0', density: 'comfy', hive: 'subtil' }))
     const p = usePrefsStore()
     p.init()
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+    expect(document.documentElement.getAttribute('data-density')).toBe('comfy')
     expect([p.theme, p.density, p.hive]).toEqual(['light', 'comfy', 'subtil'])
     expect(p.$state).not.toHaveProperty('accent')
     for (const v of ['--honey', '--honey-bright', '--honey-deep', '--honey-text']) {

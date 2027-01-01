@@ -2,8 +2,8 @@ import type { Theme } from '../stores/prefs'
 
 /** `--bg-0` to `--bg-3` from styles/tokens.css; designTokens.spec.ts keeps the two in step. */
 export const THEME_BACKGROUNDS: Record<Theme, string[]> = {
-  dark: ['#090B10', '#0D1017', '#12161F', '#181D29'],
-  light: ['#EFEAE0', '#F6F1E7', '#FFFFFF', '#F3EEE3'],
+  dark: ['#070C29', '#0B1233', '#101A45', '#17235A'],
+  light: ['#EFE7DA', '#F6F0E6', '#FFFFFF', '#F3ECE0'],
 }
 
 type Rgb = [number, number, number]

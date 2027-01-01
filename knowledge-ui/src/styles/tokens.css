@@ -1,8 +1,8 @@
 /* HiveMem — Sovereign Knowledge · Design System tokens (single source of truth) */
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
 :root {
-  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-display: 'Figtree', system-ui, sans-serif;
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
@@ -13,28 +13,38 @@
   /* smallest touch target, applied under (pointer:coarse) below */
   --tap:44px;
 
-  --bg-0:#090B10; --bg-1:#0D1017; --bg-2:#12161F; --bg-3:#181D29; --bg-4:#20283688; --raise:#1C2331;
-  --line:rgba(255,255,255,0.07); --line-2:rgba(255,255,255,0.12); --line-honey:rgba(244,183,64,0.28);
-  --text-0:#ECEAE3; --text-1:#A7AEBD; --text-2:#8A92A4; --text-3:#818999;
-  --honey:#F4B740; --honey-bright:#FFCB5E; --honey-deep:#C98A1E; --honey-dim:rgba(244,183,64,0.13); --honey-glow:rgba(244,183,64,0.32);
-  --cyber:#46D6E0; --good:#54C98C; --warn:#F4B740; --danger:#F0676B;
+  --bg-0:#070C29; --bg-1:#0B1233; --bg-2:#101A45; --bg-3:#17235A; --bg-4:#1F2E7088; --raise:#1B2966;
+  --line:rgba(239,231,218,0.09); --line-2:rgba(239,231,218,0.16); --line-honey:rgba(255,158,13,0.30);
+  --text-0:#EFE7DA; --text-1:#B9BCD3; --text-2:#A3A8C8; --text-3:#9DA3C5;
+  --honey:#FF9E0D; --honey-bright:#FFBE4D; --honey-deep:#C86E00; --honey-dim:rgba(255,158,13,0.13); --honey-glow:rgba(255,158,13,0.32);
+  --on-honey:#1C0F00; /* text on amber */
+  --cyber:#8FA6FF; --good:#54C98C; --warn:#FFBE4D; --danger:#F0676B;
   /* the same hues as TEXT, >= 4.5:1 on bg-0 to bg-3; the tokens above are for fills, borders and dots. */
-  --honey-text:#F4B740; --danger-text:#F58286; --good-text:#54C98C; --warn-text:#F4B740; --cyber-text:#46D6E0;
-  --shadow-1:0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 28px -12px rgba(0,0,0,0.7);
-  --shadow-2:0 24px 60px -24px rgba(0,0,0,0.85);
+  --honey-text:#FF9E0D; --danger-text:#FF9A9C; --good-text:#5FD39A; --warn-text:#FFBE4D; --cyber-text:#9DB1FF;
+  /* gradients: page titles, primary button, logo and side panels only */
+  --grad-title:linear-gradient(100deg,#FFB53D,#EFE7DA);
+  --grad-action:linear-gradient(100deg,#FFBE4D,#FF8A00);
+  --grad-panel:linear-gradient(160deg,#1B2A78,#0A1033 55%,#070C29);
+  --shadow-1:0 1px 0 rgba(239,231,218,0.03) inset, 0 8px 28px -12px rgba(2,4,18,0.7);
+  --shadow-2:0 24px 60px -24px rgba(2,4,18,0.85);
   --radius:14px; --radius-sm:9px;
   --rail-w:88px; --nav-h:60px; --panel-w:280px; --inspector-w:392px;
   --r-legal:#F4B740; --r-medical:#3FB6A8; --r-private:#E8638C; --r-work:#6E78F0;
   --r-docs:#4FB3F0; --r-eng:#9BCB3C; --r-code:#A781F2; --r-finance:#46C08A;
 }
 :root[data-theme="light"] {
-  --bg-0:#EFEAE0; --bg-1:#F6F1E7; --bg-2:#FFFFFF; --bg-3:#F3EEE3; --bg-4:#EFE8D9; --raise:#FFFFFF;
-  --line:rgba(40,32,16,0.10); --line-2:rgba(40,32,16,0.16); --line-honey:rgba(201,138,30,0.40);
-  --text-0:#211D16; --text-1:#5A5446; --text-2:#686253; --text-3:#6D6758;
-  --honey:#C98A1E; --honey-bright:#E0A434; --honey-deep:#9A6712; --honey-dim:rgba(201,138,30,0.12); --honey-glow:rgba(201,138,30,0.22);
-  --honey-text:#80540C; --danger-text:#B3261E; --good-text:#1B6B43; --warn-text:#80540C; --cyber-text:#0E6670;
-  --shadow-1:0 1px 2px rgba(60,48,20,0.06), 0 10px 30px -16px rgba(60,48,20,0.30);
-  --shadow-2:0 30px 70px -30px rgba(60,48,20,0.45);
+  --bg-0:#EFE7DA; --bg-1:#F6F0E6; --bg-2:#FFFFFF; --bg-3:#F3ECE0; --bg-4:#EBE2D2; --raise:#FFFFFF;
+  --line:rgba(7,12,41,0.11); --line-2:rgba(7,12,41,0.18); --line-honey:rgba(224,127,0,0.40);
+  --text-0:#070C29; --text-1:#3B4166; --text-2:#555B80; --text-3:#565C80;
+  --honey:#E07F00; --honey-bright:#FF9E0D; --honey-deep:#A85C00; --honey-dim:rgba(224,127,0,0.12); --honey-glow:rgba(224,127,0,0.22);
+  --on-honey:#1C0F00;
+  --cyber:#2C44B8; --good:#1B6B43; --warn:#E07F00; --danger:#B3261E;
+  --honey-text:#844700; --danger-text:#A8231B; --good-text:#1B6B43; --warn-text:#844700; --cyber-text:#2C44B8;
+  --grad-title:linear-gradient(100deg,#844700,#070C29);
+  --grad-action:linear-gradient(100deg,#FFB53D,#E07F00);
+  --grad-panel:linear-gradient(160deg,#FFFFFF,#F3ECE0);
+  --shadow-1:0 1px 2px rgba(7,12,41,0.06), 0 10px 30px -16px rgba(7,12,41,0.30);
+  --shadow-2:0 30px 70px -30px rgba(7,12,41,0.45);
 }
 
 /* density + hive motif (tweaks) */
@@ -70,14 +80,17 @@ input, select, textarea { color-scheme:dark; }
   display:grid;
   grid-template-columns: var(--rail-w) auto 1fr auto;
   background:
-    radial-gradient(1200px 700px at 78% -8%, rgba(244,183,64,0.06), transparent 60%),
-    radial-gradient(900px 600px at -6% 108%, rgba(70,214,224,0.05), transparent 55%),
+    radial-gradient(1200px 700px at 78% -8%, rgba(255,158,13,0.07), transparent 60%),
+    radial-gradient(900px 600px at -6% 108%, rgba(79,116,232,0.10), transparent 55%),
     var(--bg-0);
 }
 .hexfield {
   position:absolute; inset:0; pointer-events:none;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cpath d='M24 0V14L48 28V56L24 70V84M24 14L0 28V56L24 70' fill='none' stroke='%23ffffff' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cpath d='M24 0V14L48 28V56L24 70V84M24 14L0 28V56L24 70' fill='none' stroke='%23EFE7DA' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
   background-size:48px 84px; background-repeat:repeat; /* Vuetify's reset turns repeat off */
+}
+:root[data-theme="light"] .hexfield {
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cpath d='M24 0V14L48 28V56L24 70V84M24 14L0 28V56L24 70' fill='none' stroke='%23070C29' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
 }
 @media (max-width: 959px) {
   .app {

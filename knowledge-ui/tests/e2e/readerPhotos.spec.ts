@@ -51,7 +51,7 @@ test('document text is dark on light in the light theme and never scrolls sidewa
   await expect(page.locator('.dinfo')).toBeVisible()
   await page.locator('[data-test="di-text-toggle"]').click()
   const text = page.locator('.di-plain').first()
-  await expect(text).toHaveCSS('color', 'rgb(33, 29, 22)') // --text-0
+  await expect(text).toHaveCSS('color', 'rgb(7, 12, 41)') // --text-0
   await expect(page.locator('.v-tab').first()).toHaveCSS('text-transform', 'none')
   const [scroll, client] = await page.locator('.reader-body').evaluate((e) => [e.scrollWidth, e.clientWidth])
   expect(scroll).toBeLessThanOrEqual(client)

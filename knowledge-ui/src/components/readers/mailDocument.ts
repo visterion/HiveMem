@@ -7,8 +7,8 @@ export interface MailColors { text: string; quote: string; link: string; backgro
  * --text-0, --text-1, --cyber-text and --bg-2 are repeated here; emlTab.spec.ts keeps them in step.
  */
 export const MAIL_COLORS: Record<Theme, MailColors> = {
-  dark: { text: '#ECEAE3', quote: '#A7AEBD', link: '#46D6E0', background: '#12161F' },
-  light: { text: '#211D16', quote: '#5A5446', link: '#0E6670', background: '#FFFFFF' },
+  dark: { text: '#EFE7DA', quote: '#B9BCD3', link: '#9DB1FF', background: '#101A45' },
+  light: { text: '#070C29', quote: '#3B4166', link: '#2C44B8', background: '#FFFFFF' },
 }
 
 function escapeHtml(s: string): string {

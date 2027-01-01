@@ -19,20 +19,20 @@ export const vuetify = createVuetify({
       hivememDark: {
         dark: true,
         colors: {
-          background: '#090B10', surface: '#12161F', 'surface-bright': '#181D29',
-          'on-background': '#ECEAE3', 'on-surface': '#ECEAE3', // --text-0 in styles/tokens.css
-          primary: '#F4B740', secondary: '#46D6E0', accent: '#F4B740',
-          warning: '#F4B740', error: '#F0676B', info: '#46D6E0', success: '#54C98C',
-          'on-error': '#090B10', 'on-info': '#090B10', 'on-success': '#090B10', // toasts, >= 4.5:1
+          background: '#070C29', surface: '#101A45', 'surface-bright': '#17235A',
+          'on-background': '#EFE7DA', 'on-surface': '#EFE7DA', // --text-0 in styles/tokens.css
+          primary: '#FF9E0D', secondary: '#8FA6FF', accent: '#FF9E0D', 'on-primary': '#1C0F00',
+          warning: '#FFBE4D', error: '#F0676B', info: '#8FA6FF', success: '#54C98C',
+          'on-error': '#070C29', 'on-info': '#070C29', 'on-success': '#070C29', // toasts, >= 4.5:1
         },
       },
       hivememLight: {
         dark: false,
         colors: {
-          background: '#EFEAE0', surface: '#FFFFFF', 'surface-bright': '#F3EEE3',
-          'on-background': '#211D16', 'on-surface': '#211D16',
-          primary: '#C98A1E', secondary: '#1F97A1', accent: '#C98A1E',
-          warning: '#C98A1E', error: '#B3261E', info: '#0E6670', success: '#1B6B43', // --danger-text, --cyber-text, --good-text
+          background: '#EFE7DA', surface: '#FFFFFF', 'surface-bright': '#F3ECE0',
+          'on-background': '#070C29', 'on-surface': '#070C29',
+          primary: '#E07F00', secondary: '#2C44B8', accent: '#E07F00', 'on-primary': '#1C0F00',
+          warning: '#E07F00', error: '#B3261E', info: '#2C44B8', success: '#1B6B43',
           'on-error': '#FFFFFF', 'on-info': '#FFFFFF', 'on-success': '#FFFFFF',
         },
       },

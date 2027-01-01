@@ -46,7 +46,7 @@ describe.each(['dark', 'light'] as const)('text tokens in the %s theme', (theme)
     }
   })
 
-  it('keeps the backgrounds used by the prefs store in step with tokens.css', () => {
+  it('keeps THEME_BACKGROUNDS in step with tokens.css', () => {
     expect(THEME_BACKGROUNDS[theme].map((c) => c.toLowerCase())).toEqual(plain.map((c) => c.toLowerCase()))
   })
 })
@@ -87,6 +87,39 @@ describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (them
       }
     }
   })
+})
+
+const stops = (gradient: string) => gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
+
+describe.each(['dark', 'light'] as const)('gradients in the %s theme', (theme) => {
+  const t = themes[theme]
+  const plain = ['--bg-0', '--bg-1', '--bg-2', '--bg-3'].map((k) => t[k])
+
+  it('title stops reach 4.5:1 on every page colour', () => {
+    expect(stops(t['--grad-title']).length).toBeGreaterThanOrEqual(2)
+    for (const s of stops(t['--grad-title'])) for (const bg of plain) {
+      expect(contrastRatio(s, bg), `${s} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+  it('button text reaches 4.5:1 on the action gradient and on plain honey', () => {
+    for (const s of [...stops(t['--grad-action']), t['--honey'], t['--honey-bright']]) {
+      expect(contrastRatio(t['--on-honey'], s), s).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+  it('every text token reaches 4.5:1 on the panel gradient', () => {
+    for (const s of stops(t['--grad-panel'])) {
+      for (const k of ['--text-0', '--text-1', '--text-2', '--text-3', '--honey-text', '--danger-text', '--good-text', '--warn-text', '--cyber-text']) {
+        expect(contrastRatio(t[k], s), `${k} on ${s}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+})
+
+it('index.html and the manifest use the dark page colour', () => {
+  const root = resolve(SRC, '..')
+  expect(readFileSync(join(root, 'index.html'), 'utf8')).toContain(`name="theme-color" content="${dark['--bg-0']}"`)
+  const vite = readFileSync(join(root, 'vite.config.ts'), 'utf8')
+  for (const key of ['theme_color', 'background_color']) expect(vite).toContain(`${key}: '${dark['--bg-0']}'`)
 })
 
 describe('stylesheets', () => {
