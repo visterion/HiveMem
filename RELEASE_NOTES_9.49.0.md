@@ -4,8 +4,8 @@ The whole web interface has a new look: indigo black, bone white and amber, with
 
 ## What is new
 
-- **One palette for every page**, dark and light. Page titles, primary buttons, the logo and the side panels use gradients; running text, tables and form fields stay plain.
-- **Realms share one family of eight tones**, with a separate shade per theme. Some realms now look alike, so the name always stands beside the dot.
+- **One palette for every page of the app**, dark and light. Page titles, primary buttons, the logo and the side panels use gradients; running text, tables and form fields stay plain. The sign-in and error pages are unchanged.
+- **Realms share one family of eight tones**, with a separate shade per theme. Some realms now look alike, so lists always show the name beside the dot.
 - **Relations** have new colours in the graph and the detail panel. Contradictions stay red.
 - **Headings** use Figtree instead of Space Grotesk.
 - Graph and hive follow a theme switch without rebuilding the layout.

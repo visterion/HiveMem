@@ -32,6 +32,18 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await title.evaluate(textFill)).not.toBe('rgba(0, 0, 0, 0)')
     })
 
+    // Browsers drop backgrounds in print, and a transparent fill would leave nothing.
+    test('gradient titles keep a text fill in print', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await gotoMock(page, theme, '/settings')
+      await page.emulateMedia({ media: 'print' })
+      await expect(page.locator('h1.page-title')).toBeVisible()
+      expect(await page.locator('h1.page-title').evaluate(textFill)).not.toBe('rgba(0, 0, 0, 0)')
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      expect(await page.locator('.crumbs b').evaluate(textFill)).not.toBe('rgba(0, 0, 0, 0)')
+    })
+
     test('a primary button has solid honey under its gradient', async ({ page }) => {
       await gotoMock(page, theme, '/upload')
       const button = page.locator('[data-test="upload-choose"]')

@@ -36,6 +36,8 @@ const root = ref<HTMLElement | null>(null)
 
 // ── Text ─────────────────────────────────────────────────────────────────────
 const title = computed(() => (cell.value ? cellTitle(cell.value) : ''))
+// The gradient fill would turn an emoji into a flat silhouette.
+const titleHasEmoji = computed(() => /\p{Extended_Pictographic}/u.test(title.value))
 const summary = computed(() => {
   const s = cell.value?.summary?.trim() ?? ''
   return plainText(s) === title.value ? '' : s
@@ -225,7 +227,7 @@ onMounted(focus)
           <span v-if="cell.signal">{{ signalLabel(cell.signal) }}</span>
           <span v-if="formatDay(cell.created_at, locale)">{{ formatDay(cell.created_at, locale) }}</span>
         </p>
-        <h1 :class="['title', 'grad-title', { long: title.length > 90 }]">{{ title }}</h1>
+        <h1 :class="['title', { 'grad-title': !titleHasEmoji, long: title.length > 90 }]">{{ title }}</h1>
 
         <div v-if="editing" class="cv-edit" data-test="reader-editing">
           <p v-if="saveError" class="cv-error" data-test="reader-save-error" role="alert">{{ saveError }}</p>

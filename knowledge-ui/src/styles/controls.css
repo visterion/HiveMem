@@ -33,7 +33,7 @@
   background:var(--grad-title); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
 }
 :is(.page-title, .grad-title)::selection { -webkit-text-fill-color:var(--text-0); }
-@media (forced-colors:active) { .page-title, .grad-title { background:none; -webkit-text-fill-color:currentColor; } }
+@media print, (forced-colors:active) { .page-title, .grad-title { background:none; -webkit-text-fill-color:currentColor; } }
 
 @media (max-width: 959px) {
   .page-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
