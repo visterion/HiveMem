@@ -536,7 +536,7 @@ watch(() => canvasStore.loaded, v => { if (v) render() })
 watch(() => canvasStore.cells, () => render())
 watch(() => canvasStore.tunnels, () => render())
 
-// Sprites keep the colour they were created with.
+// Sprites keep the colour they were created with, the focus ring included.
 function recolourSprites() {
   const theme = prefs.theme
   for (const s of (realmLayer?.children ?? []) as any[]) {
@@ -549,6 +549,7 @@ function recolourSprites() {
   for (const s of (cellLayer?.children ?? []) as any[]) {
     if (s._kind === 'cell') s.tint = colorForRealm(realmOfCell.get(s._cellId), theme)
   }
+  markFocus(canvasStore.focusedId)
 }
 
 // Texts and sprite colours are set once: a new theme or language needs new styles and counts.
@@ -560,14 +561,15 @@ function redraw() {
 }
 watch([() => prefs.theme, locale], redraw)
 
-watch(() => canvasStore.focusedId, id => {
+function markFocus(id: string | null) {
   if (!cellLayer) return
   for (const c of cellLayer.children) {
     const s = c as any
     if (s._kind !== 'cell') continue
     s.filters = s._cellId === id ? [focusFilter(), focusRing()] : []
   }
-})
+}
+watch(() => canvasStore.focusedId, markFocus)
 </script>
 
 <template><div ref="root" class="canvas-root" /></template>

@@ -49,6 +49,6 @@ watch(isMobile, m => { if (!m) ui.setDrawer(false) })
   /* Bottom: the fixed bar. Sides: the notch of a phone lying on its side. */
   .stage, .stage.full { grid-column: 1;
     padding:0 env(safe-area-inset-right) calc(var(--nav-h) + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-  .drawer-scrim { position:fixed; inset:0; background:rgba(5,6,9,0.5); z-index:45; }
+  .drawer-scrim { position:fixed; inset:0; background:rgba(4,7,24,0.5); z-index:45; }
 }
 </style>

@@ -7,7 +7,7 @@ const PI = Math.PI
   <TresMesh :rotation-x="-PI / 2" :position-y="-3">
     <TresPlaneGeometry :args="[40, 40]" />
     <TresMeshStandardMaterial
-      :color="'#0a0a12'"
+      :color="'#070C29'"
       :metalness="isMobile ? 0 : 0.6"
       :roughness="isMobile ? 0.9 : 0.1"
     />

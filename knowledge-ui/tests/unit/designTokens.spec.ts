@@ -16,11 +16,11 @@ function customProps(selector: string): Record<string, string> {
 const dark = customProps(':root')
 const themes = { dark, light: { ...dark, ...customProps(':root[data-theme="light"]') } }
 
-function sourceFiles(dir: string): string[] {
+function sourceFiles(dir: string, names: RegExp = /\.(vue|css)$/): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name)
-    if (e.isDirectory()) return sourceFiles(path)
-    return /\.(vue|css)$/.test(e.name) ? [path] : []
+    if (e.isDirectory()) return sourceFiles(path, names)
+    return names.test(e.name) ? [path] : []
   })
 }
 const sources = sourceFiles(SRC).map((path) => ({ path: path.slice(SRC.length + 1), text: readFileSync(path, 'utf8') }))
@@ -62,13 +62,15 @@ const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: strin
   ['DocCard rejected badge', ['--danger-text'], '18% --danger', ['--bg-1']],
   ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0']],
   ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
-  ['ScansPanel active view', ['--text-0', '--honey-text'], '--honey-dim', ['--bg-1']],
-  ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2']],
-  ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2']],
-  ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1']],
+  ['ScansPanel active view', ['--text-0', '--honey-text'], '--honey-dim', ['--bg-1', '--grad-panel']],
+  ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--grad-panel']],
+  ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2', '--grad-panel']],
+  ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1', '--grad-panel']],
   ['CellEditor added line', ['--good-text'], 'rgba(80, 200, 120, .14)', ['--bg-0', '--bg-1', '--bg-2']],
   ['CellEditor removed line', ['--danger-text'], 'rgba(230, 90, 90, .14)', ['--bg-0', '--bg-1', '--bg-2']],
 ]
+
+const stops = (gradient: string) => gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
 
 describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (theme) => {
   const t = themes[theme]
@@ -80,16 +82,15 @@ describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (them
   }
 
   it.each(TINTED_TEXT)('%s', (_where, texts, tint, surfaces) => {
-    for (const surface of surfaces) {
-      const bg = flatten(tintColor(tint), t[surface])
+    // A gradient stands for each of its stops.
+    for (const surface of surfaces.flatMap((s) => (s.startsWith('--grad-') ? stops(t[s]) : [t[s]]))) {
+      const bg = flatten(tintColor(tint), surface)
       for (const text of texts) {
         expect(contrastRatio(t[text], bg), `${text} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })
 })
-
-const stops = (gradient: string) => gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
 
 describe.each(['dark', 'light'] as const)('gradients in the %s theme', (theme) => {
   const t = themes[theme]
@@ -122,7 +123,26 @@ it('index.html and the manifest use the dark page colour', () => {
   for (const key of ['theme_color', 'background_color']) expect(vite).toContain(`${key}: '${dark['--bg-0']}'`)
 })
 
+// Values of the look before 2027-01. mock data and paper thumbnails are not part of the look.
+const OLD = /#(090B10|0D1017|12161F|181D29|1C2331|ECEAE3|A7AEBD|8A92A4|818999|F4B740|FFCB5E|C98A1E|46D6E0|EFEAE0|F6F1E7|F3EEE3|211D16|5A5446|686253|6D6758|E0A434|9A6712|80540C|0E6670|1F97A1|6B7385|1a1206|0a0a14|0a0a12|000010|d4af37)\b|rgba\(5, ?6, ?9/i
+const OLD_EXEMPT = /^(data\/|components\/media\/Lightbox\.vue$|components\/scans\/DocThumb\.vue$)/
+
 describe('stylesheets', () => {
+  it('no old colour is left in the source', () => {
+    const found = sourceFiles(SRC, /\.(vue|css|ts)$/)
+      .map((path) => path.slice(SRC.length + 1))
+      .filter((path) => !OLD_EXEMPT.test(path))
+      .flatMap((path) => readFileSync(join(SRC, path), 'utf8').split('\n')
+        .flatMap((line, i) => (OLD.test(line) ? [`${path}:${i + 1} ${line.trim()}`] : [])))
+    expect(found).toEqual([])
+  })
+
+  it('side panels use the panel gradient', () => {
+    for (const file of ['components/ScanPanel.vue', 'components/shell/FilterPanel.vue', 'components/knowledge/CellInspector.vue']) {
+      expect(sources.find((s) => s.path === file)!.text, file).toContain('background:var(--grad-panel)')
+    }
+  })
+
   it('style.css sets no font and no colour', () => {
     expect(styleCss).not.toMatch(/(^|[\s;{])(font[\w-]*|color|background[\w-]*)\s*:/)
   })

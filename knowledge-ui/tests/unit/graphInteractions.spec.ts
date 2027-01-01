@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -122,6 +122,8 @@ describe('graph interactions', () => {
     reader.$reset()
     ui.$reset()
   })
+
+  afterEach(() => usePrefsStore().setTheme('dark'))
 
   it('translates ForceGraph2D hover and click events and preserves base node size', () => {
     const onNodeHover = vi.fn()
@@ -282,7 +284,6 @@ describe('graph interactions', () => {
     expect(dark.colors.realm('legal')).toBe('#FF9E0D')
     expect(light.colors.realm('legal')).toBe('#B86A00')
     expect(light.graph).toBe(dark.graph)
-    usePrefsStore().setTheme('dark')
     wrapper.unmount()
   })
 

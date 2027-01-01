@@ -4,16 +4,16 @@ import * as THREE from 'three'
 import { useLoop } from '@tresjs/core'
 
 // Inlined replacement for the deleted useTextures composable. Generates a small
-// radial-gradient canvas texture that looks like a glowing gold particle.
+// radial-gradient canvas texture that looks like a glowing amber particle.
 function buildGoldParticleTexture(): THREE.CanvasTexture {
   const S = 64
   const canvas = document.createElement('canvas')
   canvas.width = S; canvas.height = S
   const ctx = canvas.getContext('2d')!
   const grad = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2)
-  grad.addColorStop(0, 'rgba(255, 232, 150, 1)')
-  grad.addColorStop(0.4, 'rgba(212, 175, 55, 0.7)')
-  grad.addColorStop(1, 'rgba(212, 175, 55, 0)')
+  grad.addColorStop(0, 'rgba(255,220,150,1)')
+  grad.addColorStop(0.4, 'rgba(255,158,13,.7)')
+  grad.addColorStop(1, 'rgba(255,158,13,0)')
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, S, S)
   const tex = new THREE.CanvasTexture(canvas)
@@ -45,7 +45,7 @@ geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
 const particleTex = buildGoldParticleTexture()
 const material = new THREE.PointsMaterial({
   map: particleTex,
-  color: '#d4af37',
+  color: '#FF9E0D',
   size: 0.08,
   transparent: true,
   opacity: 0.9,

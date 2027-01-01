@@ -70,7 +70,7 @@ function go(name: string) {
   overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line-2); border-bottom:none;
   border-radius:18px 18px 0 0; background:var(--bg-1); color:var(--text-0); box-shadow:var(--shadow-2);
   animation:more-in .22s ease-out; }
-.more::backdrop { background:rgba(5,6,9,0.55); animation:more-fade .22s ease-out; }
+.more::backdrop { background:rgba(4,7,24,0.55); animation:more-fade .22s ease-out; }
 .more-body { padding:12px 12px calc(16px + env(safe-area-inset-bottom)); }
 .more-head { display:flex; align-items:center; justify-content:space-between; padding:0 0 4px 12px; }
 .more-head h2 { margin:0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; outline:none; }

@@ -8,6 +8,11 @@ import { realmColorFor } from '../../src/composables/realmMeta'
 
 const css = readFileSync(resolve(__dirname, '../../src/styles/tokens.css'), 'utf8')
 
+function themeBlock(theme: 'dark' | 'light'): string {
+  const selector = theme === 'dark' ? ':root {' : ':root[data-theme="light"] {'
+  return css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)))
+}
+
 describe.each(['dark', 'light'] as const)('realm tones in the %s theme', (theme) => {
   it('are eight different colours with 3:1 on bg-0 to bg-2', () => {
     expect(new Set(REALM_TONES[theme]).size).toBe(8)
@@ -16,13 +21,12 @@ describe.each(['dark', 'light'] as const)('realm tones in the %s theme', (theme)
     }
   })
   it('agree with tokens.css', () => {
-    const selector = theme === 'dark' ? ':root {' : ':root[data-theme="light"] {'
-    const block = css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)))
+    const block = themeBlock(theme)
     expect(REALM_TONES[theme].map((_, i) => block.match(new RegExp(`--r-${i + 1}:\\s*(#\\w{6})`))?.[1]))
       .toEqual([...REALM_TONES[theme]])
   })
   it('no realm is neutral and equals --text-2', () => {
-    expect(colorForRealm(null, theme)).toBe({ dark: '#A3A8C8', light: '#555B80' }[theme])
+    expect(colorForRealm(null, theme)).toBe(themeBlock(theme).match(/--text-2:\s*(#\w{6})/)?.[1])
     expect(colorForRealm(undefined, theme)).toBe(colorForRealm(null, theme))
     expect(REALM_TONES[theme]).not.toContain(colorForRealm(null, theme))
   })

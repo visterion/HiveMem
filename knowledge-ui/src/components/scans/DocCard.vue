@@ -98,11 +98,11 @@ const tag = computed(() => (props.d.tags ?? []).find(x => !props.hiddenTags?.has
   place-items: center;
   /* the same in both themes: visible on a white scan and on the dark tile alike */
   background: rgba(255, 255, 255, 0.88);
-  border: 2px solid #6d6758;
-  color: #1a1206;
+  border: 2px solid #555B80;
+  color: var(--on-honey);
   transition: background 0.15s;
 }
-.dc-check:hover .dc-ring { border-color: #211d16; }
+.dc-check:hover .dc-ring { border-color: #070C29; }
 .dc-check:focus-visible .dc-ring { outline: 2px solid var(--honey); outline-offset: 3px; }
 .dc-check.on .dc-ring { background: var(--honey); border-color: var(--honey); }
 

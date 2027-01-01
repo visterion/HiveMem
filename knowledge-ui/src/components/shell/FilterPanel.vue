@@ -46,13 +46,13 @@ useEscapeLayer(close, open)
 </template>
 
 <style scoped>
-.panel { background:var(--bg-1); display:flex; flex-direction:column; min-height:0; }
+.panel { background:var(--grad-panel); display:flex; flex-direction:column; min-height:0; }
 .panel.docked { grid-column:2; width:var(--panel-w); border-right:1px solid var(--line); z-index:20; }
 .panel:not(.docked) { position:fixed; inset:0 auto 0 0; width:min(88vw, 366px); z-index:50; visibility:hidden;
   transform:translateX(-100%); transition:transform .2s ease, visibility .2s;
   padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .panel.open { transform:none; visibility:visible; box-shadow:var(--shadow-2); }
-.panel-scrim { position:fixed; inset:0; z-index:46; background:rgba(5,6,9,.5); }
+.panel-scrim { position:fixed; inset:0; z-index:46; background:rgba(4,7,24,.5); }
 .panel-head { flex:none; display:flex; align-items:center; gap:4px; min-height:56px; padding:6px 10px 6px 18px; }
 .panel-title { margin:0 auto 0 0; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; color:var(--text-0); }
 .panel-body { flex:1; min-height:0; overflow-y:auto; padding:4px 10px 16px; }

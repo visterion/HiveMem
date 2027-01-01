@@ -90,9 +90,9 @@ function buildCellCanvas(): HTMLCanvasElement {
 
   let glow: string, base: string, tint: string
   if (props.isAccentPink) {
-    glow = '#FFB8CF'; base = '#FF6B9D'; tint = '#6e2450'
+    glow = '#FFD9A0'; base = '#FF9E0D'; tint = '#6B3A00'
   } else if (props.isAccentViolet) {
-    glow = '#c9b8ff'; base = '#9a6bff'; tint = '#3e2a70'
+    glow = '#C3CCF5'; base = '#8FA6FF'; tint = '#23306E'
   } else if (props.palette) {
     const shift = hueShift.value + 25 * -latY.value
     const lShift = 0.1 * latY.value

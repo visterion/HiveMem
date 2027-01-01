@@ -27,7 +27,7 @@ onMounted(() => { if (!canvas.loaded) void load() })
     <v-btn class="back" icon="mdi-arrow-left" @click="router.push({ name: 'hive' })" />
     <LoadError v-if="loadError && !canvas.loaded" class="load-err" fill @retry="load" />
     <Suspense>
-      <TresCanvas clear-color="#000010" :dpr="1.5">
+      <TresCanvas clear-color="#070C29" :dpr="1.5">
         <TresPerspectiveCamera :position="[0, 0, 14]" />
         <TresAmbientLight :intensity="0.3" />
         <HiveSphere v-if="canvas.loaded" :realms="canvas.realms" :cells="canvas.cells" />
@@ -39,7 +39,7 @@ onMounted(() => { if (!canvas.loaded) void load() })
 </template>
 
 <style scoped>
-.cinema { position: fixed; inset: 0; background: #000010; }
+.cinema { position: fixed; inset: 0; background: #070C29; }
 .back { position: fixed; top: 16px; left: 16px; z-index: 2; }
 .load-err { position: absolute; inset: 0; z-index: 1; }
 </style>

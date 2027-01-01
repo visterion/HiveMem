@@ -43,9 +43,9 @@ const { t } = useI18n()
   align-items: center;
   gap: 14px;
   padding: 6px 10px;
-  background: var(--bg-1, #16161e);
-  border-bottom: 1px solid var(--line, #2a2a3a);
-  color: var(--text-1, #eee);
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-1);
   font-size: 13px;
 }
 .vt-group { display: flex; align-items: center; gap: 6px; }
@@ -62,10 +62,10 @@ const { t } = useI18n()
 .vt-dl {
   margin-left: auto;
   min-width: 40px; min-height: 40px;
-  border: 1px solid var(--line, #2a2a3a);
-  color: var(--text-2, #b8b8c8);
+  border: 1px solid var(--line);
+  color: var(--text-2);
 }
-.vt-dl:hover { background: var(--bg-3, rgba(255,255,255,.08)); color: var(--text-1, #eee); border-color: var(--honey); }
+.vt-dl:hover { background: var(--bg-3); color: var(--text-1); border-color: var(--honey); }
 .vt-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 700px) {
   .vt { gap: 8px; padding: 4px 6px; }

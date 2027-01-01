@@ -58,8 +58,8 @@ function isActive(name: string) { return route.name === name }
 .rail { grid-column:1; background:var(--bg-1); border-right:1px solid var(--line); min-height:0;
   display:flex; flex-direction:column; align-items:stretch; z-index:30; overflow:hidden auto; scrollbar-width:none;
   padding:calc(14px + env(safe-area-inset-top)) 4px calc(10px + env(safe-area-inset-bottom)); }
-.logo { width:40px; height:44px; margin:0 auto 14px; flex:none; display:grid; place-items:center; color:#1a1206; position:relative; }
-.logo .hex { position:absolute; inset:0; background:linear-gradient(155deg,var(--honey-bright),var(--honey-deep));
+.logo { width:40px; height:44px; margin:0 auto 14px; flex:none; display:grid; place-items:center; color:var(--on-honey); position:relative; }
+.logo .hex { position:absolute; inset:0; background:var(--grad-action);
   clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
 .logo b { position:relative; font-family:var(--font-display); font-weight:700; font-size:20px; }
 .rail-group { flex:none; display:flex; flex-direction:column; gap:2px; }

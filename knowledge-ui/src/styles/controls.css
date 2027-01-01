@@ -10,8 +10,8 @@
 }
 .hm-btn > svg { flex:none; }
 .hm-btn:hover:not(:disabled) { border-color:var(--text-3); }
-.hm-btn.primary { border-color:var(--honey); background:var(--honey); color:#1a1206; }
-.hm-btn.primary:hover { border-color:var(--honey-bright); background:var(--honey-bright); }
+.hm-btn.primary { border-color:transparent; background:var(--grad-action) border-box; color:var(--on-honey); }
+.hm-btn.primary:hover { border-color:transparent; background:var(--honey-bright); }
 .hm-btn.tonal { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
 .hm-btn.tonal:hover { border-color:var(--honey); }
 .hm-btn.danger { border-color:var(--danger); background:none; color:var(--danger-text); }
@@ -26,6 +26,14 @@
   letter-spacing:-.02em; color:var(--text-0);
 }
 .page-sub { margin:4px 0 0; font-size:var(--fs-body); color:var(--text-2); }
+
+/* Titles filled with the title gradient. */
+.page-title, .grad-title {
+  width:fit-content; max-width:100%; padding-bottom:.12em; /* room for descenders inside the clip */
+  background:var(--grad-title); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+}
+:is(.page-title, .grad-title)::selection { -webkit-text-fill-color:var(--text-0); }
+@media (forced-colors:active) { .page-title, .grad-title { background:none; -webkit-text-fill-color:currentColor; } }
 
 @media (max-width: 959px) {
   .page-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }

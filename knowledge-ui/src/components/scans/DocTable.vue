@@ -105,7 +105,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
   border: 2px solid var(--text-3);
   display: grid;
   place-items: center;
-  color: #1a1206;
+  color: var(--on-honey);
   transition: background 0.15s, border-color 0.15s;
 }
 .dc-check:hover .dc-ring { border-color: var(--text-0); }

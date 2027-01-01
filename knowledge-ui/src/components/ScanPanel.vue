@@ -111,7 +111,7 @@ function close() {
 
 <style scoped>
 .scan { flex:none; width:min(var(--inspector-w), 50%); min-height:0; display:flex; flex-direction:column; overflow:hidden;
-  background:var(--bg-1); border-left:1px solid var(--line); color:var(--text-0); animation:panel-in .18s ease-out; }
+  background:var(--grad-panel); border-left:1px solid var(--line); color:var(--text-0); animation:panel-in .18s ease-out; }
 .scan[aria-busy] { gap:14px; padding:18px; }
 header { flex:none; display:flex; align-items:flex-start; gap:8px; padding:14px 8px 12px 18px; }
 .head-txt { flex:1; min-width:0; }

@@ -358,7 +358,7 @@ onMounted(async () => {
   padding: 0 5px;
   border-radius: 10px;
   background: var(--honey);
-  color: #1a1206;
+  color: var(--on-honey);
   font-size: var(--fs-label);
   font-weight: 600;
   line-height: 20px;

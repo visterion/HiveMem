@@ -276,7 +276,7 @@ watch(page, n => {
 </template>
 
 <style scoped>
-.dv { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg-0, #0a0a14); }
+.dv { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg-0); }
 .dv-surface {
   flex: 1; position: relative; overflow: hidden;
   display: flex; align-items: center; justify-content: center;

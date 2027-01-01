@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCanvasStore } from '../../src/stores/canvas'
@@ -81,7 +81,7 @@ vi.mock('../../src/components/canvas/textures', () => ({
 vi.mock('../../src/components/canvas/filters', () => ({
   focusFilter: () => ({}),
   hoverFilter: () => ({}),
-  focusRing: () => ({}),
+  focusRing: () => ({ ringTheme: document.documentElement.getAttribute('data-theme') }),
 }))
 
 // Imported after the mocks above so it picks them up.
@@ -198,6 +198,7 @@ describe('SphereCanvas — labels', () => {
 
 describe('SphereCanvas — theme', () => {
   beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0 })
+  afterEach(() => usePrefsStore().setTheme('dark'))
 
   it('recolours the existing realm, signal and cell sprites', async () => {
     const canvas = useCanvasStore()
@@ -216,7 +217,32 @@ describe('SphereCanvas — theme', () => {
 
     expect(colours()).toEqual(['#B86A00', '#B86A00', '#B86A00'])
     sprites().forEach((s, i) => expect(s).toBe(before[i]))
+    w.unmount()
+  })
+})
+
+describe('SphereCanvas — focus ring', () => {
+  beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0 })
+  afterEach(() => usePrefsStore().setTheme('dark'))
+
+  it('is rebuilt for the focused cell when the theme changes', async () => {
+    const canvas = useCanvasStore()
+    canvas.realms = [makeRealm('legal', 2)]
+    canvas.cells = [makeCell('c1', 'legal'), makeCell('c2', 'legal')]
+    canvas.loaded = true
     usePrefsStore().setTheme('dark')
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    await flushPromises()
+    canvas.setFocus('c1')
+    await flushPromises()
+    const ringOf = (id: string) => (allSprites('cell') as any[]).find(s => s._cellId === id).filters.map((f: any) => f.ringTheme)
+    expect(ringOf('c1')).toContain('dark')
+
+    usePrefsStore().setTheme('light')
+    await flushPromises()
+
+    expect(ringOf('c1')).toContain('light')
+    expect(ringOf('c2')).toEqual([])
     w.unmount()
   })
 })

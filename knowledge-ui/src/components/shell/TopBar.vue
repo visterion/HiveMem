@@ -12,7 +12,7 @@ const title = computed(() => t((route.meta?.title as string) || 'nav.search'))
 <template>
   <div class="topbar">
     <div class="crumbs">
-      <span class="root">HiveMem</span><span class="sep"><HmIcon name="chevron" :size="14" /></span><b>{{ title }}</b>
+      <span class="root">HiveMem</span><span class="sep"><HmIcon name="chevron" :size="14" /></span><b class="grad-title">{{ title }}</b>
     </div>
   </div>
 </template>
@@ -26,6 +26,10 @@ const title = computed(() => t((route.meta?.title as string) || 'nav.search'))
 .crumbs .root, .crumbs .sep { flex:none; }
 .crumbs .sep { color:var(--text-3); display:inline-flex; }
 .crumbs b { color:var(--text-0); font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Wide screens have the title on the page itself, here it is only a crumb. */
+@media (min-width: 960px) {
+  .crumbs b { padding-bottom:0; background:none; -webkit-text-fill-color:currentColor; }
+}
 @media (max-width: 959px) {
   /* AppShell keeps the stage clear of the notch; the bar itself runs edge to edge. */
   .topbar { margin:0 calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left));

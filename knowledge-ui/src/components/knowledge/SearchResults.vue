@@ -207,7 +207,7 @@ defineExpose({
   background:var(--bg-2); color:var(--text-1); font-size:var(--fs-small); cursor:pointer; }
 .sr-filter:hover { color:var(--text-0); background:var(--bg-3); }
 .sr-filter.on { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
-.sr-filter b { min-width:20px; padding:0 5px; border-radius:10px; background:var(--honey); color:#1a1206; font-size:var(--fs-label); line-height:20px; text-align:center; }
+.sr-filter b { min-width:20px; padding:0 5px; border-radius:10px; background:var(--honey); color:var(--on-honey); font-size:var(--fs-label); line-height:20px; text-align:center; }
 
 .sr-chips { display:flex; gap:8px; margin:8px -24px 0; padding:0 24px 4px; overflow-x:auto; scrollbar-width:none; }
 .sr-chips::-webkit-scrollbar { display:none; }

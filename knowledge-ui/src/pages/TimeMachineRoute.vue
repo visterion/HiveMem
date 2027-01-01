@@ -98,7 +98,7 @@ onMounted(() => { if (canvas.cells.length === 0) load() })
     <LoadError v-if="canvas.loadError" fill @retry="load" />
     <StateMessage v-else-if="!sorted.length" fill v-bind="canvas.loaded && !canvas.loading ? { title: t('search.emptyTitle') } : { text: t('common.loading') }" />
     <div v-else class="tm-wrap">
-      <h1>{{ t('timemachine.title', { date: longDate }) }}</h1>
+      <h1 class="grad-title">{{ t('timemachine.title', { date: longDate }) }}</h1>
       <p class="tm-lead">{{ t('timemachine.lead') }}</p>
 
       <section class="tm-control">

@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ds-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px;
-  background: rgba(5, 6, 9, .6); }
+  background: rgba(4, 7, 24, .6); }
 .ds-overlay.alert { z-index: 70; }
 .ds-panel { width: min(var(--ds-width), 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column;
   background: var(--bg-1); color: var(--text-1); border: 1px solid var(--line-2); border-radius: var(--radius);

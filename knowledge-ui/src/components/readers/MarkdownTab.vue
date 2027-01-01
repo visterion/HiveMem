@@ -101,7 +101,7 @@ const html = computed(() => md.render(props.content || ''))
 .md :deep(a) { color:var(--cyber-text); }
 .md :deep(pre) { background:var(--bg-3); border:1px solid var(--line); padding:12px 14px; border-radius:var(--radius-sm); overflow-x:auto; font-size:var(--fs-small); }
 /* highlight.js/github-dark needs a dark block in both themes */
-.md :deep(pre.hl) { background:#0b0b15; color:#e6edf3; }
+.md :deep(pre.hl) { background:#070C29; color:#e6edf3; }
 .md :deep(pre.hl code.hljs) { padding:0; background:none; }
 .md :deep(:is(code, pre)) { font-family:var(--font-mono); }
 .md :deep(blockquote) { border-left:3px solid var(--honey); margin-left:0; padding-left:14px; color:var(--text-1); }

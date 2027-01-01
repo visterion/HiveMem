@@ -3,7 +3,7 @@ import { computed, onMounted, shallowRef, watch } from 'vue'
 import { buildGoldbergCells, assignRealms } from '../../composables/goldbergMath'
 import type { GoldbergCell } from '../../composables/goldbergMath'
 import { paletteForRealm, type RealmPalette } from '../../composables/realmPalette'
-import { NO_REALM } from '../../composables/realmMeta'
+import { NO_REALM, realmTone } from '../../composables/realmMeta'
 import type { Realm, Cell } from '../../api/types'
 import HiveCell from './HiveCell.vue'
 
@@ -29,7 +29,7 @@ function rebuild() {
   }))
   realmAssignment.value = assignRealms(goldbergCells.value, realmInput)
   const pmap = new Map<string, RealmPalette>()
-  props.realms.forEach((r, i) => pmap.set(r.name, paletteForRealm(i)))
+  props.realms.forEach((r) => pmap.set(r.name, paletteForRealm(realmTone(r.name))))
   palettes.value = pmap
 }
 

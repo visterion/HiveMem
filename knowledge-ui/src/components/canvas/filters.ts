@@ -1,4 +1,5 @@
 import { AdvancedBloomFilter, OutlineFilter, ZoomBlurFilter } from 'pixi-filters'
+import { cssToken } from '../../composables/cssToken'
 
 export const focusFilter = () =>
   new AdvancedBloomFilter({
@@ -18,6 +19,7 @@ export const hoverFilter = () =>
     quality: 3
   })
 
-export const focusRing = () => new OutlineFilter({ color: 0x4dc4ff, thickness: 2 })
+// The text tone of honey: plain amber is invisible on the light page.
+export const focusRing = () => new OutlineFilter({ color: cssToken('--honey-text') || '#FF9E0D', thickness: 2 })
 
 export const snapPulse = () => new ZoomBlurFilter({ strength: 0.25 })

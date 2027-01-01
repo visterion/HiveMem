@@ -25,7 +25,7 @@ const cell = computed(() => cellStore.current?.cell ?? null)
 </template>
 
 <style scoped>
-.inspector { grid-column:4; width:min(var(--inspector-w), 296px); background:var(--bg-1); border-left:1px solid var(--line);
+.inspector { grid-column:4; width:min(var(--inspector-w), 296px); background:var(--grad-panel); border-left:1px solid var(--line);
   z-index:20; min-height:0; overflow-y:auto; padding:18px 20px 28px; }
 .insp-title { margin:0 0 20px; font-family:var(--font-display); font-size:var(--fs-h3); font-weight:600; line-height:1.3; color:var(--text-0); }
 .skeleton-line { height:40px; margin-bottom:16px; border-radius:6px; background:var(--bg-3); animation:insp-pulse 1.4s ease-in-out infinite; }
