@@ -76,7 +76,7 @@ function isActive(name: string) { return route.name === name }
 /* Glow of the lit comb. */
 .rail-btn.active::before { content:''; position:absolute; inset:-4px 0 4px; background:radial-gradient(closest-side, var(--honey-glow), transparent); }
 .rail-btn > * { position:relative; }
-.rail-btn:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+.rail-btn:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 @media (prefers-reduced-motion:reduce) { .rail-btn { transition:none; } }
 @media (forced-colors:active) { .rail-btn.active { outline:2px solid Highlight; outline-offset:-2px; } }
 

@@ -66,6 +66,7 @@ export default {
     filter: 'Filter',
     reset: 'Filter zurücksetzen',
     filterOn: 'Filter, {n} aktiv',
+    noFilters: 'Ohne Treffer gibt es nichts zu filtern.',
     closeFilter: 'Filter schließen',
     removeFilter: 'Filter {name} entfernen',
   },

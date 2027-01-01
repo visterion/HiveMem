@@ -23,7 +23,7 @@ export const vuetify = createVuetify({
           'on-background': '#EFE7DA', 'on-surface': '#EFE7DA', // --text-0 in styles/tokens.css
           primary: '#FF9E0D', secondary: '#8FA6FF', accent: '#FF9E0D', 'on-primary': '#1C0F00',
           warning: '#FFBE4D', error: '#F0676B', info: '#8FA6FF', success: '#54C98C',
-          'on-error': '#070C29', 'on-info': '#070C29', 'on-success': '#070C29', // toasts, >= 4.5:1
+          'on-error': '#070C29', 'on-info': '#070C29', 'on-success': '#070C29', // >= 4.5:1
         },
       },
       hivememLight: {

@@ -51,6 +51,18 @@ describe('knowledge SearchPanel', () => {
     expect(w.findAll('.facet-row.on').map(r => r.text())).toEqual([expect.stringContaining('nirgends')])
   })
 
+  it('says so when there is nothing to filter, but not while it loads', async () => {
+    const s = useKnowledgeSearch()
+    const w = mountPanel()
+    expect(w.find('[data-test="filters-empty"]').exists()).toBe(false)
+    s.facetCounts.value = {}
+    await flushPromises()
+    expect(w.get('[data-test="filters-empty"]').text()).toBe('Ohne Treffer gibt es nichts zu filtern.')
+    s.loading.value = true
+    await flushPromises()
+    expect(w.find('[data-test="filters-empty"]').exists()).toBe(false)
+  })
+
   it('shows no counts while words are searched: the server counts those differently', async () => {
     const s = useKnowledgeSearch()
     const w = mountPanel()

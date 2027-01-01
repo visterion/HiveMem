@@ -133,7 +133,7 @@ h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--tex
 .switch[aria-checked="true"] span { background:var(--honey); }
 .switch[aria-checked="true"] span::before { transform:translateX(18px); }
 
-button:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
+button:focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
 @media (max-width: 959px) {
   .page-title + .set-section { margin-top:0; }
   .set-wrap { padding:16px 16px 32px; }

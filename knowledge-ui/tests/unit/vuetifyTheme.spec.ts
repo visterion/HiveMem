@@ -45,8 +45,7 @@ describe('vuetify theme', () => {
     })
   })
 
-  // Text and action label of the snackbar (App.vue) use on-<kind> on <kind>.
-  it.each(['hivememDark', 'hivememLight'])('%s has readable toasts of every kind', (name) => {
+  it.each(['hivememDark', 'hivememLight'])('%s has readable text on every status colour', (name) => {
     const colors = vuetify.theme.themes.value[name].colors
     for (const kind of ['info', 'success', 'error']) {
       expect(contrastRatio(colors[`on-${kind}`]!, colors[kind]!), kind).toBeGreaterThanOrEqual(4.5)

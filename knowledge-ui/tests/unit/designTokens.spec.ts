@@ -55,25 +55,34 @@ const TEXT_TOKENS = ['--text-0', '--text-1', '--text-2', '--text-3',
   '--honey-text', '--danger-text', '--good-text', '--warn-text', '--cyber-text']
 const stops = (gradient: string) => gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
 
-/** The sky at its extremes: bare, under the middle of each light, and where the lights overlap. */
+/** The sky on a grid over the window, its lights put over each other as the browser does it. */
 function skyPoints(t: Record<string, string>): string[] {
   const base = stops(t['--sky']).at(-1)!
-  const layers = t['--sky'].match(/rgba\([^)]*\)/g) ?? []
-  const single = layers.map((l) => flatten(l, base))
-  // Painted bottom to top: the last one listed lies lowest.
-  const pairs = layers.flatMap((top, i) => layers.slice(i + 1).map((low) => flatten(top, flatten(low, base))))
-  return [base, ...single, ...pairs]
+  const layers = [...t['--sky'].matchAll(
+    /radial-gradient\(([\d.]+)% ([\d.]+)% at ([\d.]+)% ([\d.]+)%,\s*(rgba\([^)]*\)|transparent)(?: ([\d.]+)%)?,\s*(rgba\([^)]*\)|transparent)\)/g)]
+  expect(layers).toHaveLength(t['--sky'].split('radial-gradient').length - 1)
+  const points = new Set<string>()
+  for (let x = 0; x <= 100; x += 4) for (let y = 0; y <= 100; y += 4) {
+    points.add(layers.reduceRight((bg, [, w, h, cx, cy, from, start = '0', to]) => {
+      const d = Math.hypot((x - Number(cx)) / Number(w), (y - Number(cy)) / Number(h))
+      const at = Math.min(1, Math.max(0, (d - Number(start) / 100) / (1 - Number(start) / 100)))
+      // One end of every light is transparent, so only its alpha changes on the way.
+      const color = from === 'transparent' ? to : from
+      const [r, g, b, a] = color.match(/[\d.]+/g)!.map(Number)
+      return flatten(`rgba(${r},${g},${b},${a * (from === 'transparent' ? at : 1 - at)})`, bg)
+    }, base))
+  }
+  return [...points]
 }
-/** The lit combs at full strength (hive setting "stark"). They stand in the corner with the
- *  amber light, the first one listed; the other lights do not reach it. */
+/** The lit combs at full strength (hive setting "stark"). Their box covers a different part of the
+ *  sky on every screen and reaches into both lights, so they are checked on all of it. */
 function combPoints(t: Record<string, string>): string[] {
-  const amber = flatten(t['--sky'].match(/rgba\([^)]*\)/)![0], stops(t['--sky']).at(-1)!)
   const svg = decodeURIComponent(t['--comb-field'])
   const gradients = [...svg.matchAll(/<linearGradient id='(\w)'.*?<\/linearGradient>/g)]
   expect(gradients).toHaveLength(2)
   return gradients.flatMap(([markup, id]) => {
     const alpha = svg.match(new RegExp(`url\\(#${id}\\)'[^>]*fill-opacity='([\\d.]+)'`))![1]
-    return stops(markup).map((c) => flatten(rgba(c, Number(alpha)), amber))
+    return stops(markup).flatMap((c) => skyPoints(t).map((bg) => flatten(rgba(c, Number(alpha)), bg)))
   })
 }
 function rgba(color: string, alpha: number): string {
@@ -98,6 +107,17 @@ describe.each(['dark', 'light'] as const)('sky and glass in the %s theme', (them
       expect(contrastRatio(t['--field-line'], bg), bg).toBeGreaterThanOrEqual(3)
     }
   })
+  it('focus rings reach 3:1 on the sky, its combs, glass and fields', () => {
+    for (const bg of surfaces.flatMap(([, points]) => points)) {
+      expect(contrastRatio(t['--honey-text'], bg), bg).toBeGreaterThanOrEqual(3)
+    }
+  })
+  it('the mark of a toast stands out from its glass, and its icon from the mark', () => {
+    for (const kind of ['--cyber', '--good', '--danger']) {
+      for (const s of stops(t['--glass'])) expect(contrastRatio(t[kind], s), kind).toBeGreaterThanOrEqual(3)
+      expect(contrastRatio(t['--bg-0'], t[kind]), kind).toBeGreaterThanOrEqual(3)
+    }
+  })
   it('icons and letters are readable on a lit and on an unlit comb', () => {
     for (const s of stops(t['--comb-lit'])) expect(contrastRatio(t['--on-honey'], s), s).toBeGreaterThanOrEqual(4.5)
     for (const s of stops(t['--comb-off'])) expect(contrastRatio(t['--text-1'], s), s).toBeGreaterThanOrEqual(3)
@@ -105,15 +125,14 @@ describe.each(['dark', 'light'] as const)('sky and glass in the %s theme', (them
 })
 
 // Every text colour that sits on a tint, with the tint as written in the component and the
-// surfaces under it. '18% --x' stands for color-mix(in srgb, var(--x) 18%, transparent).
+// surfaces under it. 'sky' and 'combs' are all their points. '18% --x' stands for color-mix(in srgb, var(--x) 18%, transparent).
 const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: string[]][] = [
   ['DocTable selected row', ['--text-0', '--text-1'], '--honey-dim', ['--bg-0']],
-  ['DocTable committed badge', ['--good-text'], 'rgba(34, 197, 94, 0.12)', ['--bg-0']],
-  ['DocTable pending badge', ['--honey-text'], 'rgba(229, 160, 0, 0.15)', ['--bg-0']],
-  ['DocTable rejected badge', ['--danger-text'], 'rgba(239, 68, 68, 0.12)', ['--bg-0']],
+  ['DocTable pending badge', ['--warn-text'], '14% --warn', ['--bg-0', 'sky', 'combs']],
+  ['DocTable rejected badge', ['--danger-text'], '12% --danger', ['--bg-0', 'sky', 'combs']],
   ['DocCard pending badge', ['--warn-text'], '18% --warn', ['--bg-1']],
   ['DocCard rejected badge', ['--danger-text'], '18% --danger', ['--bg-1']],
-  ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0']],
+  ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0', 'sky', 'combs']],
   ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
   ['ScansPanel active view', ['--text-0', '--text-2', '--honey-text', '--danger-text'], '--honey-dim', ['--bg-1', '--glass']],
   ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--glass']],
@@ -134,7 +153,8 @@ describe.each(['dark', 'light'] as const)('text on tints in the %s theme', (them
 
   it.each(TINTED_TEXT)('%s', (_where, texts, tint, surfaces) => {
     // A gradient stands for each of its stops.
-    for (const surface of surfaces.flatMap((s) => (s === '--glass' ? stops(t[s]) : [t[s]]))) {
+    const points = (s: string) => s === 'sky' ? skyPoints(t) : s === 'combs' ? combPoints(t) : s === '--glass' ? stops(t[s]) : [t[s]]
+    for (const surface of surfaces.flatMap(points)) {
       const bg = flatten(tintColor(tint), surface)
       for (const text of texts) {
         expect(contrastRatio(t[text], bg), `${text} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(4.5)

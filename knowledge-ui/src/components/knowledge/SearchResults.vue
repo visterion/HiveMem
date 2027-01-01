@@ -186,15 +186,16 @@ defineExpose({
 <style scoped>
 .stage-results { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; container-type:inline-size; }
 /* The bar stands above the scrolling part, so the sky shows through behind it. */
-.sr-scroll { flex:1; min-height:0; overflow:hidden auto; scrollbar-gutter:stable; }
+.sr-scroll { flex:1; min-height:0; overflow:hidden scroll; }
 .sr-inner { width:100%; max-width:848px; margin:0 auto; padding:0 24px 40px; }
 .sr-head { padding-bottom:0; }
-/* Leaves the same room for a scroll bar, so bar and list keep one left and right edge. */
-.sr-top { flex:none; overflow:hidden; scrollbar-gutter:stable; }
+/* Both always keep room for a scroll bar (this one never needs it), so bar and list share their edges.
+   Not scrollbar-gutter: WebKit ignores it here. */
+.sr-top { flex:none; overflow:hidden scroll; }
 .sr-bar { display:flex; gap:12px; padding:16px 0 12px; }
 .sr-field { flex:1; min-width:0; height:48px; display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--text-2);
   background:var(--bg-2); border:1px solid var(--line-2); border-radius:12px; }
-.sr-field:focus-within { border-color:var(--honey); box-shadow:0 0 0 1px var(--honey); }
+.sr-field:focus-within { border-color:var(--honey-text); box-shadow:0 0 0 1px var(--honey-text); }
 .sr-field > svg { flex:none; }
 .sr-field input { flex:1; min-width:0; height:46px; padding:0; border:none; outline:none; background:none; color:var(--text-0); font-size:16px; appearance:none; }
 .sr-field input::-webkit-search-cancel-button { display:none; }
@@ -231,7 +232,7 @@ defineExpose({
   background:none; text-align:left; font:inherit; cursor:pointer; }
 .row:last-child { border-bottom-color:transparent; }
 .row:hover { background:var(--bg-3); }
-.row.sel { background:var(--honey-dim); box-shadow:inset 3px 0 0 var(--honey); }
+.row.sel { background:linear-gradient(var(--honey-dim), var(--honey-dim)) var(--bg-0); /* solid: the sky would cost contrast */ box-shadow:inset 3px 0 0 var(--honey); }
 .row-title, .row-snip { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
 .row-title { font-size:var(--fs-body); font-weight:600; line-height:1.35; color:var(--text-0); }
 .row-snip { font-size:var(--fs-small); line-height:1.45; color:var(--text-1); }
@@ -243,8 +244,8 @@ defineExpose({
 .sr-skeleton div { height:78px; border:1px solid var(--line); border-radius:10px; background:var(--bg-2); animation:sr-pulse 1.4s ease-in-out infinite; }
 @keyframes sr-pulse { 50% { opacity:.45; } }
 
-:is(.sr-clear, .sr-new, .sr-filter, .sr-chip):focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
-.sr-chip:focus-visible, .row:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+:is(.sr-clear, .sr-new, .sr-filter, .sr-chip):focus-visible { outline:2px solid var(--honey-text); outline-offset:2px; }
+.sr-chip:focus-visible, .row:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 
 @media (pointer:coarse) { .sr-filter, .sr-chip { min-height:var(--tap); } }
 @media (prefers-reduced-motion:reduce) { .sr-skeleton div { animation:none; } }

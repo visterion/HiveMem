@@ -87,7 +87,7 @@ function go(name: string) {
 .more-item[aria-current] { background:var(--honey-dim); }
 .more-item:active, .more-close:active { background:var(--line); }
 @media (hover:hover) { .more-item:not([aria-current]):hover, .more-close:hover { background:var(--line); } }
-.more-item:focus-visible, .more-close:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+.more-item:focus-visible, .more-close:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 @keyframes more-in { from { transform:translateY(24px); opacity:0; } }
 @keyframes more-fade { from { opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .more, .more::backdrop { animation:none; } }

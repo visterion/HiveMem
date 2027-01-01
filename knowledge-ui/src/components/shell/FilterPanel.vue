@@ -62,7 +62,7 @@ useEscapeLayer(close, open)
 .panel-close { flex:none; width:44px; height:44px; display:grid; place-items:center; border:none; border-radius:50%;
   background:none; color:var(--text-1); cursor:pointer; }
 .panel-close:hover { background:var(--line); }
-.panel-close:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
+.panel-close:focus-visible { outline:2px solid var(--honey-text); outline-offset:-2px; }
 .panel-foot { flex:none; padding:12px 16px; border-top:1px solid var(--line); }
 .panel-foot .hm-btn { width:100%; min-height:48px; }
 @media (prefers-reduced-motion:reduce) { .panel:not(.docked) { transition:none; } }

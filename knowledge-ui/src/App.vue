@@ -9,6 +9,7 @@ import { loadAuthMode } from './api/authMode'
 import { clearReauthGuard } from './api/reauth'
 import AppShell from './components/shell/AppShell.vue'
 import CombCluster from './components/shell/CombCluster.vue'
+import HmIcon from './components/shell/HmIcon.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -64,12 +65,15 @@ function onToastAction() {
     <v-snackbar
       v-if="ui.toast"
       :key="ui.toast.id"
-      :color="ui.toast.kind"
+      :class="['toast', ui.toast.kind]"
       :model-value="!!ui.toast"
       timeout="8000"
       @update:model-value="(v: boolean) => { if (!v) ui.toast = null }"
     >
-      {{ ui.toast.text }}
+      <div class="toast-body">
+        <span class="toast-mark" aria-hidden="true"><HmIcon v-if="ui.toast.kind !== 'info'" :name="ui.toast.kind === 'success' ? 'check' : 'close'" :size="14" /></span>
+        <span>{{ ui.toast.text }}</span>
+      </div>
       <template #actions>
         <v-btn v-if="ui.toast.action" variant="text" data-test="toast-action" @click="onToastAction">{{ ui.toast.action.label }}</v-btn>
         <v-btn v-else variant="text" data-test="toast-close" @click="ui.toast = null">{{ t('common.close') }}</v-btn>

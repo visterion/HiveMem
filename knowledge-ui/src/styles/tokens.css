@@ -20,7 +20,7 @@
   --on-honey:#1C0F00; /* text on amber */
   --cyber:#8FA6FF; --good:#54C98C; --warn:#FFBE4D; --danger:#F0676B;
   /* the same hues as TEXT, >= 4.5:1 on bg-0 to bg-3; the tokens above are for fills, borders and dots. */
-  --honey-text:#FF9E0D; --danger-text:#FF9A9C; --good-text:#5FD39A; --warn-text:#FFBE4D; --cyber-text:#9DB1FF;
+  --honey-text:#FF9E0D; --danger-text:#FF9D9F; --good-text:#5FD39A; --warn-text:#FFBE4D; --cyber-text:#9DB1FF;
   /* gradients: page titles and primary button */
   --grad-title:linear-gradient(100deg,#FFB53D,#EFE7DA);
   --grad-action:linear-gradient(100deg,#FFBE4D,#FF8A00);
@@ -59,7 +59,7 @@
   --honey:#E07F00; --honey-bright:#FF9E0D; --honey-deep:#A85C00; --honey-dim:rgba(224,127,0,0.12); --honey-glow:rgba(224,127,0,0.22);
   --on-honey:#1C0F00;
   --cyber:#2C44B8; --good:#1B6B43; --warn:#E07F00; --danger:#B3261E;
-  --honey-text:#844700; --danger-text:#A8231B; --good-text:#19643E; --warn-text:#844700; --cyber-text:#2C44B8;
+  --honey-text:#844700; --danger-text:#9C1F19; --good-text:#19643E; --warn-text:#844700; --cyber-text:#2C44B8;
   --grad-title:linear-gradient(100deg,#844700,#070C29);
   --grad-action:linear-gradient(100deg,#FFB53D,#E07F00);
   --sky:
@@ -97,6 +97,11 @@ body, .v-application {
   font-family:var(--font-sans); font-size:var(--fs-body); line-height:1.5; color:var(--text-0);
 }
 .v-application { background:var(--dust), var(--sky); background-repeat:repeat; }
+/* Forced colours drop gradients, but not a list with a url() in it, and would leave the sky painted. */
+@media (forced-colors:active) {
+  .v-application { background:Canvas; }
+  .hexfield { display:none; }
+}
 body {
   background:var(--bg-0);
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; overflow:hidden;

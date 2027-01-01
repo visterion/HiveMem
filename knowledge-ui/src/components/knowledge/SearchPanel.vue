@@ -11,7 +11,7 @@ import type { FacetValue } from '../../api/types'
 
 // The filters of the search: a column beside the results, or a drawer where that has no room
 // (small screens, and while a cell is open).
-const { facets, facetCounts, shown, limitReached, isHome, shownQuery, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
+const { facets, facetCounts, loading, shown, limitReached, isHome, shownQuery, activeFilters, toggleFacet, clearFacets } = useKnowledgeSearch()
 const { t, n } = useI18n()
 const signalLabel = useSignalLabel()
 const docked = useFiltersDocked()
@@ -27,6 +27,7 @@ const groups = computed(() => [
   { field: 'signal' as const, title: t('knowledge.facetsSignal'), labels: Object.fromEntries(options('signal').map(o => [o.value, signalLabel(o.value)])) },
   { field: 'tag' as const, title: t('knowledge.facetsTag'), max: 10 },
 ])
+const nothing = computed(() => !loading.value && groups.value.every(g => !options(g.field).length))
 const onToggle = (f: string, v: string) => toggleFacet(f as KnowledgeFacetKey, v)
 const hits = computed(() => isHome.value ? t('common.close') : t('search.showHits', { n: `${n(shown.value.length)}${limitReached.value ? '+' : ''}` }, shown.value.length))
 </script>
@@ -38,5 +39,10 @@ const hits = computed(() => isHome.value ? t('common.close') : t('search.showHit
       v-for="g in groups" :key="g.field" :title="g.title" :field="g.field" :options="options(g.field)"
       :selected="facets[g.field]" :labels="g.labels" :max="g.max" :no-counts="!!shownQuery" @toggle="onToggle"
     />
+    <p v-if="nothing" class="sp-nothing" data-test="filters-empty">{{ t('search.noFilters') }}</p>
   </FilterPanel>
 </template>
+
+<style scoped>
+.sp-nothing { margin:0; padding:4px 8px; font-size:var(--fs-small); color:var(--text-2); }
+</style>

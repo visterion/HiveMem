@@ -83,7 +83,7 @@ const tagsOf = (d: DocumentRow | SearchDocumentRow) => (d.tags ?? []).filter(x =
   transition: background 0.1s;
 }
 .dtbl-row:hover { background: var(--bg-3); }
-.dtbl-row.sel { background: var(--honey-dim); }
+.dtbl-row.sel { background: linear-gradient(var(--honey-dim), var(--honey-dim)) var(--bg-0); } /* solid: the sky would cost contrast */
 .dtbl-col { display: none; }
 
 .dc-check, .dtbl-title {

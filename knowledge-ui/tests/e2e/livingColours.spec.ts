@@ -74,6 +74,40 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(combs).toBeHidden()
     })
 
+    test('forced colours: the sky and its combs give way to the system colour', async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active' })
+      await gotoMock(page, theme, '/settings')
+      await expect(page.locator('h1.page-title')).toBeVisible()
+      const sky = await page.locator('.v-application').evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement('i'))
+        probe.style.backgroundColor = 'Canvas'
+        const canvas = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        const s = getComputedStyle(el)
+        return { image: s.backgroundImage, isCanvas: s.backgroundColor === canvas }
+      })
+      expect(sky).toEqual({ image: 'none', isCanvas: true })
+      await expect(page.locator('.hexfield')).toBeHidden()
+    })
+
+    test('a segment control with four options scrolls in itself at 320px', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 700 })
+      await gotoMock(page, theme, '/settings')
+      const seg = page.locator('.hm-seg').first()
+      await expect(seg).toBeVisible()
+      const box = await seg.evaluate((el) => {
+        el.innerHTML = ['Freigegeben', 'Offen', 'Abgelehnt', 'Alle Dokumente'].map((s) => `<button type="button">${s}</button>`).join('')
+        return {
+          cut: [...el.children].filter((b) => b.scrollWidth > b.clientWidth).length,
+          scrolls: el.scrollWidth > el.clientWidth,
+          right: el.getBoundingClientRect().right,
+          page: document.documentElement.scrollWidth,
+        }
+      })
+      expect(box).toMatchObject({ cut: 0, scrolls: true, page: 320 })
+      expect(box.right).toBeLessThanOrEqual(320)
+    })
+
     test('a primary button has solid honey under its gradient', async ({ page }) => {
       await gotoMock(page, theme, '/upload')
       const button = page.locator('[data-test="upload-choose"]')
