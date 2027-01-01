@@ -6,7 +6,7 @@ describe('shell i18n keys', () => {
     'nav.search','nav.hive','nav.graph','nav.realms','nav.photos','nav.scans',
     'nav.timemachine','nav.queen','nav.settings','nav.upload',
     'nav.more','nav.main','nav.sub.realms',
-    'tweaks.appearance','tweaks.theme','tweaks.language','tweaks.accent','tweaks.density',
+    'tweaks.appearance','tweaks.theme','tweaks.language','tweaks.density',
     'settings.import','settings.mockOn',
   ]
   it('resolves all shell keys in de and en (no key fallthrough)', () => {

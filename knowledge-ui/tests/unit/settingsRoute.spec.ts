@@ -32,7 +32,7 @@ describe('SettingsRoute', () => {
     expect(w.text()).not.toMatch(/verlassen nie/)
   })
 
-  it('sets theme, language, accent and panel width, and marks the active choice', async () => {
+  it('sets theme, language and panel width, and marks the active choice', async () => {
     const prefs = usePrefsStore(); prefs.init()
     const w = mountPage()
     const pressed = (id: string) => w.find(`[data-test="${id}"]`).attributes('aria-pressed')
@@ -41,8 +41,7 @@ describe('SettingsRoute', () => {
     expect(prefs.theme).toBe('light')
     expect(pressed('theme-dark')).toBe('false')
     expect(pressed('theme-light')).toBe('true')
-    await w.find('[data-test="accent-#9BCB3C"]').trigger('click')
-    expect(prefs.accent).toBe('#9BCB3C')
+    expect(w.find('[data-test^="accent-"]').exists()).toBe(false)
     await w.find('[data-test="density-compact"]').trigger('click')
     expect(prefs.density).toBe('compact')
 

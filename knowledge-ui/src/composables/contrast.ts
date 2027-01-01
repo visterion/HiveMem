@@ -1,8 +1,5 @@
 import type { Theme } from '../stores/prefs'
 
-/** WCAG AA contrast for normal text. */
-export const MIN_TEXT_CONTRAST = 4.5
-
 /** `--bg-0` to `--bg-3` from styles/tokens.css; designTokens.spec.ts keeps the two in step. */
 export const THEME_BACKGROUNDS: Record<Theme, string[]> = {
   dark: ['#090B10', '#0D1017', '#12161F', '#181D29'],
@@ -47,18 +44,4 @@ export function contrastRatio(a: string, b: string): number {
 export function flatten(color: string, background: string): string {
   const [r, g, b, a] = parse(color)
   return toHex(mix(parse(background), [r, g, b], a))
-}
-
-/**
- * Returns `color` unchanged when it reaches AA on every background, otherwise the nearest
- * darker (light backgrounds) or lighter (dark backgrounds) shade that does.
- */
-export function readableTextColor(color: string, backgrounds: string[]): string {
-  const target = luminance(backgrounds[0]) > 0.18 ? [0, 0, 0] : [255, 255, 255]
-  const base = parse(color)
-  for (let step = 0; step <= 100; step += 2) {
-    const candidate = step === 0 ? color : toHex(mix(base, target, step / 100))
-    if (backgrounds.every((bg) => contrastRatio(candidate, bg) >= MIN_TEXT_CONTRAST)) return candidate
-  }
-  return toHex(target)
 }

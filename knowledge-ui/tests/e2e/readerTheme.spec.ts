@@ -7,7 +7,7 @@ async function gotoMockLight(page: Page) {
     // (see src/stores/prefs.ts); light theme is what exposes the hardcoded dark hex.
     localStorage.setItem(
       'hivemem_prefs',
-      JSON.stringify({ theme: 'light', accent: '#F4B740', density: 'regular', hive: 'spürbar' }),
+      JSON.stringify({ theme: 'light', density: 'regular', hive: 'spürbar' }),
     )
   })
   await page.goto('/')

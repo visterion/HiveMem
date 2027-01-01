@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/auth'
-import { ACCENTS, usePrefsStore, type Density, type Theme } from '../stores/prefs'
+import { usePrefsStore, type Density, type Theme } from '../stores/prefs'
 import { useLayout } from '../composables/useLayout'
 import { setLocale, SUPPORTED, type Locale } from '../i18n'
 import HmIcon from '../components/shell/HmIcon.vue'
@@ -15,9 +15,6 @@ const { isMobile } = useLayout()
 
 const THEMES: { id: Theme; icon: string }[] = [{ id: 'dark', icon: 'moon' }, { id: 'light', icon: 'sun' }]
 const LANGUAGES: Record<Locale, string> = { de: 'Deutsch', en: 'English' }
-const ACCENT_NAMES: Record<string, string> = {
-  '#F4B740': 'honey', '#46D6E0': 'teal', '#E0A434': 'amber', '#9BCB3C': 'green',
-}
 const DENSITIES: Density[] = ['compact', 'regular', 'comfy']
 
 const importing = ref(false)
@@ -68,16 +65,6 @@ function toggleMock() {
             <div class="seg" role="group" aria-labelledby="set-lang">
               <button v-for="l in SUPPORTED" :key="l" :data-test="'lang-' + l" :lang="l"
                       :aria-pressed="locale === l" @click="setLocale(l)">{{ LANGUAGES[l] }}</button>
-            </div>
-          </div>
-          <div class="set-row">
-            <div id="set-accent" class="set-nm">{{ t('tweaks.accent') }}</div>
-            <div class="swatches" role="group" aria-labelledby="set-accent">
-              <button v-for="(_, a) in ACCENTS" :key="a" :data-test="'accent-' + a" class="swatch"
-                      :aria-label="t('tweaks.accents.' + ACCENT_NAMES[a])" :title="t('tweaks.accents.' + ACCENT_NAMES[a])"
-                      :aria-pressed="prefs.accent === a" @click="prefs.setAccent(a)">
-                <span :style="{ background: a }"><HmIcon v-if="prefs.accent === a" name="check" :size="16" /></span>
-              </button>
             </div>
           </div>
           <!-- Only sets the width of the side panel, which is a drawer in the mobile layout. -->
@@ -144,11 +131,6 @@ h2 { margin:0 0 8px; font-size:var(--fs-small); font-weight:600; color:var(--tex
 .seg button:hover { color:var(--text-0); }
 .seg button[aria-pressed="true"] { background:var(--honey-dim); color:var(--honey-text); box-shadow:inset 0 0 0 1px var(--line-honey); }
 
-.swatches { flex:none; display:flex; margin-right:-6px; }
-.swatch { width:40px; height:40px; padding:0; display:grid; place-items:center; border:none; border-radius:50%; background:none; cursor:pointer; }
-.swatch span { width:28px; height:28px; display:grid; place-items:center; border-radius:50%; color:#1a1206; }
-.swatch[aria-pressed="true"] span { box-shadow:0 0 0 2px var(--bg-2), 0 0 0 4px var(--text-0); }
-
 .switch { flex:none; width:52px; height:44px; padding:0; border:none; background:none; display:grid; place-items:center; cursor:pointer; }
 .switch span { width:44px; height:26px; border-radius:13px; background:var(--text-3); position:relative; transition:background .18s; }
 .switch span::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:transform .18s; }
@@ -160,5 +142,5 @@ button:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
   .page-title + .set-section { margin-top:0; }
   .set-wrap { padding:16px 16px 32px; }
 }
-@media (pointer:coarse) { .seg button, .swatch { min-height:var(--tap); min-width:var(--tap); } }
+@media (pointer:coarse) { .seg button { min-height:var(--tap); min-width:var(--tap); } }
 </style>

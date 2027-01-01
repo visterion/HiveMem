@@ -23,9 +23,8 @@ export default {
     },
   },
   tweaks: {
-    appearance: 'Appearance', theme: 'Colour mode', language: 'Language', accent: 'Accent colour',
+    appearance: 'Appearance', theme: 'Colour mode', language: 'Language',
     themes: { dark: 'Dark', light: 'Light' },
-    accents: { honey: 'Honey', teal: 'Teal', amber: 'Amber', green: 'Green' },
     density: 'Side panel', densitySub: 'Width of the filter panel in search and scans',
     densities: { compact: 'Narrow', regular: 'Normal', comfy: 'Wide' },
   },

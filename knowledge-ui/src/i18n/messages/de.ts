@@ -23,9 +23,8 @@ export default {
     },
   },
   tweaks: {
-    appearance: 'Darstellung', theme: 'Farbmodus', language: 'Sprache', accent: 'Akzentfarbe',
+    appearance: 'Darstellung', theme: 'Farbmodus', language: 'Sprache',
     themes: { dark: 'Dunkel', light: 'Hell' },
-    accents: { honey: 'Honig', teal: 'Türkis', amber: 'Bernstein', green: 'Grün' },
     density: 'Seitenleiste', densitySub: 'Breite der Filterleiste in Suche und Scans',
     densities: { compact: 'Schmal', regular: 'Normal', comfy: 'Breit' },
   },
