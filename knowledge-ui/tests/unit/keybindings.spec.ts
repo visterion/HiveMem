@@ -7,6 +7,7 @@ import { useKeybindings } from '../../src/composables/keybindings'
 import { useHistoryClose } from '../../src/composables/useHistoryClose'
 import { useCellStore } from '../../src/stores/cell'
 import { useReaderStore } from '../../src/stores/reader'
+import { useHiveGraphStore } from '../../src/stores/hiveGraph'
 import { useUiStore } from '../../src/stores/ui'
 
 const Host = defineComponent({
@@ -117,6 +118,35 @@ describe('useKeybindings input/dialog guards', () => {
     // cleanup: this instance is still "armed" from the mocked back(); drain it
     // so the real popstate listener doesn't leak into later tests.
     window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+
+  it('Escape closes the cell first, then the search, then leaves the page-only view', () => {
+    const cell = useCellStore(); const ui = useUiStore(); const hive = useHiveGraphStore()
+    cell.currentId = 'c1'
+    hive.query = 'rose'
+    hive.hits = ['c1']
+    ui.stageOnly = true
+    press(document.body, 'Escape')
+    expect([cell.currentId, hive.query, ui.stageOnly]).toEqual([null, 'rose', true])
+    press(document.body, 'Escape')
+    expect([hive.query, hive.hits, ui.stageOnly]).toEqual(['', null, true])
+    press(document.body, 'Escape')
+    expect(ui.stageOnly).toBe(false)
+  })
+
+  it('Escape also stops a cell that is still loading', () => {
+    const cell = useCellStore()
+    cell.loading = true
+    press(document.body, 'Escape')
+    expect(cell.loading).toBe(false)
+  })
+
+  it('an Enter key held down does not open the reader', () => {
+    const cell = useCellStore(); const reader = useReaderStore()
+    cell.currentId = 'c1'
+    const open = vi.spyOn(reader, 'openReader').mockImplementation(() => {})
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }))
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('Escape inside a dialog does NOT clear the selected cell', () => {

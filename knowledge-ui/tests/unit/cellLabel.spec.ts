@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cellLabel, contentSnippet } from '../../src/api/cellLabel'
+import { cellLabel, contentSnippet, titleOrName } from '../../src/api/cellLabel'
 
 describe('cellLabel', () => {
   it('prefers summary when present', () => {
@@ -28,5 +28,14 @@ describe('cellLabel', () => {
 
   it('content-snippet labels end with an ellipsis when truncated', () => {
     expect(cellLabel({ id: 'a', content: 'x'.repeat(200) } as any)).toMatch(/…$/)
+  })
+})
+
+describe('titleOrName', () => {
+  it('takes the title first, and the name when there is none', () => {
+    expect(titleOrName({ id: 'a', title: 'Shed', topic: 'tools' })).toBe('Shed')
+    expect(titleOrName({ id: 'a', title: '  ', topic: 'tools' })).toBe('tools')
+    expect(titleOrName({ id: 'a', title: '(untitled)', topic: 'tools' })).toBe('tools')
+    expect(titleOrName({ id: 'deadbeef-1', title: '(untitled)' })).toBe('#deadbeef')
   })
 })

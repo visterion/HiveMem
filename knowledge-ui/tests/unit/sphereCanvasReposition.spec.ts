@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCanvasStore } from '../../src/stores/canvas'
+import { useCellStore } from '../../src/stores/cell'
 import { usePrefsStore } from '../../src/stores/prefs'
 import { i18n } from '../../src/i18n'
 import type { Cell, Realm } from '../../src/api/types'
@@ -314,5 +315,25 @@ describe('SphereCanvas — initial zoom-to-fit guards', () => {
     expect(world2.scale.x).toBeCloseTo(fittedZoom, 5)
 
     w2.unmount()
+  })
+})
+
+describe('SphereCanvas — tap on a cell', () => {
+  beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0 })
+
+  it('moves no focus when a newer tap overtook this one', async () => {
+    const canvas = useCanvasStore()
+    canvas.realms = [makeRealm('legal', 1)]
+    canvas.cells = [makeCell('c1', 'legal')]
+    canvas.loaded = true
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    await flushPromises()
+    const load = vi.fn().mockResolvedValue(false)
+    useCellStore().load = load
+    ;(allSprites('cell')[0] as any)._handlers.pointertap()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('c1'))
+    await flushPromises()
+    expect(canvas.focusedId).toBeNull()
+    w.unmount()
   })
 })

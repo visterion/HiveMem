@@ -5,7 +5,7 @@ import { Application, Container, Sprite, Graphics, Text, TextStyle } from 'pixi.
 import { realmTexture, cellTexture } from './textures'
 import { focusFilter, hoverFilter, focusRing } from './filters'
 import { useCanvasStore } from '../../stores/canvas'
-import { useCellStore } from '../../stores/cell'
+import { useHiveGraphStore } from '../../stores/hiveGraph'
 import { useReaderStore } from '../../stores/reader'
 import { usePrefsStore } from '../../stores/prefs'
 import { honeycombPositions, PITCH_X, poissonDiskCells } from '../../composables/layout'
@@ -224,19 +224,9 @@ onMounted(async () => {
     requestAnimationFrame(tick)
   }
 
-  // Guarded load-then-focus with rollback (same pattern as ForceGraphBridge):
-  // focus only moves once the cell actually loaded; a failed load restores it.
-  async function onCellClick(c: Cell) {
-    const previousFocus = canvasStore.focusedId
-    try {
-      const result = useCellStore().load(c.id)
-      if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
-        await result
-      }
-      canvasStore.setFocus(c.id)
-    } catch {
-      canvasStore.setFocus(previousFocus)
-    }
+  // The focus moves only once the cell has loaded and no newer tap came first.
+  function onCellClick(c: Cell) {
+    void useHiveGraphStore().open(c.id)
   }
 
   snapToRef = snapTo

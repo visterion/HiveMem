@@ -3,7 +3,8 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { MediaItem } from '../../api/types'
-import { useCanvasStore } from '../../stores/canvas'
+import { useCellStore } from '../../stores/cell'
+import { useHiveGraphStore } from '../../stores/hiveGraph'
 import { formatDay } from '../../composables/cellText'
 import HmIcon from '../shell/HmIcon.vue'
 
@@ -13,7 +14,8 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'next'): void; (e: 'prev'): v
 
 const { t, locale } = useI18n()
 const router = useRouter()
-const canvas = useCanvasStore()
+const cell = useCellStore()
+const hive = useHiveGraphStore()
 
 const contentUrl = computed(() =>
   props.item.attachment_id ? `/api/attachments/${props.item.attachment_id}/content` : null)
@@ -47,10 +49,12 @@ const details = computed(() => {
 })
 
 function showInGraph() {
-  canvas.setFocus(props.item.cell_id)
+  // Leaving the page clears the selection; here it is the point to take it along.
+  void hive.open(props.item.cell_id)
+  cell.preserveOnce = true
   // Takes the place of the history entry that PhotosRoute added for the lightbox,
   // so one step back leads to the photos.
-  router.replace({ name: 'graph' })
+  void router.replace({ name: 'graph' })
 }
 
 const root = ref<HTMLElement>()

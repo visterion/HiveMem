@@ -1,10 +1,11 @@
-import { beforeEach, describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import Lightbox from '../../src/components/media/Lightbox.vue'
-import { useCanvasStore } from '../../src/stores/canvas'
+import { useCellStore } from '../../src/stores/cell'
+import { useHiveGraphStore } from '../../src/stores/hiveGraph'
 import { i18n } from '../../src/i18n'
 
 const withGps = {
@@ -132,15 +133,16 @@ describe('Lightbox', () => {
     expect(w.emitted('prev')).toBeTruthy()
   })
 
-  it('"show in graph" navigates to the graph route and focuses the cell', async () => {
+  it('"show in graph" navigates to the graph route and opens the cell there', async () => {
     const router = makeRouter()
     router.push('/'); await router.isReady()
     const w = mountLb(withGps, router)
-    const canvas = useCanvasStore()
+    const open = vi.spyOn(useHiveGraphStore(), 'open').mockResolvedValue(true)
     await w.find('[data-testid="lb-graph"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('graph')
-    expect(canvas.focusedId).toBe('media-ph1')
+    expect(open).toHaveBeenCalledWith('media-ph1')
+    expect(useCellStore().preserveOnce).toBe(true) // consumed by the real router, see hiveGraph e2e
   })
 
   it('resets imgFailed when navigating to another gallery image sharing the same cell_id (E6)', async () => {

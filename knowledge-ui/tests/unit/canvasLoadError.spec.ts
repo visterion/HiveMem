@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useCanvasStore } from '../../src/stores/canvas'
+import { usePrefsStore } from '../../src/stores/prefs'
 import { MockApiClient } from '../../src/api/mockClient'
 import { resetApi } from '../../src/api/useApi'
 import { i18n } from '../../src/i18n'
@@ -25,6 +26,7 @@ describe('canvas store: a failed load is not an empty archive', () => {
     localStorage.clear() // real stream path; the api client itself stays the mock under vitest
     resetApi()
     setActivePinia(createPinia())
+    usePrefsStore().graphView = '2d' // the 3D view has data of its own
     i18n.global.locale.value = 'de'
     vi.spyOn(MockApiClient.prototype, 'call').mockResolvedValue([{ value: 'garden', cell_count: 1 }])
     vi.stubGlobal('fetch', fetchMock)

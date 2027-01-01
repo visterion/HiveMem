@@ -49,6 +49,7 @@ export function ForceGraphRoot(props: {
   noRealmLabel: string
   onNodeHover: (id: string | null) => void
   onNodeClick: (id: string) => void
+  onBackgroundClick?: () => void
   onSettled?: () => void
   forceGraphRef?: MutableRefObject<ForceGraphMethods<GraphNode, GraphLink> | undefined>
 }) {
@@ -165,7 +166,8 @@ export function ForceGraphRoot(props: {
       props.onNodeHover(typeof node?.id === 'string' ? node.id : null),
     onNodeClick: (node: ForceGraphNode) => {
       if (typeof node.id === 'string') props.onNodeClick(node.id)
-    }
+    },
+    onBackgroundClick: () => props.onBackgroundClick?.()
   })
 }
 

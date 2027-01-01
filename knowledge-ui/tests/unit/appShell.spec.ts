@@ -8,6 +8,7 @@ import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
 import AppShell from '../../src/components/shell/AppShell.vue'
 import { i18n } from '../../src/i18n'
+import { useUiStore } from '../../src/stores/ui'
 
 const Stage = defineComponent({ render: () => h('div', { class: 'routed' }, 'STAGE') })
 function makeRouter(full: boolean) {
@@ -27,6 +28,21 @@ describe('AppShell', () => {
     expect(w.find('.topbar').exists()).toBe(true)
     expect(w.find('.routed').text()).toBe('STAGE')
     expect(w.find('.stage').classes()).toContain('full')
+  })
+
+  it('a page can stand alone, until the route changes', async () => {
+    const router = makeRouter(true)
+    router.addRoute({ path: '/other', name: 'other', component: Stage, meta: { title: 'nav.search' } })
+    router.push('/'); await router.isReady()
+    const w = mount(AppShell, { attachTo: document.body, global: { plugins: [router, i18n, createVuetify({ components, directives })] } })
+    const bars = () => [w.find('.rail').isVisible(), w.find('.topbar').isVisible()]
+    expect(bars()).toEqual([true, true])
+    useUiStore().stageOnly = true
+    await flushPromises()
+    expect(bars()).toEqual([false, false])
+    await router.push('/other'); await flushPromises()
+    expect(bars()).toEqual([true, true])
+    w.unmount()
   })
 
   it('renders named panel + inspector components for a route that declares them', async () => {

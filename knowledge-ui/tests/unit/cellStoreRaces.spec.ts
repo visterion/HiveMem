@@ -44,11 +44,11 @@ describe('cell store — races, cache merge, LRU', () => {
     const store = useCellStore()
     const pa = store.load('a') // slow
     const pb = store.load('b') // fast
-    await pb
+    await expect(pb).resolves.toBe(true)
     expect(store.currentId).toBe('b')
     expect(store.loading).toBe(false)
     resolveSlow(fullCell('a')) // stale response arrives late
-    await pa
+    await expect(pa).resolves.toBe(false)
     expect(store.currentId).toBe('b')
     expect(store.loading).toBe(false)
     // the stale response is still cached for later use
@@ -72,9 +72,18 @@ describe('cell store — races, cache merge, LRU', () => {
     const store = useCellStore()
     await store.load('a')
     store.editingId = 'a'
-    await store.load('b')
+    await expect(store.load('b')).resolves.toBe(false)
     expect(store.currentId).toBe('a')
     expect(store.loading).toBe(false)
+  })
+
+  it('load() of a cached cell answers false when a newer one overtook it', async () => {
+    stubApi()
+    const store = useCellStore()
+    await store.load('a')
+    const slow = store.load('a')
+    await expect(store.load('b')).resolves.toBe(true)
+    await expect(slow).resolves.toBe(false)
   })
 
   it('load() shows a cached cell at once and brings it up to date', async () => {

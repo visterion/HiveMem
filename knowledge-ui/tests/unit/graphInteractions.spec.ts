@@ -88,8 +88,7 @@ function makeGraphNode(id: string, overrides: Partial<GraphNode> = {}): GraphNod
 }
 
 async function flushPromises() {
-  await Promise.resolve()
-  await Promise.resolve()
+  await new Promise(resolve => setTimeout(resolve))
 }
 
 function deferred<T>() {
@@ -298,7 +297,7 @@ describe('graph interactions', () => {
   it('wires bridge hover and click through shared interaction state', async () => {
     const canvas = useCanvasStore()
     const cell = useCellStore()
-    cell.load = vi.fn().mockResolvedValue(undefined)
+    cell.load = vi.fn().mockResolvedValue(true)
 
     canvas.cells = [makeCell('cell-1', 'Alpha', 5), makeCell('cell-2', 'Beta', 2)] as any
     canvas.tunnels = [
@@ -352,7 +351,7 @@ describe('graph interactions', () => {
   it('keeps existing detail and focus in sync during slow bridge navigation until load resolves', async () => {
     const canvas = useCanvasStore()
     const cell = useCellStore()
-    const pending = deferred<void>()
+    const pending = deferred<boolean>()
     cell.load = vi.fn().mockReturnValue(pending.promise)
 
     cell.cache.set('cell-1', {
@@ -383,7 +382,7 @@ describe('graph interactions', () => {
     expect(pendingReactElement.props.hoveredId).toBe(null)
 
     cell.currentId = 'cell-2'
-    pending.resolve(undefined)
+    pending.resolve(true)
     await flushPromises()
     await nextTick()
 
@@ -392,6 +391,19 @@ describe('graph interactions', () => {
     const resolvedReactElement = reactRoot.render.mock.calls.at(-1)?.[0]
     expect(resolvedReactElement.props.focusedId).toBe('cell-2')
 
+    wrapper.unmount()
+  })
+
+  it('an overtaken tap in the bridge moves no focus', async () => {
+    const canvas = useCanvasStore()
+    useCellStore().load = vi.fn().mockResolvedValue(false)
+    canvas.setFocus('cell-1')
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
+    await nextTick()
+    reactRoot.render.mock.calls.at(-1)![0].props.onNodeClick('cell-2')
+    await flushPromises()
+    await nextTick()
+    expect(canvas.focusedId).toBe('cell-1')
     wrapper.unmount()
   })
 
@@ -470,7 +482,7 @@ describe('graph interactions', () => {
   it('scan panel tunnel navigation clears stale hover while moving focus', async () => {
     const canvas = useCanvasStore()
     const cell = useCellStore()
-    cell.load = vi.fn().mockResolvedValue(undefined)
+    cell.load = vi.fn().mockResolvedValue(true)
 
     cell.cache.set('cell-1', {
       cell: makeCell('cell-1'),
@@ -515,7 +527,7 @@ describe('graph interactions', () => {
   it('keeps existing detail and focus in sync during slow scan navigation until load resolves', async () => {
     const canvas = useCanvasStore()
     const cell = useCellStore()
-    const pending = deferred<void>()
+    const pending = deferred<boolean>()
     cell.load = vi.fn().mockReturnValue(pending.promise)
 
     cell.cache.set('cell-1', {
@@ -558,7 +570,7 @@ describe('graph interactions', () => {
     expect(canvas.hoveredId).toBe(null)
 
     cell.currentId = 'cell-2'
-    pending.resolve(undefined)
+    pending.resolve(true)
     await flushPromises()
     await nextTick()
 
@@ -630,7 +642,7 @@ describe('graph interactions', () => {
     wrapper.unmount()
   })
 
-  it('zoom buttons move the camera and end the automatic framing; "show all" fits the graph', async () => {
+  it('the zoom of the page moves the camera and ends the automatic framing; its "show all" fits the graph', async () => {
     vi.useFakeTimers()
     try {
       useCanvasStore().cells = [makeCell('cell-1')] as any
@@ -644,15 +656,27 @@ describe('graph interactions', () => {
       vi.advanceTimersByTime(1000)
       expect(fg.zoomToFit).toHaveBeenCalledTimes(1) // framed on its own
 
-      await wrapper.get('[data-test="graph-zoom-in"]').trigger('click')
+      const exposed = wrapper.vm as unknown as { zoom: (factor: number) => void; home: () => void }
+      exposed.zoom(1.5)
       expect(fg.zoom).toHaveBeenLastCalledWith(3, 200)
       props.onSettled()
       expect(fg.zoomToFit).toHaveBeenCalledTimes(1) // the user's view stays
-      await wrapper.get('[data-test="graph-fit"]').trigger('click')
+      exposed.home()
       expect(fg.zoomToFit).toHaveBeenCalledTimes(2)
       props.forceGraphRef.current = undefined
       wrapper.unmount()
     } finally { vi.useRealTimers() }
+  })
+
+  it('a tap on the background of the 2D graph closes the cell', () => {
+    const cell = useCellStore()
+    cell.currentId = 'cell-1'
+    useCanvasStore().setFocus('cell-1')
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
+    const element = reactRoot.render.mock.calls.at(-1)![0]
+    element.type(element.props).props.onBackgroundClick()
+    expect([cell.currentId, useCanvasStore().focusedId]).toEqual([null, null])
+    wrapper.unmount()
   })
 
   it('Escape clears cell detail and shared graph interaction state', async () => {

@@ -15,6 +15,7 @@ const full = computed(() => !!route.meta?.full)
 // Drawer always starts closed on mobile; every route change closes it again
 // (the search tab re-opens it explicitly via IconRail's re-tap toggle).
 watch(() => route.fullPath, () => {
+  ui.stageOnly = false
   if (isMobile.value) ui.setDrawer(false)
 }, { immediate: true })
 // Leaving mobile (resize to desktop) clears the drawer flag so desktop is unaffected.
@@ -22,13 +23,13 @@ watch(isMobile, m => { if (!m) ui.setDrawer(false) })
 </script>
 
 <template>
-  <div class="app" :class="{ 'is-mobile': isMobile, 'drawer-open': isMobile && ui.mobileDrawerOpen }">
-    <IconRail />
+  <div class="app" :class="{ 'is-mobile': isMobile, 'drawer-open': isMobile && ui.mobileDrawerOpen, 'stage-only': ui.stageOnly }">
+    <IconRail v-show="!ui.stageOnly" />
     <div class="view-wrap">
       <router-view name="panel" />
       <div :class="['stage', { full }]">
         <div class="hexfield" />
-        <TopBar />
+        <TopBar v-show="!ui.stageOnly" />
         <div class="stage-body">
           <router-view />
         </div>
@@ -51,4 +52,6 @@ watch(isMobile, m => { if (!m) ui.setDrawer(false) })
     padding:0 env(safe-area-inset-right) calc(var(--nav-h) + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
   .drawer-scrim { position:fixed; inset:0; background:rgba(4,7,24,0.5); z-index:45; }
 }
+/* The page alone: it keeps clear of notch and home bar itself. */
+.app.stage-only .stage { grid-column:1 / -1; padding:0; }
 </style>

@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { useReaderStore } from '../stores/reader'
 import { useCellStore } from '../stores/cell'
-import { useCanvasStore } from '../stores/canvas'
+import { useHiveGraphStore } from '../stores/hiveGraph'
 import { i18n } from '../i18n'
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -23,7 +23,7 @@ function isInDialog(target: EventTarget | null): boolean {
 
 export function useKeybindings() {
   const ui = useUiStore(), reader = useReaderStore(), cell = useCellStore()
-  const canvas = useCanvasStore()
+  const hive = useHiveGraphStore()
   const router = useRouter()
   useEventListener('keydown', (e: KeyboardEvent) => {
     const typing = isTypingTarget(e.target)
@@ -38,12 +38,11 @@ export function useKeybindings() {
       if (reader.open) return
       // Any other visible dialog owns Escape — don't clear background state under it.
       else if (isInDialog(e.target)) return
-      else if (cell.currentId) {
-        cell.clear()
-        canvas.setFocus(null)
-        canvas.setHover(null)
-      }
-    } else if (!typing && e.key === 'Enter' && !isActivatable(e.target) && cell.currentId && !reader.open) {
+      // From the inside out: the cell, the lit hits, the page that stands alone.
+      else if (cell.currentId || cell.loading) hive.close()
+      else if (hive.query) hive.clearSearch()
+      else if (ui.stageOnly) ui.stageOnly = false
+    } else if (!typing && e.key === 'Enter' && !e.repeat && !isActivatable(e.target) && cell.currentId && !reader.open) {
       reader.openReader(cell.currentId)
     } else if (!typing && e.key === '?') {
       ui.pushToast('info', i18n.global.t('keybindings.hints'))

@@ -80,7 +80,9 @@ export const useCellStore = defineStore('cell', {
     }
   },
   actions: {
-    async load(id: string) {
+    // True only if this call is still the newest one and its cell is the one on screen:
+    // only then may the caller move the focus to it.
+    async load(id: string): Promise<boolean> {
       const seq = ++this.loadSeq
       // A plain load is not a search hit — clear a stale score breakdown so the
       // inspector doesn't show the previous result's scores for this cell (L-F9).
@@ -91,7 +93,7 @@ export const useCellStore = defineStore('cell', {
         this.touch(id)
         this.select(id)
         await this.refresh(id, seq)
-        return
+        return seq === this.loadSeq && this.currentId === id
       }
       this.loading = true
       try {
@@ -102,6 +104,7 @@ export const useCellStore = defineStore('cell', {
       } finally {
         if (seq === this.loadSeq) this.loading = false
       }
+      return seq === this.loadSeq && this.currentId === id
     },
     select(id: string) {
       if (!this.editingId || this.editingId === id) this.currentId = id

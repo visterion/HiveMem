@@ -49,6 +49,20 @@ describe('prefs store', () => {
       expect(document.documentElement.style.getPropertyValue(v)).toBe('')
     }
     p.setDensity('compact')
-    expect(JSON.parse(localStorage.getItem('hivemem_prefs')!)).toEqual({ theme: 'light', density: 'compact', hive: 'subtil' })
+    expect(JSON.parse(localStorage.getItem('hivemem_prefs')!)).toEqual({ theme: 'light', density: 'compact', hive: 'subtil', graphView: '3d' })
+  })
+
+  it('remembers the graph view, 3D unless the calm one was chosen', () => {
+    const p = usePrefsStore()
+    p.init()
+    expect(p.graphView).toBe('3d')
+    p.setGraphView('2d')
+    expect(JSON.parse(localStorage.getItem('hivemem_prefs')!).graphView).toBe('2d')
+    setActivePinia(createPinia())
+    usePrefsStore().init()
+    expect(usePrefsStore().graphView).toBe('2d')
+    localStorage.setItem('hivemem_prefs', JSON.stringify({ theme: 'light', graphView: '4d' }))
+    usePrefsStore().init()
+    expect([usePrefsStore().graphView, usePrefsStore().theme]).toEqual(['3d', 'light'])
   })
 })

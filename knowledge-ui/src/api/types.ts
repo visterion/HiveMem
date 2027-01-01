@@ -97,6 +97,13 @@ export interface StatusSummary {
   last_activity: string
 }
 
+/** Slim cell of the 3D graph (/api/gui/graph). */
+export interface GraphCell { id: string; realm: string | null; signal: string | null; topic: string | null; title: string; importance: number | null; degree: number }
+export interface GraphRealm { name: string | null; cell_count: number; shown: number }
+/** `from` and `to` are positions in `GraphData.cells`. */
+export type GraphLinkRow = [from: number, to: number, relation: string]
+export interface GraphData { realms: GraphRealm[]; cells: GraphCell[]; tunnels: GraphLinkRow[] }
+
 export type HiveEvent =
   | { type: 'cell_added'; cell: Cell }
   | { type: 'cell_revised'; id: string; parent_id: string }

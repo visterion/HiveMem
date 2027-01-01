@@ -44,3 +44,12 @@ export function docName(c: LabelableCell): string {
   if (topic) return topic
   return cellLabel(c)
 }
+
+// The server's title for a cell with neither summary nor content.
+const NO_TITLE = '(untitled)'
+
+/** The name the graph shows: the title, or the document name where there is none. */
+export function titleOrName(c: LabelableCell & { title?: string | null }): string {
+  const title = c.title?.trim()
+  return title && title !== NO_TITLE ? title : docName(c)
+}

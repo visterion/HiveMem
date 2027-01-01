@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { forceX, forceY } from 'd3-force'
 import type { ForceGraphMethods } from 'react-force-graph-2d'
 import { useCanvasStore } from '../../stores/canvas'
-import { useCellStore } from '../../stores/cell'
+import { useHiveGraphStore } from '../../stores/hiveGraph'
 import { mapCanvasToForceGraph } from '../../graph/mapCanvasToForceGraph'
 import { colorForRealm } from '../../graph/colors'
 import { realmClusterCenters } from '../../graph/clusterForce'
@@ -15,11 +15,10 @@ import { NO_REALM } from '../../composables/realmMeta'
 import { cssToken } from '../../composables/cssToken'
 import { usePrefsStore } from '../../stores/prefs'
 import { useI18n } from 'vue-i18n'
-import HmIcon from '../shell/HmIcon.vue'
 
 const el = ref<HTMLElement | null>(null)
 const canvas = useCanvasStore()
-const cell = useCellStore()
+const hive = useHiveGraphStore()
 const prefs = usePrefsStore()
 const { t, locale } = useI18n()
 const graph = computed(() => mapCanvasToForceGraph({ cells: canvas.cells, tunnels: canvas.tunnels }))
@@ -42,21 +41,6 @@ function updateSize(measurement?: { width: number; height: number }) {
   if (!el.value && !measurement) return
   const { width, height } = measurement ?? el.value!.getBoundingClientRect()
   size.value = { width: Math.round(width), height: Math.round(height) }
-}
-
-async function focusLoadedCell(id: string) {
-  const previousFocus = canvas.focusedId
-  canvas.setHover(null)
-  try {
-    const result = cell.load(id)
-    if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
-      await result
-    }
-    canvas.setFocus(id)
-  } catch {
-    canvas.setFocus(previousFocus)
-    canvas.setHover(null)
-  }
 }
 
 function themeColors(): GraphColors {
@@ -92,6 +76,9 @@ function zoomBy(factor: number) {
   fg.zoom(fg.zoom() * factor, 200)
 }
 
+/** For the buttons of the page; HiveStage offers the same two. */
+defineExpose({ zoom: zoomBy, home: showAll })
+
 function renderReact() {
   if (!root) return
   root.render(createElement(ForceGraphRoot, {
@@ -106,8 +93,10 @@ function renderReact() {
     forceGraphRef: fgRef,
     onNodeHover: id => canvas.setHover(id),
     onNodeClick: id => {
-      void focusLoadedCell(id)
-    }
+      canvas.setHover(null)
+      void hive.open(id)
+    },
+    onBackgroundClick: () => hive.close()
   }))
 }
 
@@ -181,22 +170,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="graph-wrap">
     <div ref="el" data-testid="force-graph-bridge" class="graph-bridge" />
-    <div class="zoom" role="group" :aria-label="t('graph.view')">
-      <button data-test="graph-zoom-in" :aria-label="t('graph.zoomIn')" :title="t('graph.zoomIn')" @click="zoomBy(1.5)"><HmIcon name="plus" :size="20" /></button>
-      <button data-test="graph-zoom-out" :aria-label="t('graph.zoomOut')" :title="t('graph.zoomOut')" @click="zoomBy(1 / 1.5)"><HmIcon name="minus" :size="20" /></button>
-      <button data-test="graph-fit" class="fit" @click="showAll">{{ t('graph.showAll') }}</button>
-    </div>
   </div>
 </template>
 
 <style scoped>
 .graph-wrap { position:absolute; inset:0; }
 .graph-bridge { width:100%; height:100%; }
-.zoom { position:absolute; right:12px; bottom:12px; display:flex; border:1px solid var(--line-2); border-radius:12px;
-  overflow:hidden; background:var(--bg-1); }
-.zoom button { min-width:44px; height:44px; display:grid; place-items:center; border:none; background:none; color:var(--text-0); cursor:pointer; }
-.zoom button + button { border-left:1px solid var(--line); }
-.zoom .fit { padding:0 14px; font-size:var(--fs-small); font-weight:600; }
-@media (hover:hover) { .zoom button:hover { background:var(--bg-3); } }
-.zoom button:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
 </style>

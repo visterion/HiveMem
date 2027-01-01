@@ -1,5 +1,5 @@
 import { palace as mockPalace } from '../data/mock'
-import type { ApiClient, HiveEvent, Cell, ListEntry, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue, ArchivistLogEntry } from './types'
+import type { ApiClient, HiveEvent, Cell, ListEntry, Tunnel, Fact, StatusSummary, Reference, SearchResult, DocumentRow, FacetValue, SavedSearch, MediaItem, IngestQueue, ArchivistLogEntry, GraphCell, GraphData, GraphLinkRow } from './types'
 import { NO_REALM } from '../composables/realmMeta'
 
 // 'populated' (default): one failed file + one degraded batch, like a small backlog.
@@ -68,6 +68,8 @@ export class MockApiClient implements ApiClient {
       entity_overview: (a: any) => ({ cells: [], facts: this.quickFacts(a), tunnels: [] }),
       traverse: (args: { cell_id: string; depth?: number; max_depth?: number }) => this.traverse(args),
       hivemem_list_tunnels: () => mockPalace.tunnels,
+      gui_graph: () => this.guiGraph(),
+      gui_graph_cells: (args: { ids: string[] }) => this.guiGraphCells(args),
       hivemem_stream_next: (args: { since?: string; timeout_ms?: number }) => this.streamNext(args),
       reading_list: () => mockPalace.references ?? [],
       pending_approvals: () => this.queenPending(),
@@ -188,6 +190,68 @@ export class MockApiClient implements ApiClient {
       }
       return { ...cell, ...scores, score_total: base, confidence_level: base > 0.6 ? 'HIGH' : 'MEDIUM' } as SearchResult
     })
+  }
+
+  // The two graph endpoints follow the rules of GraphReadRepository: only active cells, links
+  // only between them, and per realm 127 cells by connection plus the 42 newest of the rest.
+  private graphSource() {
+    const active = (x: { status?: string; valid_until: string | null }) =>
+      !x.valid_until && (x.status ?? 'committed') === 'committed'
+    const cells = new Map(mockPalace.cells.filter(active).map(c => [c.id, c]))
+    const links = mockPalace.tunnels.filter(t =>
+      active(t) && t.from_cell !== t.to_cell && cells.has(t.from_cell) && cells.has(t.to_cell))
+    const degree = new Map<string, number>()
+    const crossRealm = new Set<string>()
+    for (const t of links) {
+      const cross = cells.get(t.from_cell)!.realm !== cells.get(t.to_cell)!.realm
+      for (const id of [t.from_cell, t.to_cell]) {
+        degree.set(id, (degree.get(id) ?? 0) + 1)
+        if (cross) crossRealm.add(id)
+      }
+    }
+    const slim = (c: Cell): GraphCell => ({
+      id: c.id, realm: c.realm, signal: c.signal ?? null, topic: c.topic ?? null, title: c.title,
+      importance: c.importance ?? null, degree: degree.get(c.id) ?? 0,
+    })
+    return { cells, links, degree, crossRealm, slim }
+  }
+
+  private guiGraph(): GraphData {
+    const { cells, links, degree, crossRealm, slim } = this.graphSource()
+    const byRealm = new Map<string | null, Cell[]>()
+    for (const c of cells.values()) {
+      const list = byRealm.get(c.realm)
+      if (list) list.push(c)
+      else byRealm.set(c.realm, [c])
+    }
+    const newest = (a: Cell, b: Cell) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
+    const rank = (a: Cell, b: Cell) =>
+      Number(crossRealm.has(b.id)) - Number(crossRealm.has(a.id))
+      || (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)
+      || (b.importance ?? -1) - (a.importance ?? -1)
+      || newest(a, b)
+    // Largest realm first, then by name; the cells without a realm come last among equals.
+    const groups = [...byRealm].sort(([a, x], [b, y]) => y.length - x.length
+      || Number(a === null) - Number(b === null) || String(a).localeCompare(String(b)))
+    const data: GraphData = { realms: [], cells: [], tunnels: [] }
+    for (const [name, list] of groups) {
+      list.sort(rank)
+      const chosen = [...list.slice(0, 127), ...list.slice(127).sort(newest).slice(0, 42)]
+      data.realms.push({ name, cell_count: list.length, shown: chosen.length })
+      data.cells.push(...chosen.map(slim))
+    }
+    const index = new Map(data.cells.map((c, i) => [c.id, i]))
+    data.tunnels = links
+      .filter(t => index.has(t.from_cell) && index.has(t.to_cell))
+      .map((t): GraphLinkRow => [index.get(t.from_cell)!, index.get(t.to_cell)!, t.relation])
+    return data
+  }
+
+  private guiGraphCells(args: { ids: string[] }): { cells: GraphCell[] } {
+    const ids = [...new Set(args.ids)]
+    if (ids.length > 100) throw new Error('Too many ids')
+    const { cells, slim } = this.graphSource()
+    return { cells: ids.flatMap(id => cells.has(id) ? [slim(cells.get(id)!)] : []) }
   }
 
   private filterDocCells(args: {

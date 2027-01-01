@@ -50,11 +50,11 @@ test('graph: Enter on the close button only closes the panel', async ({ page }) 
   await page.goto('/graph')
   await page.waitForFunction(() => {
     const pinia = (document.querySelector('#app') as any)?.__vue_app__?.config.globalProperties.$pinia
-    return pinia?._s.get('canvas')?.cells.length > 0
+    return pinia?._s.get('hiveGraph')?.data?.cells.length > 0
   })
   await page.evaluate(() => {
     const stores = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s
-    return stores.get('cell').load(stores.get('canvas').cells[0].id)
+    return stores.get('cell').load(stores.get('hiveGraph').data.cells[0].id)
   })
   await page.locator('[data-testid="scan-panel-close"]').focus()
   await page.keyboard.press('Enter')
