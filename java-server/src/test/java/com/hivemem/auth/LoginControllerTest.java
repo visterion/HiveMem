@@ -70,6 +70,39 @@ class LoginControllerTest {
     }
 
     @Test
+    void loginPageHasLabelledFieldAndAlertAndNeedsNoExternalFiles() throws Exception {
+        String html = mockMvc.perform(get("/login"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html)
+                .contains("<html lang=\"de\">")
+                .contains("<meta name=\"viewport\"")
+                .contains("<form method=\"POST\" action=\"/login\">")
+                .contains("<label for=\"i\"")
+                .contains("<input type=\"password\" name=\"v\" id=\"i\" autocomplete=\"off\" autofocus")
+                .contains("role=\"alert\"")
+                .contains("navigator.language")
+                .contains("prefers-reduced-motion")
+                .doesNotContain("http://", "https://", "src=", "<link", "@import");
+    }
+
+    @Test
+    void loginPageKeepsLocalNextAsEscapedHiddenField() throws Exception {
+        String html = mockMvc.perform(get("/login").param("next", "/a?b=\"c"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("<input type=\"hidden\" name=\"next\" value=\"/a?b=&quot;c\">");
+    }
+
+    @Test
+    void loginPageDropsForeignNext() throws Exception {
+        String html = mockMvc.perform(get("/login").param("next", "//example.com"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).doesNotContain("name=\"next\"");
+    }
+
+    @Test
     void hookTokenIsRefusedLikeAnInvalidToken() throws Exception {
         mockMvc.perform(post("/login")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)

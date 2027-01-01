@@ -29,29 +29,81 @@ public class LoginController {
 
     public static final String SESSION_TOKEN_KEY = "hivemem.token";
 
+    // Self-contained on purpose: no external files or fonts. German is the text without JavaScript.
     private static final String LOGIN_HTML_HEAD = """
-            <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+            <!DOCTYPE html>
+            <html lang="de">
+            <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+            <meta name="theme-color" content="#070C29">
+            <title>Anmelden</title>
+            <style>
+            html{background:#070C29;color-scheme:dark}
             *{margin:0;padding:0;box-sizing:border-box}
-            body{background:#000;height:100vh;display:flex;align-items:center;justify-content:center}
-            form{display:flex;flex-direction:column;align-items:center;gap:16px}
-            input{background:transparent;border:none;border-bottom:1px solid #222;color:#fff;font-size:14px;letter-spacing:2px;outline:none;padding:8px 0;text-align:center;width:220px}
-            input:focus{border-bottom-color:#444}
-            button{background:transparent;border:none;color:#333;cursor:pointer;font-size:20px;line-height:1}
-            button:hover{color:#666}
+            body{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px;
+            color:#EFE7DA;font:400 16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+            background:radial-gradient(70% 62% at 96% 108%,rgba(255,128,10,.24),transparent),radial-gradient(72% 74% at 54% 26%,rgba(20,44,160,.46),transparent),radial-gradient(130% 120% at 50% 40%,transparent 50%,rgba(2,4,18,.7)),#070C29}
+            main{width:100%;max-width:360px;display:flex;flex-direction:column;align-items:center;gap:16px;padding:32px 24px;text-align:center;
+            border:1px solid rgba(239,231,218,.14);border-top-color:rgba(255,158,13,.28);border-radius:22px;
+            background:linear-gradient(160deg,#18256A,#0C133C 60%,#0A1033);box-shadow:0 24px 60px -24px rgba(2,4,18,.85)}
+            svg{width:88px;height:101px;flex:none;filter:drop-shadow(0 0 18px rgba(255,158,13,.5))}
+            h1{font-size:22px;font-weight:600}
+            form{align-self:stretch;display:flex;flex-direction:column;gap:12px;text-align:left}
+            label{font-size:14px;color:#B9BCD3;padding:0 4px}
+            input,button{width:100%;min-height:48px;border-radius:999px;font:inherit}
+            input{padding:0 18px;border:1px solid #7883B8;background:#0B1238;color:#EFE7DA}
+            input:focus{border-color:#FF9E0D;outline:2px solid #FF9E0D;outline-offset:1px}
+            input[aria-invalid]{border-color:#FF9A9C}
+            button{border:0;cursor:pointer;font-weight:600;color:#1C0F00;background:linear-gradient(100deg,#FFBE4D,#FF8A00)}
+            button:focus-visible{outline:2px solid #EFE7DA;outline-offset:2px}
+            [role=alert]{font-size:14px;color:#FF9A9C;text-align:center}
+            [role=alert]:empty{margin-top:-12px}
             @keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
             .err{animation:shake .4s ease}
-            </style></head><body>
+            @media (prefers-reduced-motion:reduce){.err{animation:none}}
+            </style>
+            </head>
+            <body>
+            <main>
+            <svg viewBox="96 72 320 368" aria-hidden="true" focusable="false">
+            <defs>
+            <linearGradient id="rim" x1="0" y1="0" x2=".18" y2="1"><stop offset="0" stop-color="#FFE3AE"/><stop offset=".45" stop-color="#FF9E0D"/><stop offset="1" stop-color="#9A5200"/></linearGradient>
+            <linearGradient id="honey" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A83A00"/><stop offset=".55" stop-color="#FF9E0D"/><stop offset="1" stop-color="#FFE3AE"/></linearGradient>
+            </defs>
+            <path d="M256 80 408 168V344L256 432 104 344V168Z" fill="url(#rim)" stroke="url(#rim)" stroke-width="16" stroke-linejoin="round"/>
+            <path d="M256 124 370 190V322L256 388 142 322V190Z" fill="url(#honey)" stroke="url(#honey)" stroke-width="10" stroke-linejoin="round"/>
+            </svg>
+            <h1 data-en="Sign in">Anmelden</h1>
             <form method="POST" action="/login">
             """;
 
     private static final String LOGIN_HTML_TAIL = """
-            <input type="password" name="v" id="i" autocomplete="off" autofocus>
-            <button type="submit">&#8594;</button>
+            <label for="i" data-en="Access token">Zugangstoken</label>
+            <input type="password" name="v" id="i" autocomplete="off" autofocus aria-describedby="e">
+            <p id="e" role="alert"></p>
+            <button type="submit" data-en="Sign in">Anmelden</button>
             </form>
+            </main>
             <script>
-            if(location.search.includes('error')){var i=document.getElementById('i');i.className='err';i.addEventListener('animationend',function(){i.className=''})}
+            var en = !/^de\\b/i.test(navigator.language || 'de');
+            if (en) {
+              document.documentElement.lang = 'en';
+              document.title = 'Sign in';
+              document.querySelectorAll('[data-en]').forEach(function (el) { el.textContent = el.dataset.en });
+            }
+            if (location.search.includes('error')) {
+              var i = document.getElementById('i');
+              i.setAttribute('aria-invalid', 'true');
+              i.className = 'err';
+              i.addEventListener('animationend', function () { i.className = '' });
+              document.getElementById('e').textContent = en
+                ? 'Sign-in failed. Please check the token.'
+                : 'Anmeldung fehlgeschlagen. Bitte Token prüfen.';
+            }
             </script>
-            </body></html>
+            </body>
+            </html>
             """;
 
     private final TokenService tokenService;

@@ -95,6 +95,16 @@ export const workboxOptions = {
   ],
 }
 
+// The 'minimal-2023' preset sizes, without its padding: by default it shrinks the apple and
+// maskable icons by 30 % onto white. public/favicon.svg keeps its own safe zone, and the
+// background only fills the rounded corners of the source.
+const opaqueIcon = { padding: 0, resizeOptions: { background: '#070C29' } }
+export const iconPreset = {
+  transparent: { sizes: [64, 192, 512], favicons: [[48, 'favicon.ico'] as [number, string]], padding: 0 },
+  maskable: { sizes: [512], ...opaqueIcon },
+  apple: { sizes: [180], ...opaqueIcon },
+}
+
 export default defineConfig(async ({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const proxyTarget = env.VITE_PROXY_TARGET ?? 'http://localhost:8421'
@@ -154,7 +164,7 @@ export default defineConfig(async ({ command, mode }) => {
         registerType,
         // Generates all icons from the existing brand SVG at build time and injects the
         // manifest icon entries + apple-touch-icon <link> into index.html.
-        pwaAssets: { preset: 'minimal-2023', image: 'public/favicon.svg' },
+        pwaAssets: { preset: iconPreset, image: 'public/favicon.svg' },
         manifest: {
           name: 'HiveMem',
           short_name: 'HiveMem',
