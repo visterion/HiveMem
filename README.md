@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="documentation/media/hivemem-film.mp4"><img width="100%" alt="HiveMem's 3D graph: a search lights up cells in several realms, the view flies to one of them and travels along a link to the next" src="documentation/media/hivemem-film.webp" /></a>
+  <a href="documentation/web-interface.md"><img width="100%" alt="HiveMem's 3D graph: a search lights up cells in several realms, the view flies to one of them and travels along a link to the next" src="documentation/media/hivemem-film.webp" /></a>
   <br />
-  <strong><a href="documentation/media/hivemem-film.mp4">▶ Watch the film in full quality</a></strong> (25 seconds, no sound, the real app with invented notes)
+  <strong><a href="https://github.com/visterion/HiveMem/raw/main/documentation/media/hivemem-film.mp4">Download the film in full quality</a></strong> (25 seconds, no sound, the real app with invented notes)
 </p>
 
 <p align="center">
