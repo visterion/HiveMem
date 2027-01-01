@@ -358,7 +358,7 @@ screen hides the navigation inside the app; it does not use the browser's full-s
 
 ## Security & Capability Matrix
 
-Every HiveMem tool is mapped to a specific role to ensure least privilege. Write operations (excluding agents) and admin functions are protected by RBAC.
+Every HiveMem tool is mapped to a specific role to ensure least privilege. "Yes (for Agents)" means that new entries of an `agent` token wait for approval; the exceptions are listed under [Roles](auth.md#roles).
 
 | Category | Tools | Access Role | Data Flow | HITL Required? | Description |
 |---|---|---|---|---|---|
@@ -546,18 +546,15 @@ wrong because a quick check does not expose them:
 
 ## Security & Compliance
 
-- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. Optional
-  features do send data out: the summarizer, Vision, document separation and the Queen's agents send
-  cell text or images through Vistierie to the model provider it routes to (all off by default), and
-  the instincts hook client calls your own `claude` CLI (see
-  [Instincts](instincts.md#privacy-and-security)). Reverse-geocoding is **on** by default and sends the
-  GPS coordinates of uploaded photos to `nominatim.openstreetmap.org`; set
-  `hivemem.geocoding.enabled=false` to keep them in.
+- **Privacy:** HiveMem is self-hosted; storage, search and embeddings run on your machines. Some data
+  does leave them, a little of it by default: GPS coordinates of uploaded photos go to
+  OpenStreetMap's Nominatim, and the web interface loads its fonts from Google. Cell text and images go
+  to a model provider only with optional features. [SAFE.md](../SAFE.md#3-bounded-scope) lists what goes
+  where and how to switch it off.
 - **Traceability:** cells and facts carry `created_by`, revisions keep the earlier versions, and the
   op log (`ops_log`) records most writes. There is no separate audit log file of requests or tool calls.
-- **SafeSkill Score:** **100/100 (Verified Safe)**. See [SafeSkill Report](https://safeskill.dev/scan/visterion-hivemem).
-- **Transparency:** 7/7 points. See [SAFE.md](../SAFE.md) for the security manifest.
-- **Human-in-the-Loop:** All agent writes require manual approval via `approve_pending`.
+- **Security statement:** [SAFE.md](../SAFE.md); reporting a vulnerability: [SECURITY.md](../SECURITY.md).
+- **Human-in-the-Loop:** New cells, facts and links of an `agent` token wait for approval via `approve_pending`. Changes to existing entries mostly take effect at once, see [Roles](auth.md#roles).
 
 ## Vistierie Integration (Queen + Bees)
 

@@ -5,7 +5,7 @@ Thank you for your interest in contributing to HiveMem! This guide will help you
 ## How to Contribute
 
 ### Reporting Bugs
-- Use [GitHub Issues](https://github.com/visterion/HiveMem/issues) to report bugs.
+- Use [GitHub Issues](https://github.com/visterion/HiveMem/issues) to report bugs. Report security vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 - Include a clear description of the issue, steps to reproduce, and your environment (OS, Java version, Docker version).
 
 ### Suggesting Features
@@ -32,7 +32,7 @@ Thank you for your interest in contributing to HiveMem! This guide will help you
 
 ## Development Setup
 
-HiveMem requires Java 25, Maven, and Docker (for running tests with Testcontainers).
+HiveMem requires Java 26, Maven, and Docker (for running tests with Testcontainers).
 
 ```bash
 # Clone the repository

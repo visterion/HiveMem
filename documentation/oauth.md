@@ -226,7 +226,7 @@ moment the legitimate client uses it, the chain compromise is detected.
 
 An OAuth-issued access token gets the smaller of the granted scope and the role of the
 underlying api_token row, and never more than `writer`: `admin` becomes `writer`, `agent` stays
-`agent` (its writes stay pending), `reader` stays `reader`, and a `hook` token is refused. With the
+`agent` (its new entries stay pending), `reader` stays `reader`, and a `hook` token is refused. With the
 scope `read` alone every one of them is a `reader`. A connector session can
 read and write knowledge, but cannot create new tokens, manage agents, or
 touch admin-only endpoints. This limits blast radius if a Claude.ai session
