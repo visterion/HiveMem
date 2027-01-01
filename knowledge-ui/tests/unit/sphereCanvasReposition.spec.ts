@@ -5,6 +5,7 @@ import { useCanvasStore } from '../../src/stores/canvas'
 import { useCellStore } from '../../src/stores/cell'
 import { usePrefsStore } from '../../src/stores/prefs'
 import { i18n } from '../../src/i18n'
+import { COMB_FILL } from '../../src/composables/comb'
 import type { Cell, Realm } from '../../src/api/types'
 
 // SphereCanvas draws through pixi.js (WebGL), which doesn't run in happy-dom.
@@ -62,7 +63,8 @@ vi.mock('pixi.js', () => {
     clear() { return this }
     moveTo() { return this }
     lineTo() { return this }
-    stroke() { return this }
+    strokes: any[] = []
+    stroke(style: unknown) { this.strokes.push(style); return this }
   }
   class FakeTextStyle { constructor(_opts: unknown) {} }
   return {
@@ -77,7 +79,7 @@ vi.mock('pixi.js', () => {
 
 vi.mock('../../src/components/canvas/textures', () => ({
   realmTexture: (hex: string) => ({ hex }),
-  cellTexture: () => ({}),
+  cellTexture: (hex: string) => ({ hex }),
 }))
 vi.mock('../../src/components/canvas/filters', () => ({
   focusFilter: () => ({}),
@@ -209,7 +211,7 @@ describe('SphereCanvas — theme', () => {
     const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
     const sprites = () => ['realm', 'signal', 'cell'].map(kind => allSprites(kind)[0] as any)
-    const colours = () => { const [realm, signal, cell] = sprites(); return [realm.texture.hex, signal.texture.hex, cell.tint] }
+    const colours = () => { const [realm, signal, cell] = sprites(); return [realm, signal, cell].map(s => s.texture.hex) }
     const before = sprites()
     expect(colours()).toEqual(['#FF9E0D', '#FF9E0D', '#FF9E0D'])
 
@@ -218,6 +220,40 @@ describe('SphereCanvas — theme', () => {
 
     expect(colours()).toEqual(['#B86A00', '#B86A00', '#B86A00'])
     sprites().forEach((s, i) => expect(s).toBe(before[i]))
+    w.unmount()
+  })
+})
+
+describe('SphereCanvas — combs', () => {
+  beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0 })
+
+  it('keeps the signal combs of a full realm beside each other instead of on top of each other', async () => {
+    const canvas = useCanvasStore()
+    const signals = ['facts', 'events', 'discoveries', 'preferences', 'advice']
+    canvas.realms = [makeRealm('legal', 500)]
+    canvas.cells = Array.from({ length: 500 }, (_, i) => ({ ...makeCell(`c${i}`, 'legal'), signal: signals[i % 5] as Cell['signal'] }))
+    canvas.loaded = true
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    await flushPromises()
+    const combs = allSprites('signal') as any[]
+    expect(combs).toHaveLength(5)
+    for (const a of combs) for (const b of combs) if (a !== b) {
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.width * COMB_FILL * 0.866 - 0.01)
+    }
+    w.unmount()
+  })
+
+  it('draws the links in amber', async () => {
+    const canvas = useCanvasStore()
+    canvas.realms = [makeRealm('legal', 2)]
+    canvas.cells = [makeCell('c1', 'legal'), makeCell('c2', 'legal')]
+    canvas.tunnels = [{ id: 't1', from_cell: 'c1', to_cell: 'c2', relation: 'contradicts' } as any]
+    canvas.loaded = true
+    document.documentElement.style.setProperty('--honey', '#E07F00')
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    await flushPromises()
+    document.documentElement.style.removeProperty('--honey')
+    expect((allSprites('edges')[0] as any).strokes[0].color).toBe('#E07F00')
     w.unmount()
   })
 })

@@ -9,8 +9,9 @@ import { useHiveGraphStore } from '../../stores/hiveGraph'
 import { useReaderStore } from '../../stores/reader'
 import { usePrefsStore } from '../../stores/prefs'
 import { honeycombPositions, PITCH_X, poissonDiskCells } from '../../composables/layout'
+import { COMB_FILL } from '../../composables/comb'
 import { cssToken } from '../../composables/cssToken'
-import { colorForRealm, colorForRelation } from '../../graph/colors'
+import { colorForRealm } from '../../graph/colors'
 import { cellVisibleAt } from '../../composables/lod'
 import { computeFitView } from './fitView'
 import { NO_REALM } from '../../composables/realmMeta'
@@ -273,8 +274,9 @@ function labelStyle(kind: string): TextStyle {
   const name = kind === 'realm-label'
   return new TextStyle({
     fontFamily: 'IBM Plex Sans, system-ui, sans-serif', fontSize: name ? LABEL_PX : COUNT_PX, fontWeight: name ? '600' : '500',
-    fill: cssToken(name ? '--text-0' : '--text-1') || '#808080', align: 'center',
-    stroke: { color: cssToken('--bg-0') || '#ffffff', width: 3, join: 'round' },
+    fill: cssToken(kind === 'realm-count' ? '--text-1' : '--text-0') || '#808080', align: 'center',
+    // The name of a signal stands on combs of any brightness: a wider outline carries it there.
+    stroke: { color: cssToken('--bg-0') || '#ffffff', width: kind === 'signal-label' ? 6 : 3, join: 'round' },
   })
 }
 function addLabel(kind: string, text: string, anchor: { x: number; y: number }, dy: number, props: Record<string, unknown>) {
@@ -315,7 +317,7 @@ function render() {
   }
   const maxCount = Math.max(1, ...realms.map(r => r.cell_count))
   const realmSize = new Map(realms.map(r => [r.name, 110 + 150 * Math.sqrt(r.cell_count / maxCount)]))
-  // The label starts where the disc has faded out.
+  // The label starts at the lower tip of the comb.
   const labelAnchor = (name: string, p: { x: number; y: number }) =>
     ({ x: p.x, y: p.y + (realmSize.get(name) ?? 110) * 0.48 })
 
@@ -348,7 +350,7 @@ function render() {
   // 3. Signal sub-centers + deterministic cell positions. Poisson with a fixed
   // seed gives the same first-N points regardless of how large N grows, so
   // earlier cells stay put as the signal's group fills up.
-  const signalPos = new Map<string, { x: number; y: number; realm: string; name: string }>()
+  const signalPos = new Map<string, { x: number; y: number; realm: string; name: string; room: number }>()
   const cellPos = new Map<string, { x: number; y: number }>()
   for (const r0 of canvasStore.realms) {
     const p = realmPos.get(r0.name); if (!p) continue
@@ -361,15 +363,18 @@ function render() {
     const allSignals = Array.from(new Set([...signalsFromMetadata, ...signalsFromCells]))
         .sort((a, b) => a.localeCompare(b))
     const ringR = allSignals.length > 1 ? Math.max(36, (realmSize.get(r0.name) ?? 120) * 0.22) : 0
+    // Size at which the combs of the ring touch each other without covering one another.
+    const between = ringR ? 2 * ringR * Math.sin(Math.PI / allSignals.length) : Infinity
+    const room = Math.min((realmSize.get(r0.name) ?? 110) * 0.4, between / (COMB_FILL * 0.866))
     allSignals.forEach((sigName, i) => {
       const angle = (i / allSignals.length) * Math.PI * 2 - Math.PI / 2
       const sx = p.x + Math.cos(angle) * ringR
       const sy = p.y + Math.sin(angle) * ringR
       const key = r0.name + '|' + sigName
-      signalPos.set(key, { x: sx, y: sy, realm: r0.name, name: sigName })
+      signalPos.set(key, { x: sx, y: sy, realm: r0.name, name: sigName, room })
       const group = sm?.get(sigName) ?? []
       if (!group.length) return
-      // Spread over the disc by number: a fixed small radius piles hundreds of cells into one blob.
+      // Spread over the comb by number: a fixed small radius piles hundreds of cells into one blob.
       const size = realmSize.get(r0.name) ?? 110
       const r = Math.min(size * (ringR ? 0.24 : 0.4), Math.max(18, 7 * Math.sqrt(group.length)))
       const pts = poissonDiskCells(group.length, { x: sx, y: sy, r, minDist: r * 1.2 / Math.sqrt(group.length), seed: key })
@@ -422,7 +427,7 @@ function render() {
   canvasStore.realms.forEach(r => {
     const p = realmPos.get(r.name); if (!p) return
     if (!renderedRealmNames.has(r.name)) {
-      const s: any = new Sprite(realmTexture(colorForRealm(r.name, prefs.theme)))
+      const s: any = new Sprite(realmTexture(colorForRealm(r.name, prefs.theme), prefs.theme))
       s.anchor.set(0.5)
       s.width = s.height = realmSize.get(r.name) ?? 140
       s.x = p.x; s.y = p.y
@@ -441,11 +446,10 @@ function render() {
   // 5. Signal halos + labels — added once per signal.
   signalPos.forEach((sp, key) => {
     if (!renderedSignalKeys.has(key)) {
-      const halo: any = new Sprite(realmTexture(colorForRealm(sp.realm, prefs.theme)))
+      const halo: any = new Sprite(realmTexture(colorForRealm(sp.realm, prefs.theme), prefs.theme))
       halo.anchor.set(0.5)
       halo.width = halo.height = 60
       halo.x = sp.x; halo.y = sp.y
-      halo.alpha = 0.35
       halo._kind = 'signal'; halo._name = sp.name; halo._key = key
       signalLayer!.addChild(halo)
       renderedSignalKeys.add(key)
@@ -455,7 +459,7 @@ function render() {
       renderedSignalLabels.add(key)
     }
   })
-  // Grow signal halos as the number of cells in them increases (cheap). Each halo
+  // Grow signal combs with the number of cells in them, up to the next comb (cheap). Each
   // carries its own realm|signal key, so the count always comes from the right realm.
   for (const halo of signalLayer.children) {
     const s = halo as any
@@ -464,17 +468,17 @@ function render() {
     const realm = s._key.slice(0, sep)
     const sig = s._key.slice(sep + 1)
     const count = cellsByRealmSignal.get(realm)?.get(sig)?.length ?? 0
-    s.width = s.height = 50 + 10 * Math.sqrt(count)
+    s.width = s.height = Math.min(50 + 10 * Math.sqrt(count), signalPos.get(s._key)?.room ?? Infinity)
   }
 
   // 6. Rebuild edges (single Graphics object — cheap enough to redraw fully).
+  const amber = cssToken('--honey') || '#FF9E0D'
   edgesGraphics.clear()
   for (const tu of canvasStore.tunnels) {
     const a = cellPos.get(tu.from_cell)
     const b = cellPos.get(tu.to_cell)
     if (!a || !b) continue
-    const col = colorForRelation(tu.relation)
-    edgesGraphics.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1.4, color: col, alpha: 0.22 })
+    edgesGraphics.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color: amber, alpha: 0.34 })
   }
 
   // 7a. Remove sprites for cells that no longer exist in the store (reset,
@@ -492,10 +496,9 @@ function render() {
   for (const c of canvasStore.cells) {
     if (renderedCellIds.has(c.id)) continue
     const pt = cellPos.get(c.id); if (!pt) continue
-    const ds: any = new Sprite(cellTexture())
+    const ds: any = new Sprite(cellTexture(colorForRealm(c.realm, prefs.theme), prefs.theme))
     ds.anchor.set(0.5)
     ds.width = ds.height = 9 + c.importance * 2
-    ds.tint = colorForRealm(c.realm, prefs.theme)
     ds.x = pt.x; ds.y = pt.y
     ds._kind = 'cell'; ds._cellId = c.id
     ds.eventMode = 'static'
@@ -530,14 +533,14 @@ watch(() => canvasStore.tunnels, () => render())
 function recolourSprites() {
   const theme = prefs.theme
   for (const s of (realmLayer?.children ?? []) as any[]) {
-    if (s._kind === 'realm') s.texture = realmTexture(colorForRealm(s._name, theme))
+    if (s._kind === 'realm') s.texture = realmTexture(colorForRealm(s._name, theme), theme)
   }
   for (const s of (signalLayer?.children ?? []) as any[]) {
-    if (s._kind === 'signal') s.texture = realmTexture(colorForRealm(s._key.slice(0, s._key.lastIndexOf('|')), theme))
+    if (s._kind === 'signal') s.texture = realmTexture(colorForRealm(s._key.slice(0, s._key.lastIndexOf('|')), theme), theme)
   }
   const realmOfCell = new Map(canvasStore.cells.map(c => [c.id, c.realm]))
   for (const s of (cellLayer?.children ?? []) as any[]) {
-    if (s._kind === 'cell') s.tint = colorForRealm(realmOfCell.get(s._cellId), theme)
+    if (s._kind === 'cell') s.texture = cellTexture(colorForRealm(realmOfCell.get(s._cellId), theme), theme)
   }
   markFocus(canvasStore.focusedId)
 }

@@ -46,6 +46,22 @@ describe('RealmsStage', () => {
     expect(sparks[1].attributes('style')).toContain('width: 50%')  // 40/80
   })
 
+  it('marks every realm with a comb in its own tone and its initial', async () => {
+    const s = seed()
+    s.realms = [...s.realms, { id: 'none', count: 1, color: 'var(--text-2)' }]
+    const router = makeRouter(); router.push('/realms'); await router.isReady()
+    const w = mount(RealmsStage, { global: { plugins: [router, i18n] } })
+    await flushPromises()
+
+    const combs = w.findAll('.realm-comb')
+    expect(combs.map((c) => c.text())).toEqual(['W', 'P', 'O'])
+    expect(combs.map((c) => c.attributes('style')!.match(/--c: (#\w{6})/)?.[1])).toEqual(['#5B78F0', '#FFCF7A', '#AEB3D1'])
+    // Every shape finds its own gradient: ids may not repeat on the page.
+    const ids = w.findAll('linearGradient').map((g) => g.attributes('id'))
+    expect(new Set(ids).size).toBe(12)
+    expect(w.findAll('polygon').map((p) => p.attributes('fill'))).toEqual(ids.map((id) => `url(#${id})`))
+  })
+
   it('drills into /?realm=<id> on card click', async () => {
     seed()
     const router = makeRouter(); const spy = vi.spyOn(router, 'push')

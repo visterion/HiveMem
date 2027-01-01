@@ -9,7 +9,7 @@ const canvas = useCanvasStore()
 const loadError = ref(false)
 
 const TresCanvas = defineAsyncComponent(() =>
-  import('@tresjs/core').then((m) => ({ default: m.TresCanvas })),
+  import('@tresjs/core').then((m) => m.TresCanvas),
 )
 const HiveSphere = defineAsyncComponent(() => import('../components/hive/HiveSphere.vue'))
 const CyberBees  = defineAsyncComponent(() => import('../components/hive/CyberBees.vue'))

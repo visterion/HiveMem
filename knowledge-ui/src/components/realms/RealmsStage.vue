@@ -35,9 +35,9 @@ function sparkWidth(count: number): string {
     />
 
     <div class="realm-grid">
-      <button v-for="r in store.realms" :key="realmKey(r.id)" type="button" class="realm-card" @click="open(r.id)">
+      <button v-for="r in store.realms" :key="realmKey(r.id)" type="button" class="realm-card glass lift" @click="open(r.id)">
         <span class="rc-top">
-          <RealmHex :color="r.color" :label="label(r.id).charAt(0).toUpperCase()" :size="40" />
+          <RealmHex :realm="realmKey(r.id) === NO_REALM ? null : r.id" :label="label(r.id).charAt(0).toUpperCase()" :size="60" />
           <span class="rc-text">
             <span class="rc-name">{{ label(r.id) }}</span>
             <span v-if="hasRealmDescription(realmKey(r.id))" class="rc-desc">{{ t(`realms.desc.${r.id}`) }}</span>
@@ -56,11 +56,10 @@ function sparkWidth(count: number): string {
 .realms-stage { position:relative; padding:32px 40px 56px; max-width:1100px; margin:0 auto; }
 .realm-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap:16px; margin-top:24px; }
 .realm-card { display:flex; flex-direction:column; justify-content:space-between; gap:16px; min-height:128px; text-align:left;
-  background:var(--bg-2); border:1px solid var(--line); border-radius:var(--radius); padding:16px;
-  box-shadow:var(--shadow-1); transition:border-color .16s, background .16s; cursor:pointer; }
-.realm-card:hover { border-color:var(--line-2); background:var(--bg-3); }
-.realm-card:focus-visible { outline:2px solid var(--honey); outline-offset:2px; }
-.rc-top { display:flex; align-items:center; gap:12px; min-width:0; }
+  padding:18px 20px; }
+.realm-card:focus-visible :deep(.realm-comb)::before { opacity:1; }
+@media (hover:hover) { .realm-card:hover :deep(.realm-comb)::before { opacity:1; } }
+.rc-top { display:flex; align-items:center; gap:16px; min-width:0; }
 .rc-text { display:flex; flex-direction:column; min-width:0; }
 .rc-name { font-family:var(--font-display); font-size:var(--fs-h3); line-height:1.3; font-weight:600; color:var(--text-0); overflow-wrap:anywhere; }
 .rc-desc { font-size:var(--fs-small); color:var(--text-2); }
