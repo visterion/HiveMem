@@ -11,7 +11,7 @@ function render(graph: { nodes: GraphNode[]; links: GraphLink[] }, hoveredId: st
     height: 480,
     focusedId: null,
     hoveredId,
-    colors: { text: '#111111', muted: '#222222', background: '#ffffff' },
+    colors: { text: '#111111', muted: '#222222', background: '#ffffff', realm: () => '#333333' },
     noRealmLabel: '',
     onNodeHover: noop,
     onNodeClick: noop

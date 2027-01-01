@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Cell, Tunnel } from '../../src/api/types'
-import { colorForRealm, colorForRelation } from '../../src/graph/colors'
+import { colorForRelation } from '../../src/graph/colors'
 import { mapCanvasToForceGraph } from '../../src/graph/mapCanvasToForceGraph'
 
 describe('mapCanvasToForceGraph', () => {
@@ -98,24 +98,26 @@ describe('mapCanvasToForceGraph', () => {
         id: 'a',
         signal: 'Consensus',
         topic: 'Architecture',
-        val: 4.5,
-        color: colorForRealm('Systems')
+        realm: 'Systems',
+        val: 4.5
       }),
       expect.objectContaining({
         id: 'b',
         signal: null,
         topic: null,
-        val: 3.5,
-        color: colorForRealm('Systems')
+        realm: 'Systems',
+        val: 3.5
       }),
       expect.objectContaining({
         id: 'c',
         signal: null,
         topic: null,
-        val: 2,
-        color: colorForRealm('Systems')
+        realm: 'Systems',
+        val: 2
       })
     ]))
+    // Realm colours depend on the theme, so they are resolved when drawing, not stored.
+    for (const node of result.nodes) expect(node).not.toHaveProperty('color')
     expect(result.links).toEqual([
       expect.objectContaining({
         source: 'a',

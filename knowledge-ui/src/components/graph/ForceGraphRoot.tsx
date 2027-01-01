@@ -21,7 +21,13 @@ type ForceGraphComponent = (
 const ForceGraph2DComponent = ForceGraph2D as unknown as ForceGraphComponent
 
 /** Canvas cannot read CSS custom properties: the bridge resolves them for the active theme. */
-export interface GraphColors { text: string; muted: string; background: string }
+export interface GraphColors {
+  text: string
+  muted: string
+  background: string
+  /** Resolved when drawing: colour in the graph data would mean new data, and a new layout, per theme. */
+  realm: (name: string | null) => string
+}
 
 const DIM = 0.15
 const NODE_PX = 12
@@ -118,7 +124,7 @@ export function ForceGraphRoot(props: {
     // No tooltip: a hovered node gets its label on the canvas, and the library would put the
     // title into the page as HTML.
     nodeLabel: () => '',
-    nodeColor: 'color',
+    nodeColor: (node: ForceGraphNode) => props.colors.realm(node.realm ?? null),
     nodePointerAreaPaint: (node: ForceGraphNode, color: string, ctx: CanvasRenderingContext2D, globalScale: number) => {
       ctx.fillStyle = color
       ctx.beginPath()
@@ -129,7 +135,7 @@ export function ForceGraphRoot(props: {
       const id = typeof node.id === 'string' ? node.id : String(node.id)
       const lit = id === props.focusedId || id === props.hoveredId || highlightIds.has(id)
       const radius = radiusOf(node)
-      const color = node.color ?? '#888888'
+      const color = props.colors.realm(node.realm ?? null)
       ctx.save()
       ctx.globalAlpha = hasActive && !highlightIds.has(id) ? DIM : 1
       // shadowBlur is the most expensive Canvas2D op — reserve the glow for nodes

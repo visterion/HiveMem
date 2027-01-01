@@ -187,10 +187,10 @@ describe('graph route', () => {
     expect(reactElement?.props.graph.links).toHaveLength(1)
     expect(reactElement?.props.width).toBe(640)
     expect(reactElement?.props.height).toBe(480)
-    expect(reactElement?.props.graph.nodes[0]?.color).toBeTruthy()
+    expect(reactElement?.props.colors.realm(reactElement.props.graph.nodes[0]?.realm)).toMatch(/^#/)
 
     const forceGraphElement = reactElement?.type(reactElement.props)
-    expect(forceGraphElement?.props.nodeColor).toBe('color')
+    expect(forceGraphElement?.props.nodeColor(reactElement.props.graph.nodes[0])).toMatch(/^#/)
     expect(forceGraphElement?.props.nodeAutoColorBy).toBeUndefined()
 
     reactElement.props.onNodeHover('cell-1')

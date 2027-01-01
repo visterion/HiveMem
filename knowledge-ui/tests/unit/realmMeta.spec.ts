@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { hasRealmDescription, realmColorFor, realmKey } from '../../src/composables/realmMeta'
+import { hasRealmDescription, realmColorFor, realmKey, realmTone } from '../../src/composables/realmMeta'
 
 describe('realmMeta', () => {
   it('knows which realms have a description text', () => {
@@ -15,18 +15,24 @@ describe('realmMeta', () => {
     expect(realmKey('work')).toBe('work')
   })
 
-  it('maps known realms to a CSS var color', () => {
-    expect(realmColorFor('documents')).toBe('var(--r-docs)')
-    expect(realmColorFor('legal')).toBe('var(--r-legal)')
-    expect(realmColorFor('codebase')).toBe('var(--r-code)')
-    expect(realmColorFor('engineering')).toBe('var(--r-eng)')
+  it('gives the eight known realms fixed, different tones', () => {
+    const ids = ['legal', 'medical', 'private', 'work', 'documents', 'engineering', 'codebase', 'finance']
+    expect(ids.map(realmTone)).toEqual([0, 5, 1, 6, 3, 2, 7, 4])
+    expect(new Set(ids.map(realmColorFor)).size).toBe(8)
   })
 
-  it('returns a stable hashed hex color for unknown realms', () => {
-    const a = realmColorFor('Databases')
-    const b = realmColorFor('Databases')
-    expect(a).toBe(b)
-    expect(a.startsWith('#')).toBe(true)
+  it('maps known realms to a CSS var color', () => {
+    expect(realmColorFor('documents')).toBe('var(--r-4)')
+    expect(realmColorFor('legal')).toBe('var(--r-1)')
+    expect(realmColorFor('codebase')).toBe('var(--r-8)')
+    expect(realmColorFor('engineering')).toBe('var(--r-3)')
+  })
+
+  it('hashes unknown realms to a stable one of the eight tones', () => {
+    for (const id of ['Databases', 'constructor', 'gardening']) {
+      expect(realmColorFor(id)).toMatch(/^var\(--r-[1-8]\)$/)
+      expect(realmColorFor(id)).toBe(realmColorFor(id))
+    }
   })
 })
 
@@ -43,7 +49,7 @@ describe('realmColorFor with no realm', () => {
   })
 
   it('still maps a known realm to its CSS var', () => {
-    expect(realmColorFor('documents')).toBe('var(--r-docs)')
+    expect(realmColorFor('documents')).toBe('var(--r-4)')
   })
 
   it('still hashes an unknown realm to a stable colour', () => {

@@ -3,8 +3,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCanvasStore } from '../../stores/canvas'
 import { useLayout } from '../../composables/useLayout'
-import { NO_REALM } from '../../composables/realmMeta'
-import { colorForRealm, colorForRelation } from '../../graph/colors'
+import { NO_REALM, realmColorFor } from '../../composables/realmMeta'
+import { colorForRelation } from '../../graph/colors'
 import HmIcon from '../shell/HmIcon.vue'
 
 const canvas = useCanvasStore()
@@ -17,7 +17,7 @@ const realms = computed(() => {
   return [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => ({
     id,
     name: id === NO_REALM ? t('knowledge.noRealm') : id,
-    color: colorForRealm(id === NO_REALM ? null : id),
+    color: realmColorFor(id === NO_REALM ? null : id),
   }))
 })
 const RELATIONS = ['related_to', 'builds_on', 'refines', 'contradicts']

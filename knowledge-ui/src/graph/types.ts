@@ -8,7 +8,6 @@ export interface GraphNode {
   topic: Cell['topic']
   importance: Cell['importance']
   val: number
-  color: string
 }
 
 export interface GraphLink {

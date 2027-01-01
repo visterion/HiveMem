@@ -29,8 +29,9 @@
   --shadow-2:0 24px 60px -24px rgba(2,4,18,0.85);
   --radius:14px; --radius-sm:9px;
   --rail-w:88px; --nav-h:60px; --panel-w:280px; --inspector-w:392px;
-  --r-legal:#F4B740; --r-medical:#3FB6A8; --r-private:#E8638C; --r-work:#6E78F0;
-  --r-docs:#4FB3F0; --r-eng:#9BCB3C; --r-code:#A781F2; --r-finance:#46C08A;
+  /* realm tones; REALM_TONES in composables/realmPalette.ts repeats them for the canvases */
+  --r-1:#FF9E0D; --r-2:#FFCF7A; --r-3:#D97A2B; --r-4:#EFE7DA;
+  --r-5:#B8A88E; --r-6:#8FA6FF; --r-7:#5B78F0; --r-8:#C3CCF5;
 }
 :root[data-theme="light"] {
   --bg-0:#EFE7DA; --bg-1:#F6F0E6; --bg-2:#FFFFFF; --bg-3:#F3ECE0; --bg-4:#EBE2D2; --raise:#FFFFFF;
@@ -45,6 +46,8 @@
   --grad-panel:linear-gradient(160deg,#FFFFFF,#F3ECE0);
   --shadow-1:0 1px 2px rgba(7,12,41,0.06), 0 10px 30px -16px rgba(7,12,41,0.30);
   --shadow-2:0 30px 70px -30px rgba(7,12,41,0.45);
+  --r-1:#B86A00; --r-2:#8A5A12; --r-3:#9A4A12; --r-4:#6B6252;
+  --r-5:#857257; --r-6:#4A62C8; --r-7:#2C44B8; --r-8:#5A648F;
 }
 
 /* density + hive motif (tweaks) */

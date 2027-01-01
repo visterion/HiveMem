@@ -21,7 +21,7 @@ describe('realms store', () => {
     }
     const docs = s.realms.find(r => r.id === 'documents')
     expect(docs).toBeDefined()
-    expect(docs!.color).toBe('var(--r-docs)')
+    expect(docs!.color).toBe('var(--r-4)')
   })
 
   // The two answers as the backend sends them: `list` leaves cells without a realm out

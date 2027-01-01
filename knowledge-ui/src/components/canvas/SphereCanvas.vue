@@ -244,7 +244,7 @@ onMounted(async () => {
   render()
   // Text drawn before its web font has arrived keeps the fallback font.
   const fonts = [`600 ${LABEL_PX}px "IBM Plex Sans"`, `500 ${COUNT_PX}px "IBM Plex Sans"`]
-  Promise.all(fonts.map(f => document.fonts?.load(f))).then(redrawLabels, () => {})
+  Promise.all(fonts.map(f => document.fonts?.load(f))).then(redraw, () => {})
 })
 
 onBeforeUnmount(() => {
@@ -432,7 +432,7 @@ function render() {
   canvasStore.realms.forEach(r => {
     const p = realmPos.get(r.name); if (!p) return
     if (!renderedRealmNames.has(r.name)) {
-      const s: any = new Sprite(realmTexture(colorForRealm(r.name)))
+      const s: any = new Sprite(realmTexture(colorForRealm(r.name, prefs.theme)))
       s.anchor.set(0.5)
       s.width = s.height = realmSize.get(r.name) ?? 140
       s.x = p.x; s.y = p.y
@@ -451,7 +451,7 @@ function render() {
   // 5. Signal halos + labels — added once per signal.
   signalPos.forEach((sp, key) => {
     if (!renderedSignalKeys.has(key)) {
-      const halo: any = new Sprite(realmTexture(colorForRealm(sp.realm)))
+      const halo: any = new Sprite(realmTexture(colorForRealm(sp.realm, prefs.theme)))
       halo.anchor.set(0.5)
       halo.width = halo.height = 60
       halo.x = sp.x; halo.y = sp.y
@@ -505,7 +505,7 @@ function render() {
     const ds: any = new Sprite(cellTexture())
     ds.anchor.set(0.5)
     ds.width = ds.height = 9 + c.importance * 2
-    ds.tint = colorForRealm(c.realm)
+    ds.tint = colorForRealm(c.realm, prefs.theme)
     ds.x = pt.x; ds.y = pt.y
     ds._kind = 'cell'; ds._cellId = c.id
     ds.eventMode = 'static'
@@ -536,13 +536,29 @@ watch(() => canvasStore.loaded, v => { if (v) render() })
 watch(() => canvasStore.cells, () => render())
 watch(() => canvasStore.tunnels, () => render())
 
-// Texts are drawn once: a new theme or language needs new styles and counts.
-function redrawLabels() {
+// Sprites keep the colour they were created with.
+function recolourSprites() {
+  const theme = prefs.theme
+  for (const s of (realmLayer?.children ?? []) as any[]) {
+    if (s._kind === 'realm') s.texture = realmTexture(colorForRealm(s._name, theme))
+  }
+  for (const s of (signalLayer?.children ?? []) as any[]) {
+    if (s._kind === 'signal') s.texture = realmTexture(colorForRealm(s._key.slice(0, s._key.lastIndexOf('|')), theme))
+  }
+  const realmOfCell = new Map(canvasStore.cells.map(c => [c.id, c.realm]))
+  for (const s of (cellLayer?.children ?? []) as any[]) {
+    if (s._kind === 'cell') s.tint = colorForRealm(realmOfCell.get(s._cellId), theme)
+  }
+}
+
+// Texts and sprite colours are set once: a new theme or language needs new styles and counts.
+function redraw() {
   if (!alive || !labelLayer) return
   for (const label of labelLayer.children as any[]) label.style = labelStyle(label._kind)
+  recolourSprites()
   render()
 }
-watch([() => prefs.theme, locale], redrawLabels)
+watch([() => prefs.theme, locale], redraw)
 
 watch(() => canvasStore.focusedId, id => {
   if (!cellLayer) return

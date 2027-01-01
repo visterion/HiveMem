@@ -32,6 +32,19 @@ describe('vuetify theme', () => {
     })
   })
 
+  it.each([
+    ['hivememDark', ':root {'],
+    ['hivememLight', ':root[data-theme="light"] {'],
+  ])('%s takes its status colours from tokens.css', (name, selector) => {
+    const token = (t: string) => css.slice(css.indexOf(selector)).match(new RegExp(`${t}:\\s*(#\\w{6})`))![1]
+    const colors = vuetify.theme.themes.value[name].colors
+    expect({
+      secondary: colors.secondary, info: colors.info, warning: colors.warning, error: colors.error, success: colors.success,
+    }).toEqual({
+      secondary: token('--cyber'), info: token('--cyber'), warning: token('--warn'), error: token('--danger'), success: token('--good'),
+    })
+  })
+
   // Text and action label of the snackbar (App.vue) use on-<kind> on <kind>.
   it.each(['hivememDark', 'hivememLight'])('%s has readable toasts of every kind', (name) => {
     const colors = vuetify.theme.themes.value[name].colors

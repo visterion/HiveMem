@@ -1,6 +1,6 @@
 import type { Cell, Tunnel } from '../api/types'
 import type { GraphLink, GraphNode } from './types'
-import { colorForRelation, colorForRealm } from './colors'
+import { colorForRelation } from './colors'
 
 export function mapCanvasToForceGraph(input: { cells: Cell[]; tunnels: Tunnel[] }) {
   const nodeIds = new Set(input.cells.map(cell => cell.id))
@@ -35,8 +35,7 @@ export function mapCanvasToForceGraph(input: { cells: Cell[]; tunnels: Tunnel[] 
       signal: cell.signal ?? null,
       topic: cell.topic ?? null,
       importance: cell.importance,
-      val,
-      color: colorForRealm(cell.realm)
+      val
     }
   })
 

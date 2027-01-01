@@ -1,35 +1,47 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { colorForRealm, colorForRelation } from '../../src/graph/colors'
 import { contrastRatio, THEME_BACKGROUNDS } from '../../src/composables/contrast'
-import { paletteForRealm } from '../../src/composables/realmPalette'
+import { paletteForRealm, REALM_TONES } from '../../src/composables/realmPalette'
+import { realmColorFor } from '../../src/composables/realmMeta'
+
+const css = readFileSync(resolve(__dirname, '../../src/styles/tokens.css'), 'utf8')
+
+describe.each(['dark', 'light'] as const)('realm tones in the %s theme', (theme) => {
+  it('are eight different colours with 3:1 on bg-0 to bg-2', () => {
+    expect(new Set(REALM_TONES[theme]).size).toBe(8)
+    for (const c of REALM_TONES[theme]) for (const bg of THEME_BACKGROUNDS[theme].slice(0, 3)) {
+      expect(contrastRatio(c, bg), `${c} on ${bg}`).toBeGreaterThanOrEqual(3)
+    }
+  })
+  it('agree with tokens.css', () => {
+    const selector = theme === 'dark' ? ':root {' : ':root[data-theme="light"] {'
+    const block = css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)))
+    expect(REALM_TONES[theme].map((_, i) => block.match(new RegExp(`--r-${i + 1}:\\s*(#\\w{6})`))?.[1]))
+      .toEqual([...REALM_TONES[theme]])
+  })
+  it('no realm is neutral and equals --text-2', () => {
+    expect(colorForRealm(null, theme)).toBe({ dark: '#A3A8C8', light: '#555B80' }[theme])
+    expect(colorForRealm(undefined, theme)).toBe(colorForRealm(null, theme))
+    expect(REALM_TONES[theme]).not.toContain(colorForRealm(null, theme))
+  })
+  it('canvas and CSS pick the same tone', () => {
+    for (const id of ['legal', 'documents', 'hivemem', 'Distributed Systems']) {
+      expect(realmColorFor(id)).toBe(`var(--r-${REALM_TONES[theme].indexOf(colorForRealm(id, theme)) + 1})`)
+    }
+  })
+})
 
 describe('graph colors', () => {
-  it('maps known realms to their token hex', () => {
-    expect(colorForRealm('documents')).toBe('#4FB3F0')
-    expect(colorForRealm('legal')).toBe('#F4B740')
-    expect(colorForRealm('engineering')).toBe('#9BCB3C')
-    expect(colorForRealm('codebase')).toBe('#A781F2')
-    expect(colorForRealm('finance')).toBe('#46C08A')
+  it('uses the dark realm tones by default in the realm palette', () => {
+    expect(paletteForRealm(0).base).toBe(REALM_TONES.dark[0])
+    expect(paletteForRealm(9).base).toBe(REALM_TONES.dark[1])
+    expect(paletteForRealm(0, '#123456').base).toBe('#123456')
   })
-  it('gives unknown realms a stable hex fallback', () => {
-    const a = colorForRealm('Distributed Systems')
-    expect(a).toBe(colorForRealm('Distributed Systems'))
-    expect(a.startsWith('#')).toBe(true)
-  })
-  it('is null/undefined safe', () => {
-    expect(colorForRealm(null).startsWith('#')).toBe(true)
-    expect(colorForRealm(undefined).startsWith('#')).toBe(true)
-  })
-  it('does not paint a null realm like a hashed realm (Finding 4)', () => {
-    // Before the fix, colorForRealm(null) fell through to paletteForRealm(0).base —
-    // indistinguishable from whatever real realm name happens to hash to index 0 —
-    // so an unclassified node looked classified on the force graph.
-    const hashedZero = paletteForRealm(0).base
-    expect(colorForRealm(null)).not.toBe(hashedZero)
-    expect(colorForRealm(undefined)).not.toBe(hashedZero)
-    // Must agree with realmColorFor(null)'s neutral intent (var(--text-2)), just as
-    // a literal hex since ctx.fillStyle can't resolve CSS custom properties.
-    expect(colorForRealm(null)).toBe('#6B7385')
+  it('uses the relation colours of the family', () => {
+    expect(['related_to', 'builds_on', 'refines', 'contradicts'].map(colorForRelation))
+      .toEqual(['#4F74E8', '#B86A00', '#7F7F95', '#DB4C52'])
   })
   it('gives the four relations different colours that stand out from the page in both themes', () => {
     const colors = ['related_to', 'builds_on', 'refines', 'contradicts'].map(colorForRelation)

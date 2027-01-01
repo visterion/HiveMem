@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCanvasStore } from '../../src/stores/canvas'
+import { usePrefsStore } from '../../src/stores/prefs'
 import { i18n } from '../../src/i18n'
 import type { Cell, Realm } from '../../src/api/types'
 
@@ -74,7 +75,7 @@ vi.mock('pixi.js', () => {
 })
 
 vi.mock('../../src/components/canvas/textures', () => ({
-  realmTexture: () => ({}),
+  realmTexture: (hex: string) => ({ hex }),
   cellTexture: () => ({}),
 }))
 vi.mock('../../src/components/canvas/filters', () => ({
@@ -191,6 +192,31 @@ describe('SphereCanvas — labels', () => {
     const bottoms = allSprites('realm-count').map((l: any) => l.y * world.scale.y + world.position.y + 13 * 1.3)
     expect(bottoms).toHaveLength(16)
     expect(Math.max(...bottoms)).toBeLessThanOrEqual(660)
+    w.unmount()
+  })
+})
+
+describe('SphereCanvas — theme', () => {
+  beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0 })
+
+  it('recolours the existing realm, signal and cell sprites', async () => {
+    const canvas = useCanvasStore()
+    canvas.realms = [makeRealm('legal', 1)]
+    canvas.cells = [makeCell('c1', 'legal')]
+    canvas.loaded = true
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    await flushPromises()
+    const sprites = () => ['realm', 'signal', 'cell'].map(kind => allSprites(kind)[0] as any)
+    const colours = () => { const [realm, signal, cell] = sprites(); return [realm.texture.hex, signal.texture.hex, cell.tint] }
+    const before = sprites()
+    expect(colours()).toEqual(['#FF9E0D', '#FF9E0D', '#FF9E0D'])
+
+    usePrefsStore().setTheme('light')
+    await flushPromises()
+
+    expect(colours()).toEqual(['#B86A00', '#B86A00', '#B86A00'])
+    sprites().forEach((s, i) => expect(s).toBe(before[i]))
+    usePrefsStore().setTheme('dark')
     w.unmount()
   })
 })

@@ -1,3 +1,15 @@
+import type { Theme } from '../stores/prefs'
+
+/**
+ * The eight realm tones per theme, in the same order in both. Canvases cannot read CSS custom
+ * properties, so these repeat `--r-1` to `--r-8` of styles/tokens.css; graphColors.spec.ts keeps
+ * the two in step.
+ */
+export const REALM_TONES: Record<Theme, readonly string[]> = {
+  dark: ['#FF9E0D', '#FFCF7A', '#D97A2B', '#EFE7DA', '#B8A88E', '#8FA6FF', '#5B78F0', '#C3CCF5'],
+  light: ['#B86A00', '#8A5A12', '#9A4A12', '#6B6252', '#857257', '#4A62C8', '#2C44B8', '#5A648F'],
+}
+
 export interface RealmPalette {
   glow: string
   base: string
@@ -34,21 +46,8 @@ function hsl(h: number, s: number, l: number): string {
   return `hsl(${clampedH.toFixed(1)}, ${(clampedS * 100).toFixed(1)}%, ${(clampedL * 100).toFixed(1)}%)`
 }
 
-function hslToHex(h: number, s: number, l: number): string {
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12
-    const colour = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))
-    return Math.round(colour * 255).toString(16).padStart(2, '0')
-  }
-  return `#${f(0)}${f(8)}${f(4)}`
-}
-
 export function paletteForRealm(index: number, declaredColor?: string): RealmPalette {
-  const hex = declaredColor ?? (() => {
-    const h = (200 + index * 137.5) % 360
-    return hslToHex(h, 0.65, 0.55)
-  })()
+  const hex = declaredColor ?? REALM_TONES.dark[index % REALM_TONES.dark.length]
   const { h, s, l } = hexToHsl(hex)
   return {
     glow: hsl(h, Math.min(1, s + 0.1), Math.min(0.95, l + 0.2)),

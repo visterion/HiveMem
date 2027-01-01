@@ -19,8 +19,8 @@ function makeRouter() {
 function seed() {
   const s = useRealmsStore()
   s.realms = [
-    { id: 'work', count: 80, color: 'var(--r-work)' },
-    { id: 'private', count: 40, color: 'var(--r-private)' },
+    { id: 'work', count: 80, color: 'var(--r-7)' },
+    { id: 'private', count: 40, color: 'var(--r-2)' },
   ]
   s.loaded = true
   return s

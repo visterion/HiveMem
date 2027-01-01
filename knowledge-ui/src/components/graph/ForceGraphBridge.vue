@@ -7,6 +7,7 @@ import type { ForceGraphMethods } from 'react-force-graph-2d'
 import { useCanvasStore } from '../../stores/canvas'
 import { useCellStore } from '../../stores/cell'
 import { mapCanvasToForceGraph } from '../../graph/mapCanvasToForceGraph'
+import { colorForRealm } from '../../graph/colors'
 import { realmClusterCenters } from '../../graph/clusterForce'
 import type { GraphLink, GraphNode } from '../../graph/types'
 import { ForceGraphRoot, type GraphColors } from './ForceGraphRoot'
@@ -59,7 +60,11 @@ async function focusLoadedCell(id: string) {
 }
 
 function themeColors(): GraphColors {
-  return { text: cssToken('--text-0'), muted: cssToken('--text-1'), background: cssToken('--bg-0') }
+  const theme = prefs.theme
+  return {
+    text: cssToken('--text-0'), muted: cssToken('--text-1'), background: cssToken('--bg-0'),
+    realm: name => colorForRealm(name, theme),
+  }
 }
 
 function centreOn(id: string) {

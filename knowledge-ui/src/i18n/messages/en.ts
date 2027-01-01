@@ -268,8 +268,8 @@ export default {
     linkRelation: 'Relation',
     linkNote: 'Note (optional)',
     linkSave: 'Link',
-    relations: { related_to: 'related to', builds_on: 'builds on', contradicts: 'contradicts', refines: 'refines' },
-    relationsIn: { related_to: 'related to', builds_on: 'basis for', contradicts: 'contradicts', refines: 'refined by' },
+    relations: { related_to: 'related to', builds_on: 'builds on', contradicts: 'contradicts', refines: 'refines', duplicate_of: 'duplicate of' },
+    relationsIn: { related_to: 'related to', builds_on: 'basis for', contradicts: 'contradicts', refines: 'refined by', duplicate_of: 'duplicate' },
   },
   scans: {
     savedViews: 'Saved views', allDocs: 'All documents',

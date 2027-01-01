@@ -12,6 +12,8 @@ import { useCanvasStore } from '../../src/stores/canvas'
 import { useCellStore } from '../../src/stores/cell'
 import { useReaderStore } from '../../src/stores/reader'
 import { useUiStore } from '../../src/stores/ui'
+import { usePrefsStore } from '../../src/stores/prefs'
+import { colorForRealm } from '../../src/graph/colors'
 import { i18n } from '../../src/i18n'
 
 const reactRoot = {
@@ -81,7 +83,6 @@ function makeGraphNode(id: string, overrides: Partial<GraphNode> = {}): GraphNod
     topic: null,
     importance: 3,
     val: 3,
-    color: '#123456',
     ...overrides
   }
 }
@@ -133,7 +134,7 @@ describe('graph interactions', () => {
       height: 480,
       focusedId: null,
       hoveredId: 'cell-1',
-      colors: { text: '#111111', muted: '#222222', background: '#ffffff' },
+      colors: { text: '#111111', muted: '#222222', background: '#ffffff', realm: () => '#333333' },
       noRealmLabel: '',
       onNodeHover,
       onNodeClick
@@ -178,7 +179,7 @@ describe('graph interactions', () => {
       height: 480,
       focusedId: 'cell-1',
       hoveredId: null,
-      colors: { text: '#111111', muted: '#222222', background: '#ffffff' },
+      colors: { text: '#111111', muted: '#222222', background: '#ffffff', realm: () => '#333333' },
       noRealmLabel: '',
       onNodeHover,
       onNodeClick
@@ -209,7 +210,7 @@ describe('graph interactions', () => {
   function drawnLabels(nodes: GraphNode[], links: unknown[], opts: { focusedId?: string; scale?: number } = {}) {
     const element = ForceGraphRoot({
       graph: { nodes, links: links as any }, width: 640, height: 480, focusedId: opts.focusedId ?? null, hoveredId: null,
-      colors: { text: '#111111', muted: '#222222', background: '#ffffff' }, noRealmLabel: 'Ohne Realm',
+      colors: { text: '#111111', muted: '#222222', background: '#ffffff', realm: () => '#333333' }, noRealmLabel: 'Ohne Realm',
       onNodeHover: vi.fn(), onNodeClick: vi.fn()
     })
     const drawn: { text: string; color: string; font: string }[] = []
@@ -248,10 +249,47 @@ describe('graph interactions', () => {
     expect(drawn[0].font).toContain(`${12 / 20}px`)
   })
 
+  it('draws the realm colour of the theme in use and keeps the graph data', () => {
+    const graph = { nodes: [makeGraphNode('cell-1', { realm: 'legal', x: 0, y: 0 } as Partial<GraphNode>)], links: [] }
+    const draw = (theme: 'dark' | 'light') => {
+      const element = ForceGraphRoot({
+        graph, width: 640, height: 480, focusedId: null, hoveredId: 'cell-1',
+        colors: { text: '', muted: '', background: '', realm: name => colorForRealm(name, theme) },
+        noRealmLabel: '', onNodeHover: vi.fn(), onNodeClick: vi.fn()
+      })
+      const props = element.props as any
+      const ctx: any = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn() }
+      props.nodeCanvasObject(graph.nodes[0], ctx, 1)
+      return { props, fill: ctx.fillStyle, glow: ctx.shadowColor }
+    }
+    const dark = draw('dark')
+    const light = draw('light')
+    expect([dark.fill, dark.glow]).toEqual(['#FF9E0D', '#FF9E0D'])
+    expect([light.fill, light.glow]).toEqual(['#B86A00', '#B86A00'])
+    expect(light.props.nodeColor(graph.nodes[0])).toBe('#B86A00')
+    expect(dark.props.graphData).toBe(graph)
+    expect(light.props.graphData).toBe(graph)
+  })
+
+  it('the bridge switches realm colours with the theme without new graph data', async () => {
+    useCanvasStore().cells = [{ ...makeCell('cell-1'), realm: 'legal' }] as any
+    const wrapper = mount(ForceGraphBridge, { global: { plugins: [i18n] } })
+    await nextTick()
+    const dark = reactRoot.render.mock.calls.at(-1)![0].props
+    usePrefsStore().setTheme('light')
+    await nextTick()
+    const light = reactRoot.render.mock.calls.at(-1)![0].props
+    expect(dark.colors.realm('legal')).toBe('#FF9E0D')
+    expect(light.colors.realm('legal')).toBe('#B86A00')
+    expect(light.graph).toBe(dark.graph)
+    usePrefsStore().setTheme('dark')
+    wrapper.unmount()
+  })
+
   it('never hands a cell title to the library as tooltip HTML', () => {
     const element = ForceGraphRoot({
       graph: { nodes: [], links: [] }, width: 1, height: 1, focusedId: null, hoveredId: null,
-      colors: { text: '', muted: '', background: '' }, noRealmLabel: '', onNodeHover: vi.fn(), onNodeClick: vi.fn()
+      colors: { text: '', muted: '', background: '', realm: () => '' }, noRealmLabel: '', onNodeHover: vi.fn(), onNodeClick: vi.fn()
     })
     expect((element.props as any).nodeLabel(makeGraphNode('x', { label: '<img src=x onerror=alert(1)>' }))).toBe('')
   })
