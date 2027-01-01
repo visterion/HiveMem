@@ -59,7 +59,7 @@ working image (compose pins the image name; earlier builds remain in the local i
 store under their image IDs).
 
 **Settings.** The shipped compose file passes only the variables listed under `environment` to the
-container. Any other `HIVEMEM_*` variable on these pages (OAuth, Access, instincts, summarizer, OCR,
+container. Any other `HIVEMEM_*` variable on these pages (OAuth, Access, summarizer, OCR,
 Queen, …) has to be added there; an entry in `.env` alone does nothing.
 
 **A server that should not build** pulls a pinned release tag (e.g. `9.51.0`) from GHCR —

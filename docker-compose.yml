@@ -141,6 +141,12 @@ services:
       # Optional, empty = off: text search configurations whose stop words the keyword signal ignores
       # (for example german,english). See documentation/tools.md.
       HIVEMEM_SEARCH_STOP_WORD_CONFIGS: ${HIVEMEM_SEARCH_STOP_WORD_CONFIGS:-}
+      # Default language of the web interface and the summaries: de or en.
+      HIVEMEM_LANGUAGE: ${HIVEMEM_LANGUAGE:-de}
+      # Learned working rules, see documentation/instincts.md.
+      HIVEMEM_INSTINCTS_ENABLED: ${HIVEMEM_INSTINCTS_ENABLED:-false}
+      # Place names for photos: sends their coordinates to OpenStreetMap. false stops it.
+      HIVEMEM_GEOCODING_ENABLED: ${HIVEMEM_GEOCODING_ENABLED:-true}
       HIVEMEM_ATTACHMENT_ENABLED: "true"
       SEAWEEDFS_S3_ENDPOINT: http://seaweedfs:8333
       SEAWEEDFS_S3_BUCKET: hivemem-attachments

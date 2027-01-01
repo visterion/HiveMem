@@ -34,6 +34,9 @@ longer.
 
 ## Trigger model
 
+Files that arrive through the upload page or the attachment API are stored as `pending`. The
+archivist only looks at committed cells, so such a cell has to be approved first.
+
 The archivist runs on two triggers:
 
 - **On-demand, right after enrichment settles.** A cell is "ready" once none

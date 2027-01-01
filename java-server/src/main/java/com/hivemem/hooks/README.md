@@ -3,7 +3,7 @@
 This package implements the `POST /hooks/context` endpoint.
 
 **Operator documentation** (setup, pipeline, configuration, output format, roadmap):
-→ [`documentation/hook/`](../../../../../../../../../documentation/hook/)
+→ [`documentation/hook/`](../../../../../../../documentation/hook/)
 
 ## Package Contents
 

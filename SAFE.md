@@ -62,7 +62,7 @@ write directly.
 
 | What | To whom | When | How to stop it |
 |---|---|---|---|
-| The exact GPS coordinates from a photo's EXIF data, and the server's IP address | `nominatim.openstreetmap.org` | A photo with coordinates is uploaded; attachments are on in the shipped `docker-compose.yml` | `HIVEMEM_GEOCODING_ENABLED=false` |
+| The exact GPS coordinates from a photo's EXIF data, and the server's IP address | `nominatim.openstreetmap.org` | A photo with coordinates is uploaded; attachments are on in the shipped `docker-compose.yml` | `HIVEMEM_GEOCODING_ENABLED=false` (in `.env` with the shipped `docker-compose.yml`; compose files up to 9.51.0 need it under `environment`) |
 | The browser's IP address and browser identification | Google Fonts (`fonts.googleapis.com` and the font host it names) | The web interface is opened | No setting; block the host in the browser or network, the interface then uses system fonts |
 | The embedding service's IP address and the name of the model | Hugging Face | First start of the embedding service, to download the model. No cell text is sent. | Put the model in place yourself and set `MODEL_PATH` |
 | The browser's IP address, to the hosts named in a mail | Senders of that mail | An HTML mail attachment with remote images is opened in the web interface | No setting |
