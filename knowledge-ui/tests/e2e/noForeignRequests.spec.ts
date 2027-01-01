@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 
 /** Everything the page asks another host for. The requests are answered here, none leaves the machine. */
@@ -47,14 +48,13 @@ const HTML = `<html><head><meta http-equiv="refresh" content="0;url=${H}/refresh
 <div style="background-image:url(${H}/style.png);height:9px"></div><video autoplay src="${H}/v.mp4" poster="${H}/poster.png"></video><audio autoplay src="${H}/a.mp3"></audio>
 <iframe src="${H}/frame"></iframe><object data="${H}/object"></object><embed src="${H}/embed"><svg><image href="${H}/svg.png" width="9" height="9"/></svg>
 <script>fetch("${H}/script")</script><a href="${H}/page">Link</a></body></html>`
-const MAIL = ['From: Alice <alice@example.com>', 'To: bob@example.com', 'Subject: Synthetic', 'MIME-Version: 1.0',
-  'Content-Type: multipart/related; boundary=b', '', '--b', 'Content-Type: text/html; charset=utf-8', '', HTML,
+const mailOf = (html: string) => ['From: Alice <alice@example.com>', 'To: bob@example.com', 'Subject: Synthetic', 'MIME-Version: 1.0',
+  'Content-Type: multipart/related; boundary=b', '', '--b', 'Content-Type: text/html; charset=utf-8', '', html,
   '--b', 'Content-Type: image/png', 'Content-ID: <logo@example.com>', 'Content-Transfer-Encoding: base64', '', PNG, '--b--'].join('\r\n')
 
-test('a mail asks nobody for anything until its images are loaded by keyboard', async ({ page, context }) => {
-  const asked = await watchForeign(page)
+async function openMail(page: Page, html: string) {
   await start(page, 'en')
-  await page.route('**/api/attachments/**', (route) => route.fulfill({ contentType: 'message/rfc822', body: MAIL }))
+  await page.route('**/api/attachments/**', (route) => route.fulfill({ contentType: 'message/rfc822', body: mailOf(html) }))
   // The sample data has no mail: one of its documents becomes one.
   await page.route('**/src/data/mock.ts*', async (route) => {
     const response = await route.fetch()
@@ -65,6 +65,11 @@ test('a mail asks nobody for anything until its images are loaded by keyboard', 
   })
   await page.goto('/scans?doc=doc-invoice-001')
   await page.getByRole('tab', { name: 'Email' }).click()
+}
+
+test('a mail asks nobody for anything until its images are loaded by keyboard', async ({ page, context }) => {
+  const asked = await watchForeign(page)
+  await openMail(page, HTML)
   const width = (selector: string) => page.frameLocator('.body-frame').locator(selector)
     .evaluate((i) => (i as HTMLImageElement).naturalWidth)
   await expect(page.frameLocator('.body-frame').getByRole('heading', { name: 'Hi' })).toBeVisible()
@@ -88,4 +93,47 @@ test('a mail asks nobody for anything until its images are loaded by keyboard', 
   await context.route(`${H}/page`, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Linked page</h1><script>document.title = "ran"</script>' }))
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.frameLocator('.body-frame').getByRole('link', { name: 'Link' }).click()])
   await expect(popup).toHaveTitle('ran') // the policy of the mail does not follow into the new tab
+})
+
+test('a mail opens no connection ahead of use, not even from hidden frames', async ({ page, browserName }) => {
+  // page.route sees requests only. Connections without a request show up at a real server.
+  let connections = 0
+  const server = createServer((socket) => {
+    connections++
+    socket.on('error', () => {})
+    socket.end()
+  })
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done) })
+  try {
+    const T = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const links = `<link rel=preconnect href=${T}><link rel=preconnect crossorigin href=${T}><link rel=prefetch href=${T}/p><link rel=dns-prefetch href=${T}>`
+    const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    const frame = (s: string) => `<iframe srcdoc="${escape(s)}"></iframe>`
+
+    // The server does notice what the mail must not do. (Firefox opens nothing for these links.)
+    await page.setContent(frame(links))
+    if (browserName !== 'firefox') await expect.poll(() => connections).toBeGreaterThan(0)
+    await page.goto('about:blank')
+    await page.waitForTimeout(1000)
+    connections = 0
+
+    const data = `data:text/html,${encodeURIComponent(links)}`
+    await openMail(page, `<h2>Hi</h2><img class="remote" src="${H}/open.png">${links}${frame(links)}${frame(frame(links))}
+      <object data="${data}">${links}</object><embed src="${data}"><iframe src="${data}"></iframe>
+      <svg><foreignObject>${links}</foreignObject></svg><math><annotation-xml encoding="text/html">${links}</annotation-xml></math>
+      <div><template shadowrootmode="open">${links}${frame(links)}</template></div><!-->${links}-->`)
+    const asked = await watchForeign(page)
+    const mail = page.frameLocator('.body-frame')
+    await expect(mail.getByRole('heading', { name: 'Hi' })).toBeVisible()
+    await page.waitForTimeout(2000)
+    expect(connections).toBe(0)
+
+    await page.getByRole('button', { name: 'Load images' }).click()
+    await expect.poll(() => mail.locator('.remote').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await page.waitForTimeout(2000)
+    expect(connections).toBe(0)
+    expect(asked).toEqual([`${H}/open.png`])
+  } finally {
+    server.close()
+  }
 })

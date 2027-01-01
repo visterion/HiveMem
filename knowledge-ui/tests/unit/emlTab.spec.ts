@@ -130,9 +130,50 @@ describe('pictures from the web in a mail', () => {
     expect(w.find('[data-test="eml-blocked"]').exists()).toBe(false)
   })
 
-  it('<link> has no effect, because the policy does not cover preconnect', () => {
-    const doc = mailDocument({ html: '<LINK rel=preconnect href=https://img.example.com><link\nrel=x>' }, 'dark', true)
-    expect(doc).not.toMatch(/<link/i)
+  it.each([
+    '<LINK rel=preconnect href=https://img.example.com>', '<link\nrel=preconnect href=https://img.example.com>', '<link/rel=preconnect href=https://img.example.com>',
+    '<iframe srcdoc="&lt;link rel=preconnect href=https://img.example.com&gt;"></iframe>',
+    '<IFRAME\tsrcdoc="&#60;iframe srcdoc=&quot;&amp;lt;link rel=preconnect href=https://img.example.com&amp;gt;&quot;&#62;"></IFRAME>',
+    '<iframe><link rel=preconnect href=https://img.example.com></iframe>',
+    '<object data="data:text/html,%3Clink rel=preconnect href=https://img.example.com%3E"></object>',
+    '<embed src="data:text/html,%3Clink rel=preconnect href=https://img.example.com%3E">',
+    '<frameset><frame src="data:text/html,x"></frameset>',
+    '<svg><foreignObject><link rel=preconnect href=https://img.example.com></foreignObject></svg>',
+    '<math><annotation-xml encoding="text/html"><link rel=preconnect href=https://img.example.com></annotation-xml></math>',
+    '<div><template shadowrootmode="open"><link rel=preconnect href=https://img.example.com></template></div>',
+    '<!--><link rel=preconnect href=https://img.example.com>-->', '<title><link rel=x></title>',
+    '<lin\0k rel=preconnect href=https://img.example.com><link" rel=preconnect href=https://img.example.com>',
+  ])('leaves no element that could open a connection in %j', (html) => {
+    for (const images of [false, true]) {
+      const doc = new DOMParser().parseFromString(mailDocument({ html }, 'dark', images), 'text/html')
+      const all = (root: ParentNode): Element[] => [...root.querySelectorAll('*')]
+        .flatMap((e) => [e, ...(e.localName === 'template' ? all((e as HTMLTemplateElement).content) : [])])
+      expect(all(doc).map((e) => e.localName).filter((n) => /^(link|i?frame|object|embed)$/.test(n))).toEqual([])
+    }
+  })
+
+  const logo = { contentId: '<logo@example.com>', mimeType: 'image/png', content: 'AAAA' }
+
+  it('a cid address becomes a picture in attributes and styles, not in the text', () => {
+    const doc = mailDocument({
+      html: `<p>see cid:logo@example.com</p><img src='cid:logo@example.com'><img src=cid:logo@example.com><td background="cid:logo@example.com">`
+        + `<b style="background:url(&quot;cid:logo@example.com&quot;)"></b><style>p{background:url( 'cid:logo@example.com')}</style>`,
+      attachments: [logo],
+    }, 'dark')
+    expect(doc).toContain('<p>see cid:logo@example.com</p>')
+    expect(doc.match(/cid:/g)).toHaveLength(1)
+    expect(doc.match(/data:image\/png;base64,AAAA/g)).toHaveLength(5)
+    expect(doc).toContain('url(&quot;data:image/png;base64,AAAA&quot;)')
+  })
+
+  it('a large picture named very often does not break the mail', () => {
+    const doc = mailDocument({
+      html: '<img src="cid:big">'.repeat(600) + '<p>End</p>',
+      attachments: [{ contentId: 'big', mimeType: 'image/png', content: 'A'.repeat(1_400_000) }],
+    }, 'dark')
+    expect(doc.length).toBeLessThan(51_000_000)
+    expect(doc).toContain('<img src="data:image/png;base64,AAAA')
+    expect(doc).toContain('<img src="cid:big"><p>End</p>')
   })
 })
 

@@ -22,6 +22,10 @@ describe('foreign hosts', () => {
     ['i.src=`https://unpkg.com/x.js`', 'unpkg.com'],
     ['fetch("//cdn.example.net/x")', 'cdn.example.net'],
     ['{"a":"https:\\/\\/cdn.example.net\\/x"}', 'cdn.example.net'],
+    ['fetch("http://192.0.2.10:8080/x")', '192.0.2.10'],
+    ['fetch("https://[2001:db8::1]/x")', '[2001:db8::1]'],
+    ['@import url(//192.0.2.10/a.css)', '192.0.2.10'],
+    ['fetch("https://www.w3.org@cdn.example.net/x")', 'cdn.example.net'],
     ['new WebSocket("wss://live.example.net")', 'live.example.net'],
   ])('finds %s', (text, host) => expect(foreignHosts(text)).toEqual([host]))
 
