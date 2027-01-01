@@ -32,8 +32,8 @@ the reader model alone; another reports 93 % for itself while third parties meas
 49 %. Retrieval-only headlines (for example 96.6 % `recall_any@5`) are computed with a fresh
 vector index per question, no LLM and none of the product's own code. No vendor compares
 itself with a plain vector store that uses the same embedding model. This README therefore
-does not rank HiveMem against any of them; the project README lists
-published figures with their sources [for orientation](../../README.md#how-this-relates-to-published-numbers).
+does not rank HiveMem against any of them; published figures are listed
+with their sources [for orientation](#how-this-relates-to-published-numbers).
 
 Two settings are worth keeping apart:
 
@@ -319,6 +319,33 @@ The dataset and the reader and judge prompt templates come from
 [LongMemEval](https://github.com/xiaowu0162/LongMemEval) (MIT License, Copyright (c) 2024
 Di Wu).
 
+## How this relates to published numbers
+
+Published LongMemEval figures are listed for orientation, each with its source. They cannot be ranked against each other or against HiveMem's figure: every publisher chooses its own answer model, judge and retrieval depth. HiveMem's per-question figure uses the same questions and haystacks (each question searched only within its own haystack of about 48 sessions, emulated with a tag filter on one store), but not the same models, judge or store.
+
+| System | Figure | What the figure is | Source |
+|---|---|---|---|
+| GPT-4o reading the whole history, no memory system | 60.6 % | answer accuracy | [LongMemEval paper, Fig. 3(b)](https://arxiv.org/html/2410.10813v2) |
+| Zep | 71.2 % | answer accuracy, GPT-4o | [Zep paper, Table 2](https://arxiv.org/html/2501.13956v1) |
+| Hindsight | 83.6 % / 91.4 % | answer accuracy, open-source 20B model / scaled-up backbone | [Hindsight paper](https://arxiv.org/abs/2512.12818) |
+| Mastra Observational Memory | 84.23 % / 94.87 % | answer accuracy, GPT-4o / gpt-5-mini | [Mastra research](https://mastra.ai/research/observational-memory) |
+| Mem0 | 94.4 | score stated on Mem0's own page; metric, model and setting not given there | [Mem0 research](https://mem0.ai/research) |
+| Supermemory | 97 % | "Recall@20 with aggregation", as the publisher labels it | [Supermemory research](https://supermemory.ai/research) |
+| MemPalace | 96.6 % | retrieval recall R@5, no LLM | [MemPalace benchmarks](https://github.com/MemPalace/mempalace/blob/main/benchmarks/BENCHMARKS.md) |
+| *Measured for this project: emulated per-question store, Claude reader and judge, not rank-comparable* | | | |
+| HiveMem | 85.2 % | answer accuracy, Claude Haiku 5.5, judged by Claude Sonnet 5.5 | [per-question setting](#per-question-setting-v9430-2026-11-15) |
+| BM25 only, no model | 96.8 % | `recall_any@5` | [per-question setting](#per-question-setting-v9430-2026-11-15) |
+| HiveMem search | 98.1 % | `recall_any@5` | [per-question setting](#per-question-setting-v9430-2026-11-15) |
+
+What can and cannot be read from this:
+
+- **Same questions and haystacks, different models.** HiveMem's 85.2 % is the share of all 500 questions answered correctly, with Claude Haiku 5.5 as reader and Claude Sonnet 5.5 as judge; the published answer-accuracy figures in this table whose judge is stated use GPT-4o as judge. The unweighted mean over the six question types, which Mastra reports as overall accuracy, is 88.1 % for HiveMem (abstention questions counted in their own type).
+- **The per-question store is emulated.** All sessions stay in one store and the search is restricted to the question's haystack with a tag filter; the [per-question setting](#per-question-setting-v9430-2026-11-15) lists what that changes.
+- **Retrieval in this setting is close to saturated for `recall_any@5`.** HiveMem's search reaches 98.1 % (86.8 % `recall_all@5`); plain BM25 without any model reaches 96.8 % (83.2 %). With the evidence sessions handed to the reader, 47 more questions are answered correctly and 5 fewer, so retrieval still costs about 8 points of answer accuracy.
+- **The reader model moves answer accuracy by itself.** Mastra reports 84.23 % and 94.87 % for the same memory with two answer models.
+
+Published figures as read from the linked pages on 2026-11-15.
+
 ## Results
 
 Recorded: two full runs on the shared corpus, the
@@ -451,7 +478,8 @@ Paired comparison of answer correctness against the arms of the baseline run:
    (0.031 to 0.157) stay low, and no arm gets all gold documents into the top five for any of
    the 71 questions with three or more gold documents.
 5. The `hivemem` latency falls to p50 582 ms, p95 821 ms, max 1,134 ms (baseline 825, 2,933
-   and 8,353 ms), measured on the same development machine; machine load was not controlled.
+   and 8,353 ms), measured on the same development machine, on the CPU and including the embedding of
+   the query; machine load was not controlled.
 6. Of the 30 abstention questions 21 are answered correctly (baseline 22).
 
 #### Limits of this run

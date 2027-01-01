@@ -45,7 +45,7 @@ Search, Scans, Photos and Upload; the rest is behind **More**.
 | **Search** | `/` | The start page. Without a query it lists the 20 newest cells. A query shows up to 50 hits with title, matching passage, realm, type, date and, where known, page number. Filter by realm, type and tag; sort by relevance, date or title. |
 | **Scans** | `/scans` | Documents from the realm `documents`, as a grid or a list. Approved ones first; pending and rejected ones are one click away. Filter by correspondent, tag, year and type, keep a filter as a saved view, and tag, move, approve or reject several at once. |
 | **Photos** | `/photos` | All images by date. A photo opens large with camera, resolution, place, size and date, a link to the map, and **Show in graph**. |
-| **Upload** | `/upload` | PDF files and images, by choosing, by dropping them anywhere in the window, or from the camera. Up to 100 MB per file. Uploads land in the realm `inbox`, where the [archivist](archivist.md) files them if it is switched on. Needs [attachment storage](operations.md#attachment-storage-seaweedfs). |
+| **Upload** | `/upload` | PDF files and images, by choosing, by dropping them anywhere in the window, or from the camera. Up to 100 MB per file. Uploads land in the realm `inbox` and wait there as pending cells until an admin accepts them on the Queen page. The [archivist](archivist.md), if it is switched on, then files them. Needs [attachment storage](operations.md#attachment-storage-seaweedfs). |
 | **Realms** | `/realms` | Every realm with its number of cells. A click opens the search filtered to it. |
 | **Graph** | `/graph` | The [3D graph](#the-3d-graph). |
 | **Hive** | `/hive` | The 500 newest cells as a flat map: realms are large combs, types and cells sit inside them. Drag and zoom; a tap moves to a cell, a double tap opens it. |
@@ -169,6 +169,7 @@ still sign in first. Pictures and files of the sample data are not included.
 
 - A current Chrome, Edge, Firefox or Safari. The 3D graph needs WebGL 2; everything else works without it.
 - The page loads its fonts from Google Fonts. Without access to them it uses the fonts of the system. Nothing else
-  comes from outside, except pictures in HTML emails you open and the map you follow a link to.
+  comes from outside, except pictures in HTML emails you open and the map you follow a link to. All connections to the outside:
+  [SAFE.md](../SAFE.md#3-bounded-scope).
 - The server looks up place names for photos that carry GPS coordinates. By default it asks the public Nominatim service of
   OpenStreetMap; `HIVEMEM_GEOCODING_ENABLED=false` switches that off.
