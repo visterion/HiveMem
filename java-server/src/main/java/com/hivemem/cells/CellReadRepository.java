@@ -548,7 +548,7 @@ public class CellReadRepository {
         return result;
     }
 
-    private static String deriveTitle(String summary, String content) {
+    static String deriveTitle(String summary, String content) {
         if (summary != null && !summary.isBlank()) {
             String firstLine = summary.strip().split("\\R", 2)[0];
             return firstLine.length() > 80 ? firstLine.substring(0, 80) : firstLine;

@@ -112,8 +112,9 @@ committed-write bypass without breaking peer sync.
 
 A realm-scoped human principal (an Access-mapped row with `read_realms`/`write_realms` set) is
 confined to `/api/tools/call` — the only place realm enforcement happens for humans — and gets
-`403` on every other `/api` path (`/api/gui/stream`, `/api/attachments`, …), mirroring the
-existing bearer-side restriction that confines realm-scoped tokens to `/mcp`.
+`403` on every other `/api` path, mirroring the existing bearer-side restriction that confines
+realm-scoped tokens to `/mcp`. This matters because some of those paths have no realm filter at
+all: `/api/gui/stream`, `/api/gui/graph`, `/api/gui/graph/cells` and `/api/attachments`.
 
 ## Roles
 

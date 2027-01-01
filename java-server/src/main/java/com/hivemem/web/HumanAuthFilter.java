@@ -147,8 +147,8 @@ public class HumanAuthFilter extends OncePerRequestFilter {
         if (principal.isPresent()) {
             // Mirror of AuthFilter:162-165, which only guards the bearer path: a
             // realm-scoped principal may only use /api/tools/call, where ToolCallDispatcher
-            // enforces the ACL. /api/gui/stream and /api/attachments have no realm filter
-            // at all, so anything else is denied.
+            // enforces the ACL. /api/gui/stream, /api/gui/graph, /api/gui/graph/cells and
+            // /api/attachments have no realm filter at all, so anything else is denied.
             if (principal.get().isRealmScoped() && !path.equals("/api/tools/call")) {
                 logRealmScopeDenial(request);
                 response.sendError(HttpServletResponse.SC_FORBIDDEN);

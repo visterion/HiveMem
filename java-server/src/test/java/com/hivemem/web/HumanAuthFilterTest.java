@@ -147,6 +147,36 @@ class HumanAuthFilterTest {
     }
 
     @Test
+    void realmScopedHumanGetsNoGraph() throws Exception {
+        MockHttpSession session = realmScopedSession();
+
+        for (String path : new String[] {"/api/gui/graph", "/api/gui/graph/cells"}) {
+            mockMvc.perform(get(path).session(session))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void unscopedReaderGetsTheGraph() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(LoginController.SESSION_TOKEN_KEY, tokenService.createToken(
+                "human-auth-filter-test-reader", AuthRole.READER, null, null, null));
+
+        for (String path : new String[] {"/api/gui/graph", "/api/gui/graph/cells"}) {
+            mockMvc.perform(get(path).session(session))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void graphWithoutSessionIs401() throws Exception {
+        for (String path : new String[] {"/api/gui/graph", "/api/gui/graph/cells"}) {
+            mockMvc.perform(get(path))
+                    .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
     void hookTokenSessionYieldsNoPrincipalOnApi() throws Exception {
         String plaintext = tokenService.createToken(
                 "human-auth-filter-test-hook", AuthRole.HOOK, null, null, null);

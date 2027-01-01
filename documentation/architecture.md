@@ -312,6 +312,49 @@ Once an alias is registered, subject resolution runs on both sides of the KG API
 
 **Limitation:** the `kg_entity` alias registry itself is not propagated via the op-log/sync stream — only the resulting fact invalidate/add ops from `kg_alias`'s retro-migration are synced. On a multi-instance deployment, a peer whose registry hasn't been separately synced would not canonicalize its own new writes through that alias. Current production is single-instance, so this is a known follow-up rather than an active bug.
 
+## Web UI graph data
+
+The 3D graph of the web UI reads two read-only endpoints. Both need a human principal and have no
+realm filter (see [auth.md](auth.md#which-paths-use-which-authentication)).
+
+`GET /api/gui/graph` returns a balanced selection instead of every cell:
+
+- `realms`: `name` (may be `null`), `cell_count` (true total of active cells) and `shown`, ordered
+  by `cell_count` descending, then name. The `null` realm comes last only among realms of equal
+  size.
+- `cells`: `id`, `realm`, `signal`, `topic`, `title`, `importance`, `degree`, grouped in realm order.
+- `tunnels`: `[fromIndex, toIndex, relation]` with positions in `cells`; only links whose both ends
+  are delivered. Parallel links between two cells are each delivered.
+
+At most 169 cells per realm are selected: up to 127 ranked by having a link into another realm,
+then degree, importance (`null` last), newest and id, followed by the 42 newest of the rest.
+`degree` counts only links whose both ends are active cells; parallel links each count. Links from a
+cell to itself are neither counted nor delivered.
+
+`GET /api/gui/graph/cells?ids=a,b` returns `cells` with the same fields for up to 100 distinct ids,
+in request order and without duplicates. Unknown and inactive ids are left out; a missing or empty
+`ids` gives an empty list; a malformed id or more than 100 distinct ids is answered with `400`.
+
+### The `/graph` page
+
+`GraphRoute.vue` shows one of two views of the memory:
+
+- **3D view** (default): `HiveStage.vue` owns the canvas and feeds the three.js scene in
+  `src/graph/hive/` from the `hiveGraph` store. three.js is loaded only when the page is opened. The
+  stage is always dark; panel, search and buttons on it follow the theme.
+- **Calm view**: the 2D force graph of `ForceGraphBridge.vue`, fed by `/api/gui/stream`. The choice is
+  kept in the browser (`hivemem_prefs`, `graphView`). If WebGL 2 is missing or the 3D view cannot
+  start, the calm view opens for that visit with a note, and the stored choice stays.
+
+If only the download of the 3D code fails, the page says so and offers a retry instead. The selection
+is fetched again when the page is entered and the data is older than five minutes; the picture stays
+until the new data is there.
+
+Cells outside the selection (search hits, neighbours, a cell opened with "Show in graph") are fetched
+through `/api/gui/graph/cells` and docked with a dashed rim at the plate of their realm until they are
+no longer needed. The search field on the stage uses the `search` tool with at most 30 hits. Full
+screen hides the navigation inside the app; it does not use the browser's full-screen mode.
+
 ## Security & Capability Matrix
 
 Every HiveMem tool is mapped to a specific role to ensure least privilege. Write operations (excluding agents) and admin functions are protected by RBAC.
