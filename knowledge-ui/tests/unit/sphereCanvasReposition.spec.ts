@@ -5,7 +5,8 @@ import { useCanvasStore } from '../../src/stores/canvas'
 import { useCellStore } from '../../src/stores/cell'
 import { usePrefsStore } from '../../src/stores/prefs'
 import { i18n } from '../../src/i18n'
-import { COMB_FILL } from '../../src/composables/comb'
+import { COMB_APOTHEM, OPEN_APOTHEM } from '../../src/composables/comb'
+import { combNorm } from '../../src/composables/combLayout'
 import type { Cell, Realm } from '../../src/api/types'
 
 // SphereCanvas draws through pixi.js (WebGL), which doesn't run in happy-dom.
@@ -78,8 +79,11 @@ vi.mock('pixi.js', () => {
 })
 
 vi.mock('../../src/components/canvas/textures', () => ({
-  realmTexture: (hex: string) => ({ hex }),
-  cellTexture: (hex: string) => ({ hex }),
+  createCombTextures: () => ({
+    open: (hex: string, theme: string) => ({ hex, theme }),
+    lit: (hex: string, theme: string) => ({ hex, theme }),
+    release: () => {},
+  }),
 }))
 vi.mock('../../src/components/canvas/filters', () => ({
   focusFilter: () => ({}),
@@ -211,14 +215,14 @@ describe('SphereCanvas — theme', () => {
     const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
     const sprites = () => ['realm', 'signal', 'cell'].map(kind => allSprites(kind)[0] as any)
-    const colours = () => { const [realm, signal, cell] = sprites(); return [realm, signal, cell].map(s => s.texture.hex) }
+    const colours = () => { const [realm, signal, cell] = sprites(); return [realm, signal, cell].map(s => `${s.texture.hex} ${s.texture.theme}`) }
     const before = sprites()
-    expect(colours()).toEqual(['#FF9E0D', '#FF9E0D', '#FF9E0D'])
+    expect(colours()).toEqual(Array(3).fill('#FF9E0D dark'))
 
     usePrefsStore().setTheme('light')
     await flushPromises()
 
-    expect(colours()).toEqual(['#B86A00', '#B86A00', '#B86A00'])
+    expect(colours()).toEqual(Array(3).fill('#B86A00 light'))
     sprites().forEach((s, i) => expect(s).toBe(before[i]))
     w.unmount()
   })
@@ -227,19 +231,63 @@ describe('SphereCanvas — theme', () => {
 describe('SphereCanvas — combs', () => {
   beforeEach(() => { setActivePinia(createPinia()); allApplications.length = 0; allContainers.length = 0 })
 
-  it('keeps the signal combs of a full realm beside each other instead of on top of each other', async () => {
+  const SIGNALS = ['facts', 'events', 'discoveries', 'preferences', 'advice']
+  // 500 cells in 10 realms, 380 of them in one; `skewed`: 84 % of a realm's cells in one signal.
+  function fill(skewed: boolean) {
     const canvas = useCanvasStore()
-    const signals = ['facts', 'events', 'discoveries', 'preferences', 'advice']
-    canvas.realms = [makeRealm('legal', 500)]
-    canvas.cells = Array.from({ length: 500 }, (_, i) => ({ ...makeCell(`c${i}`, 'legal'), signal: signals[i % 5] as Cell['signal'] }))
+    const counts = [380, 30, 25, 20, 15, 10, 8, 6, 4, 2]
+    canvas.realms = counts.map((n, i) => ({ name: `realm-${i}`, cell_count: n, signals: [] }))
+    canvas.cells = counts.flatMap((n, r) => Array.from({ length: n }, (_, i) => ({
+      ...makeCell(`r${r}c${i}`, `realm-${r}`), importance: 1 + i % 5,
+      signal: SIGNALS[skewed && i < n * 0.84 ? 0 : i % 5] as Cell['signal'],
+    })))
     canvas.loaded = true
+  }
+
+  it.each([['evenly spread', false], ['84 % in one signal', true]])('keeps every cell inside the rims and uncovered: %s', async (_name, skewed) => {
+    fill(skewed)
     const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
     await flushPromises()
-    const combs = allSprites('signal') as any[]
-    expect(combs).toHaveLength(5)
-    for (const a of combs) for (const b of combs) if (a !== b) {
-      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.width * COMB_FILL * 0.866 - 0.01)
+    const realms = new Map((allSprites('realm') as any[]).map(s => [s._name, s]))
+    const signals = allSprites('signal') as any[]
+    const cells = allSprites('cell') as any[]
+    expect(cells).toHaveLength(500)
+    const inside = (s: any, size: number, outer: any) =>
+      combNorm(s.x - outer.x, s.y - outer.y) + size * COMB_APOTHEM <= outer.width * OPEN_APOTHEM + 0.01
+    for (const s of signals) expect(inside(s, s.width, realms.get(s._key.split('|')[0])), s._key).toBe(true)
+    for (const c of cells) expect(signals.some(s => inside(c, c._size, s)), c._cellId).toBe(true)
+    // Nothing overlaps, so every cell can be seen and hit on its whole face.
+    for (const group of [signals.map(s => ({ x: s.x, y: s.y, size: s.width })), cells.map(c => ({ x: c.x, y: c.y, size: c._size }))]) {
+      group.forEach((a, i) => { for (const b of group.slice(i + 1)) {
+        if (combNorm(a.x - b.x, a.y - b.y) < (a.size + b.size) * COMB_APOTHEM - 0.01) throw new Error(`${JSON.stringify(a)} overlaps ${JSON.stringify(b)}`)
+      } })
     }
+    // A tap in the corner of a cell's square picture belongs to the neighbour.
+    expect(cells[0].hitArea.contains(0, 0)).toBe(true)
+    expect(cells[0].hitArea.contains(60, 0)).toBe(false)
+    w.unmount()
+  })
+
+  it('shows the signal combs on a phone from the first frame on, and still after a touch', async () => {
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    allApplications[0].screen = { width: 393, height: 736 }
+    fill(false)
+    await flushPromises()
+    expect(worldOf(allApplications[0]).scale.x).toBeLessThan(0.6)
+    const visible = () => (allSprites('signal') as any[]).map(s => s.visible)
+    expect(new Set(visible())).toEqual(new Set([true]))
+    allApplications[0].canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, cancelable: true }))
+    expect(new Set(visible())).toEqual(new Set([true]))
+    w.unmount()
+  })
+
+  it('leaves signals and cells out together, also from the first frame on, where they would be specks', async () => {
+    const w = mount(SphereCanvas, { global: { plugins: [i18n] } })
+    allApplications[0].screen = { width: 200, height: 240 }
+    fill(false)
+    await flushPromises()
+    expect(worldOf(allApplications[0]).scale.x).toBeLessThan(0.3)
+    expect(new Set([...allSprites('signal'), ...allSprites('cell')].map((s: any) => s.visible))).toEqual(new Set([false]))
     w.unmount()
   })
 

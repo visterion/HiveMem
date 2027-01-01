@@ -18,9 +18,16 @@ export const COMB_INK = '#1C0F00'
 export const COMB_LEAN = 0.2
 /** Share of a canvas sprite that the comb takes up; the rest is for its glow. */
 export const COMB_FILL = 0.9
+/** Distance from the middle to a side, as a share of a sprite's size: the whole comb; the face of an open one. */
+export const COMB_APOTHEM = COMB_FILL / 2 * Math.sqrt(3) / 2
+/** Side of a cell's picture in pixels. */
+export const CELL_PX = 128
+export const OPEN_APOTHEM = COMB_APOTHEM * 0.85
 
 /** Outer edge, rim, wall, face. An open comb is drawn far bigger, so its rim is thinner in proportion. */
 const RADII = [1, 0.95, 0.82, 0.765]
+/** On the light page the outer edge is a dark contour, wide enough to show on the smallest cell. */
+const LIGHT_RADII = [1, 0.89, 0.81, 0.765]
 const OPEN_RADII = [1, 0.967, 0.885, 0.85]
 
 const NIGHT = '#0A0B24', WARM = '#FFF4DC'
@@ -35,29 +42,31 @@ const mix = (a: string, b: string, share: number) => {
 /** The tones of the light theme are dark enough for text; light shining through brings them up. */
 const glowing = (tone: string, theme: Theme) => {
   if (theme === 'dark') return tone
-  const c = rgb(tone), gain = Math.max(1, 240 / Math.max(...c))
+  const c = rgb(tone), gain = Math.max(1, 225 / Math.max(...c))
   return toHex(c.map((v) => v * gain))
 }
 
 function face(kind: CombKind, tone: string, theme: Theme): Stop[] {
   const t = glowing(tone, theme)
   if (kind === 'lit') {
-    const light = theme === 'dark' ? [0.68, 0.3, 0.08] : [0.74, 0.42, 0.22]
+    const light = theme === 'dark' ? [0.68, 0.3, 0.08] : [0.5, 0.32, 0.24]
     return [[0, mix(t, WARM, light[0])], [0.3, mix(t, WARM, light[1])], [0.64, mix(t, WARM, light[2])], [1, theme === 'dark' ? mix(t, NIGHT, 0.5) : tone]]
   }
   return theme === 'dark'
     ? [[0, mix(t, NIGHT, 0.55)], [0.5, mix(t, NIGHT, 0.76)], [1, mix(t, NIGHT, 0.9)]]
-    : [[0, mix(t, '#FFFFFF', 0.88)], [0.5, mix(t, '#FFF8EC', 0.76)], [1, mix(t, '#FFE9C6', 0.55)]]
+    : [[0, mix(t, '#FFFFFF', 0.88)], [0.5, mix(t, '#FFF8EC', 0.76)], [1, mix(t, '#FFE9C6', 0.66)]]
 }
 
 export function combLayers(kind: CombKind, tone: string, theme: Theme): CombLayer[] {
   const metal = (color: string) => mix(color, glowing(tone, theme), 0.16)
   const rim: Stop[][] = [
-    [[0, metal('#FFF3D2')], [0.5, metal('#F0A63A')], [1, metal('#5E3200')]], // outer edge
+    kind === 'lit' && theme === 'light'
+      ? [[0, metal('#8E4C00')], [0.5, metal('#7A4000')], [1, metal('#5E3200')]]
+      : [[0, metal('#FFF3D2')], [0.5, metal('#F0A63A')], [1, metal('#5E3200')]], // outer edge
     [[0, metal('#FFCB66')], [0.45, metal('#DB8C1C')], [1, metal('#8A4E06')]], // rim
     [[0, metal('#4A2600')], [0.5, metal('#8C5410')], [1, metal('#FFD07A')]], // wall: its lower side faces the light
   ]
-  const radii = kind === 'open' ? OPEN_RADII : RADII
+  const radii = kind === 'open' ? OPEN_RADII : theme === 'light' ? LIGHT_RADII : RADII
   return [...rim, face(kind, tone, theme)].map((stops, i) => ({ radius: radii[i], stops }))
 }
 

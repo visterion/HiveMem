@@ -30,31 +30,3 @@ export function honeycombPositions(names: string[], view: { width: number; heigh
   })
   return out
 }
-
-export function poissonDiskCells(
-  count: number,
-  spec: { x: number; y: number; r: number; minDist: number; seed: string }
-): Point[] {
-  const rng = seededRng(spec.seed)
-  const points: Point[] = []
-  const attemptsMax = count * 30
-  for (let tries = 0; tries < attemptsMax && points.length < count; tries++) {
-    const a = rng() * Math.PI * 2
-    const d = Math.sqrt(rng()) * spec.r
-    const p = { x: spec.x + Math.cos(a) * d, y: spec.y + Math.sin(a) * d }
-    let ok = true
-    for (const q of points) { if (Math.hypot(p.x - q.x, p.y - q.y) < spec.minDist) { ok = false; break } }
-    if (ok) points.push(p)
-  }
-  while (points.length < count) points.push({ x: spec.x, y: spec.y })
-  return points
-}
-
-function seededRng(seed: string) {
-  let h = 2166136261
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
-  return () => {
-    h ^= h << 13; h ^= h >>> 17; h ^= h << 5
-    return ((h >>> 0) % 1e9) / 1e9
-  }
-}

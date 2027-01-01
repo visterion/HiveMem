@@ -1,12 +1,8 @@
 import { Texture } from 'pixi.js'
 import type { Theme } from '../../stores/prefs'
-import { combCorners, combLayers, COMB_FILL, COMB_LEAN, type CombKind } from '../../composables/comb'
-
-const cache = new Map<string, Texture>()
+import { combCorners, combLayers, CELL_PX, COMB_FILL, COMB_LEAN, type CombKind } from '../../composables/comb'
 
 function combTexture(kind: CombKind, hex: string, theme: Theme, size: number): Texture {
-  const key = `${kind}:${hex}:${theme}`
-  const cached = cache.get(key); if (cached) return cached
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
   const ctx = canvas.getContext('2d')!
@@ -27,8 +23,7 @@ function combTexture(kind: CombKind, hex: string, theme: Theme, size: number): T
   })
   if (kind === 'open') drawFloor(ctx, hex, theme, scale)
   // Small combs are shown far below this size: without mipmaps their rims flicker.
-  const tex = Texture.from({ resource: canvas, autoGenerateMipmaps: true })
-  cache.set(key, tex); return tex
+  return Texture.from({ resource: canvas, autoGenerateMipmaps: true }, true)
 }
 
 /** Empty combs on the floor of an open one, strongest at its edge: the middle belongs to the cells. */
@@ -48,19 +43,34 @@ function drawFloor(ctx: CanvasRenderingContext2D, hex: string, theme: Theme, sca
     const g = ctx.createLinearGradient(x, y - r, x, y + r)
     g.addColorStop(0, theme === 'dark' ? '#000000' : hex)
     g.addColorStop(1, theme === 'dark' ? `${hex}a0` : '#FFFFFF')
-    ctx.globalAlpha = (theme === 'dark' ? 0.14 : 0.1) + 0.3 * Math.min(1, Math.hypot(x, y) / scale) ** 2
+    ctx.globalAlpha = (theme === 'dark' ? 0.14 : 0.08) + (theme === 'dark' ? 0.3 : 0.18) * Math.min(1, Math.hypot(x, y) / scale) ** 2
     ctx.strokeStyle = g
     trace(r * 0.88, x, y); ctx.stroke()
   }
   ctx.restore()
 }
 
-/** Comb of a realm or a signal (#rrggbb), dim inside so that the cells in it stand out. */
-export function realmTexture(hex: string, theme: Theme): Texture {
-  return combTexture('open', hex, theme, 768)
-}
-
-/** Lit comb of a cell in the colour of its realm (#rrggbb). */
-export function cellTexture(hex: string, theme: Theme): Texture {
-  return combTexture('lit', hex, theme, 128)
+/** The comb pictures of one canvas, each drawn once per colour and theme until it is released. */
+export function createCombTextures() {
+  const cache = new Map<string, { theme: Theme; texture: Texture }>()
+  const get = (kind: CombKind, hex: string, theme: Theme, size: number) => {
+    const key = `${kind}:${hex}:${theme}`
+    let entry = cache.get(key)
+    if (!entry) cache.set(key, entry = { theme, texture: combTexture(kind, hex, theme, size) })
+    return entry.texture
+  }
+  return {
+    /** Comb of a realm or a signal (#rrggbb), dim inside so that the cells in it stand out. */
+    open: (hex: string, theme: Theme) => get('open', hex, theme, 512),
+    /** Lit comb of a cell in the colour of its realm (#rrggbb). */
+    lit: (hex: string, theme: Theme) => get('lit', hex, theme, CELL_PX),
+    /** Frees the pictures and the canvases they came from; no sprite may still use them. */
+    release(keep?: Theme) {
+      for (const [key, { theme, texture }] of cache) {
+        if (theme === keep) continue
+        texture.destroy(true)
+        cache.delete(key)
+      }
+    },
+  }
 }

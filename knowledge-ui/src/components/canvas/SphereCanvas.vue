@@ -2,14 +2,15 @@
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Application, Container, Sprite, Graphics, Text, TextStyle } from 'pixi.js'
-import { realmTexture, cellTexture } from './textures'
+import { createCombTextures } from './textures'
 import { focusFilter, hoverFilter, focusRing } from './filters'
 import { useCanvasStore } from '../../stores/canvas'
 import { useHiveGraphStore } from '../../stores/hiveGraph'
 import { useReaderStore } from '../../stores/reader'
 import { usePrefsStore } from '../../stores/prefs'
-import { honeycombPositions, PITCH_X, poissonDiskCells } from '../../composables/layout'
-import { COMB_FILL } from '../../composables/comb'
+import { honeycombPositions, PITCH_X } from '../../composables/layout'
+import { combNorm, fillComb, packCombs } from '../../composables/combLayout'
+import { CELL_PX, COMB_APOTHEM, OPEN_APOTHEM } from '../../composables/comb'
 import { cssToken } from '../../composables/cssToken'
 import { colorForRealm } from '../../graph/colors'
 import { cellVisibleAt } from '../../composables/lod'
@@ -55,6 +56,11 @@ let didInitialFit = false
 // Zooming out stops a little beyond the view that shows everything.
 let minZoom = 0.15
 const SIGNAL_LABEL_ZOOM = 1.6
+// Distance at which the biggest cells (importance 5) stand side by side.
+const MAX_CELL_PITCH = 15
+const textures = createCombTextures()
+// A tap counts on the comb itself: the square pictures of neighbours overlap.
+const cellHitArea = { contains: (x: number, y: number) => combNorm(x, y) <= CELL_PX * COMB_APOTHEM }
 // True once the user changes the camera themselves (wheel/pan/pinch). The
 // initial fit must never clobber a user transform — even when store data
 // arrives only after the user has already started interacting.
@@ -73,13 +79,13 @@ function applyTransform() {
       if (s._kind === 'cell') {
         let vis = cellVisibleAt(zoom)
         if (vis) {
-          const r = Math.max(s.width, s.height)
+          const r = s._size
           vis = s.x + r > viewLeft && s.x - r < viewRight
              && s.y + r > viewTop  && s.y - r < viewBottom
         }
         s.visible = vis
       } else if (s._kind === 'signal') {
-        s.visible = zoom >= 0.7
+        s.visible = cellVisibleAt(zoom)
       } else if (s._at) {
         placeLabel(s)
       }
@@ -243,25 +249,27 @@ onBeforeUnmount(() => {
   cleanup?.(); cleanup = null
   if (app) destroyApp(app)
   app = null; world = null
+  textures.release()
 })
 
 function destroyApp(a: Application) {
   a.destroy(true, { children: true, texture: false })
 }
 
+// The size comes from `_size`, which a new layout may change on the way.
 function animateSpawn(sprite: any) {
-  const targetScale = sprite.scale.x
-  sprite.scale.set(0.01)
+  sprite._spawning = true
+  sprite.width = sprite.height = sprite._size * 0.01
   sprite.alpha = 0
   const startT = performance.now()
   const tick = (t: number) => {
     if (!alive || sprite.destroyed) return
     const k = Math.min(1, (t - startT) / 520)
     const e = 1 - Math.pow(1 - k, 3)
-    sprite.scale.set(targetScale * e * (1 + 0.25 * Math.sin(k * Math.PI)))
+    sprite.width = sprite.height = sprite._size * (k < 1 ? e * (1 + 0.25 * Math.sin(k * Math.PI)) : 1)
     sprite.alpha = e
     if (k < 1) requestAnimationFrame(tick)
-    else { sprite.scale.set(targetScale); sprite.alpha = 1 }
+    else sprite._spawning = false
   }
   requestAnimationFrame(tick)
 }
@@ -347,11 +355,10 @@ function render() {
     }
   }
 
-  // 3. Signal sub-centers + deterministic cell positions. Poisson with a fixed
-  // seed gives the same first-N points regardless of how large N grows, so
-  // earlier cells stay put as the signal's group fills up.
-  const signalPos = new Map<string, { x: number; y: number; realm: string; name: string; room: number }>()
-  const cellPos = new Map<string, { x: number; y: number }>()
+  // 3. Signals and cells: honeycombs inside honeycombs, room by number of cells.
+  // Deterministic, so the same cells always give the same picture.
+  const signalPos = new Map<string, { x: number; y: number; realm: string; name: string; size: number }>()
+  const cellPos = new Map<string, { x: number; y: number; size: number }>()
   for (const r0 of canvasStore.realms) {
     const p = realmPos.get(r0.name); if (!p) continue
     const sm = cellsByRealmSignal.get(r0.name)
@@ -362,23 +369,19 @@ function render() {
     const signalsFromCells = sm ? Array.from(sm.keys()) : []
     const allSignals = Array.from(new Set([...signalsFromMetadata, ...signalsFromCells]))
         .sort((a, b) => a.localeCompare(b))
-    const ringR = allSignals.length > 1 ? Math.max(36, (realmSize.get(r0.name) ?? 120) * 0.22) : 0
-    // Size at which the combs of the ring touch each other without covering one another.
-    const between = ringR ? 2 * ringR * Math.sin(Math.PI / allSignals.length) : Infinity
-    const room = Math.min((realmSize.get(r0.name) ?? 110) * 0.4, between / (COMB_FILL * 0.866))
+    const counts = allSignals.map(name => sm?.get(name)?.length ?? 0)
+    // Everything lies inside the rim: signals in the realm's comb, cells in the signal's.
+    const combs = packCombs(counts, (realmSize.get(r0.name) ?? 110) * OPEN_APOTHEM * 0.98)
     allSignals.forEach((sigName, i) => {
-      const angle = (i / allSignals.length) * Math.PI * 2 - Math.PI / 2
-      const sx = p.x + Math.cos(angle) * ringR
-      const sy = p.y + Math.sin(angle) * ringR
-      const key = r0.name + '|' + sigName
-      signalPos.set(key, { x: sx, y: sy, realm: r0.name, name: sigName, room })
+      const comb = combs[i]
+      const sx = p.x + comb.x, sy = p.y + comb.y
+      const size = comb.apothem * 0.97 / COMB_APOTHEM
+      signalPos.set(r0.name + '|' + sigName, { x: sx, y: sy, realm: r0.name, name: sigName, size })
       const group = sm?.get(sigName) ?? []
-      if (!group.length) return
-      // Spread over the comb by number: a fixed small radius piles hundreds of cells into one blob.
-      const size = realmSize.get(r0.name) ?? 110
-      const r = Math.min(size * (ringR ? 0.24 : 0.4), Math.max(18, 7 * Math.sqrt(group.length)))
-      const pts = poissonDiskCells(group.length, { x: sx, y: sy, r, minDist: r * 1.2 / Math.sqrt(group.length), seed: key })
-      group.forEach((c, idx) => cellPos.set(c.id, pts[idx]))
+      const { points, pitch } = fillComb(group.length, size * OPEN_APOTHEM * 0.96, MAX_CELL_PITCH)
+      // Side by side, so that no cell covers another; with room to spare, importance shows in the size.
+      const fits = pitch * 0.97 / (2 * COMB_APOTHEM)
+      group.forEach((c, k) => cellPos.set(c.id, { x: sx + points[k].x, y: sy + points[k].y, size: Math.min(9 + c.importance * 2, fits) }))
     })
   }
 
@@ -393,7 +396,7 @@ function render() {
     const s = child as any
     if (s._kind !== 'realm') continue
     const p = realmPos.get(s._name)
-    if (p) { s.x = p.x; s.y = p.y }
+    if (p) { s.x = p.x; s.y = p.y; s.width = s.height = realmSize.get(s._name) ?? 110 }
   }
   for (const child of labelLayer.children) {
     const s = child as any
@@ -414,20 +417,20 @@ function render() {
     const s = child as any
     if (s._kind !== 'signal') continue
     const sp = signalPos.get(s._key)
-    if (sp) { s.x = sp.x; s.y = sp.y }
+    if (sp) { s.x = sp.x; s.y = sp.y; s.width = s.height = sp.size }
   }
   for (const child of cellLayer.children) {
     const s = child as any
     if (s._kind !== 'cell') continue
     const pt = cellPos.get(s._cellId)
-    if (pt) { s.x = pt.x; s.y = pt.y }
+    if (pt) { s.x = pt.x; s.y = pt.y; s._size = pt.size; if (!s._spawning) s.width = s.height = pt.size }
   }
 
   // 4. Add realm sprites + labels once.
   canvasStore.realms.forEach(r => {
     const p = realmPos.get(r.name); if (!p) return
     if (!renderedRealmNames.has(r.name)) {
-      const s: any = new Sprite(realmTexture(colorForRealm(r.name, prefs.theme), prefs.theme))
+      const s: any = new Sprite(textures.open(colorForRealm(r.name, prefs.theme), prefs.theme))
       s.anchor.set(0.5)
       s.width = s.height = realmSize.get(r.name) ?? 140
       s.x = p.x; s.y = p.y
@@ -446,9 +449,9 @@ function render() {
   // 5. Signal halos + labels — added once per signal.
   signalPos.forEach((sp, key) => {
     if (!renderedSignalKeys.has(key)) {
-      const halo: any = new Sprite(realmTexture(colorForRealm(sp.realm, prefs.theme), prefs.theme))
+      const halo: any = new Sprite(textures.open(colorForRealm(sp.realm, prefs.theme), prefs.theme))
       halo.anchor.set(0.5)
-      halo.width = halo.height = 60
+      halo.width = halo.height = sp.size
       halo.x = sp.x; halo.y = sp.y
       halo._kind = 'signal'; halo._name = sp.name; halo._key = key
       signalLayer!.addChild(halo)
@@ -459,18 +462,6 @@ function render() {
       renderedSignalLabels.add(key)
     }
   })
-  // Grow signal combs with the number of cells in them, up to the next comb (cheap). Each
-  // carries its own realm|signal key, so the count always comes from the right realm.
-  for (const halo of signalLayer.children) {
-    const s = halo as any
-    if (s._kind !== 'signal' || typeof s._key !== 'string') continue
-    const sep = s._key.lastIndexOf('|')
-    const realm = s._key.slice(0, sep)
-    const sig = s._key.slice(sep + 1)
-    const count = cellsByRealmSignal.get(realm)?.get(sig)?.length ?? 0
-    s.width = s.height = Math.min(50 + 10 * Math.sqrt(count), signalPos.get(s._key)?.room ?? Infinity)
-  }
-
   // 6. Rebuild edges (single Graphics object — cheap enough to redraw fully).
   const amber = cssToken('--honey') || '#FF9E0D'
   edgesGraphics.clear()
@@ -496,12 +487,13 @@ function render() {
   for (const c of canvasStore.cells) {
     if (renderedCellIds.has(c.id)) continue
     const pt = cellPos.get(c.id); if (!pt) continue
-    const ds: any = new Sprite(cellTexture(colorForRealm(c.realm, prefs.theme), prefs.theme))
+    const ds: any = new Sprite(textures.lit(colorForRealm(c.realm, prefs.theme), prefs.theme))
     ds.anchor.set(0.5)
-    ds.width = ds.height = 9 + c.importance * 2
+    ds._size = pt.size
     ds.x = pt.x; ds.y = pt.y
     ds._kind = 'cell'; ds._cellId = c.id
     ds.eventMode = 'static'
+    ds.hitArea = cellHitArea
     ds.cursor = 'pointer'
     animateSpawn(ds)
     let lastClick = 0
@@ -510,7 +502,7 @@ function render() {
       if (now - lastClick < 320) {
         useReaderStore().openReader(c.id)
       } else {
-        snapToRef?.(pt.x, pt.y, 2.2, () => onCellClickRef?.(c))
+        snapToRef?.(ds.x, ds.y, 2.2, () => onCellClickRef?.(c))
       }
       lastClick = now
     })
@@ -521,6 +513,8 @@ function render() {
     cellLayer!.addChild(ds)
     renderedCellIds.add(c.id)
   }
+  // What is shown at this zoom holds for the new sprites as well.
+  applyTransform()
 }
 
 watch(() => canvasStore.loaded, v => { if (v) render() })
@@ -533,16 +527,17 @@ watch(() => canvasStore.tunnels, () => render())
 function recolourSprites() {
   const theme = prefs.theme
   for (const s of (realmLayer?.children ?? []) as any[]) {
-    if (s._kind === 'realm') s.texture = realmTexture(colorForRealm(s._name, theme), theme)
+    if (s._kind === 'realm') s.texture = textures.open(colorForRealm(s._name, theme), theme)
   }
   for (const s of (signalLayer?.children ?? []) as any[]) {
-    if (s._kind === 'signal') s.texture = realmTexture(colorForRealm(s._key.slice(0, s._key.lastIndexOf('|')), theme), theme)
+    if (s._kind === 'signal') s.texture = textures.open(colorForRealm(s._key.slice(0, s._key.lastIndexOf('|')), theme), theme)
   }
   const realmOfCell = new Map(canvasStore.cells.map(c => [c.id, c.realm]))
   for (const s of (cellLayer?.children ?? []) as any[]) {
-    if (s._kind === 'cell') s.texture = cellTexture(colorForRealm(realmOfCell.get(s._cellId), theme), theme)
+    if (s._kind === 'cell') s.texture = textures.lit(colorForRealm(realmOfCell.get(s._cellId), theme), theme)
   }
   markFocus(canvasStore.focusedId)
+  textures.release(theme)
 }
 
 // Texts and sprite colours are set once: a new theme or language needs new styles and counts.

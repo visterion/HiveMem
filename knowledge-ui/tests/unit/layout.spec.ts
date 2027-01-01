@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { honeycombPositions, PITCH_X, PITCH_Y, poissonDiskCells } from '../../src/composables/layout'
+import { honeycombPositions, PITCH_X, PITCH_Y } from '../../src/composables/layout'
 
 describe('layout', () => {
   const names = Array.from({ length: 16 }, (_, i) => `realm-${i}`)
@@ -27,11 +27,5 @@ describe('layout', () => {
   it('puts a single realm in the middle and copes with none', () => {
     expect(honeycombPositions(['solo'], { width: 100, height: 100 }).get('solo')).toEqual({ x: 0, y: 0 })
     expect(honeycombPositions([], { width: 100, height: 100 }).size).toBe(0)
-  })
-
-  it('poissonDiskCells emits N points inside radius with min spacing', () => {
-    const pts = poissonDiskCells(20, { x: 100, y: 100, r: 80, minDist: 12, seed: 'realm-a' })
-    expect(pts.length).toBe(20)
-    for (const p of pts) expect(Math.hypot(p.x - 100, p.y - 100)).toBeLessThanOrEqual(80)
   })
 })

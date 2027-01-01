@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { combLayers, COMB_INK, type Stop } from '../../src/composables/comb'
 import { contrastRatio, flatten } from '../../src/composables/contrast'
 import { REALM_TONES } from '../../src/composables/realmPalette'
@@ -12,6 +14,21 @@ function colorAt(stops: readonly Stop[], at: number): string {
   const [r, g, bl] = [1, 3, 5].map((p) => parseInt(b.slice(p, p + 2), 16))
   return flatten(`rgba(${r},${g},${bl},${share})`, a)
 }
+
+it('writes on the comb in the same ink as on every amber surface', () => {
+  const css = readFileSync(resolve(__dirname, '../../src/styles/tokens.css'), 'utf8')
+  expect([...css.matchAll(/--on-honey:\s*(#\w{6})/g)].map(m => m[1])).toEqual([COMB_INK, COMB_INK])
+})
+
+it('draws a cell on the light page with a contour of 3:1 all around, whatever part of an open comb it lies on', () => {
+  for (const tone of [...REALM_TONES.light, colorForRealm(null, 'light')]) {
+    const [edge] = combLayers('lit', tone, 'light')
+    const floor = combLayers('open', tone, 'light')[3]
+    for (const [, line] of edge.stops) for (const [, ground] of floor.stops) {
+      expect(contrastRatio(line, ground), `${line} on ${ground}, ${tone}`).toBeGreaterThanOrEqual(3)
+    }
+  }
+})
 
 describe.each(['dark', 'light'] as const)('the honeycomb in the %s theme', (theme) => {
   const tones = [...REALM_TONES[theme], colorForRealm(null, theme)]
