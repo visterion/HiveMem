@@ -62,7 +62,7 @@ const TINTED_TEXT: [where: string, text: string[], tint: string, surfaces: strin
   ['DocCard rejected badge', ['--danger-text'], '18% --danger', ['--bg-1']],
   ['Snippet highlight', ['--text-0'], '--honey-glow', ['--bg-0']],
   ['search result, selected', ['--text-0', '--text-2'], '--honey-dim', ['--bg-0']],
-  ['ScansPanel active view', ['--text-0', '--honey-text'], '--honey-dim', ['--bg-1', '--grad-panel']],
+  ['ScansPanel active view', ['--text-0', '--text-2', '--honey-text', '--danger-text'], '--honey-dim', ['--bg-1', '--grad-panel']],
   ['approve buttons', ['--good-text'], 'rgba(0,200,100,.15)', ['--bg-1', '--bg-2', '--grad-panel']],
   ['approve buttons, hover', ['--good-text'], 'rgba(0,200,100,.25)', ['--bg-1', '--bg-2', '--grad-panel']],
   ['DocInfoTab pending badge', ['--honey-text'], 'rgba(255,180,0,.15)', ['--bg-1', '--grad-panel']],
@@ -129,7 +129,7 @@ const OLD_EXEMPT = /^(data\/|components\/media\/Lightbox\.vue$|components\/scans
 
 describe('stylesheets', () => {
   it('no old colour is left in the source', () => {
-    const found = sourceFiles(SRC, /\.(vue|css|ts)$/)
+    const found = sourceFiles(SRC, /\.(vue|css|tsx?)$/)
       .map((path) => path.slice(SRC.length + 1))
       .filter((path) => !OLD_EXEMPT.test(path))
       .flatMap((path) => readFileSync(join(SRC, path), 'utf8').split('\n')

@@ -32,6 +32,21 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await title.evaluate(textFill)).not.toBe('rgba(0, 0, 0, 0)')
     })
 
+    test('a primary button has solid honey under its gradient', async ({ page }) => {
+      await gotoMock(page, theme, '/upload')
+      const button = page.locator('[data-test="upload-choose"]')
+      await expect(button).toBeVisible()
+      const colours = await button.evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement('i'))
+        probe.style.color = 'var(--honey)'
+        const honey = getComputedStyle(probe).color
+        probe.remove()
+        return { honey, background: getComputedStyle(el).backgroundColor }
+      })
+      expect(colours.honey).toMatch(/^rgb\(/) // opaque
+      expect(colours.background).toBe(colours.honey)
+    })
+
     test('a long cell title wraps on a phone', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 })
       await gotoMock(page, theme, '/')

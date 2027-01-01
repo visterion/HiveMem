@@ -10,7 +10,7 @@
 }
 .hm-btn > svg { flex:none; }
 .hm-btn:hover:not(:disabled) { border-color:var(--text-3); }
-.hm-btn.primary { border-color:transparent; background:var(--grad-action) border-box; color:var(--on-honey); }
+.hm-btn.primary { border-color:transparent; background:var(--grad-action) border-box var(--honey); color:var(--on-honey); }
 .hm-btn.primary:hover { border-color:transparent; background:var(--honey-bright); }
 .hm-btn.tonal { border-color:var(--line-honey); background:var(--honey-dim); color:var(--honey-text); }
 .hm-btn.tonal:hover { border-color:var(--honey); }
