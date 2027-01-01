@@ -75,7 +75,7 @@ describe('HiveStage', () => {
     const input = last(scene.setData)[0] as any
     expect(input.data.cells).toHaveLength(3)
     expect(input.layout.plates.map((p: any) => p.name)).toEqual(['garden', 'kitchen'])
-    expect(input.tones[input.toneOf(null)]).toBe('#A3A8C8')
+    expect(input.tones[input.toneOf(null)]).toBe('#AEB3D1')
     expect(input.tones.slice(0, 8)).toEqual(['#ff9e0d', '#ffb84a', '#ff7f11', '#efe0c4', '#ffc977', '#5470ee', '#3f5bdc', '#2c44b8'])
     expect(scene.start).toHaveBeenCalledTimes(1)
   })

@@ -27,7 +27,7 @@ describe('GraphLegend', () => {
     }
     const { w, names } = lists('3d')
     expect(names).toEqual([['legal', 'Ohne Realm'], ['Verknüpfung', 'widerspricht', 'Für die Ansicht dazugeholt']])
-    expect(w.findAll('.dot').map(d => d.attributes('style'))).toEqual(['background: #ff9e0d;', 'background: #A3A8C8;'])
+    expect(w.findAll('.dot').map(d => d.attributes('style'))).toEqual(['background: #ff9e0d;', 'background: #AEB3D1;'])
     expect(w.text()).not.toContain('desto mehr Verknüpfungen')
   })
 })
