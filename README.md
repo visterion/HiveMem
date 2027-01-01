@@ -84,7 +84,7 @@ Extended Mind, Forgetting Curve, Zettelkasten, PARA).
 [![License: Sustainable Use](https://img.shields.io/badge/license-Sustainable%20Use-blue)](https://github.com/visterion/HiveMem/blob/main/LICENSE)
 [![SafeSkill](https://safeskill.dev/api/badge/visterion-hivemem)](https://safeskill.dev/scan/visterion-hivemem)
 
-**Docker images:** [`ghcr.io/visterion/hivemem:main`](https://github.com/visterion/HiveMem/pkgs/container/hivemem) for the rolling `main` branch, plus semver tags such as `ghcr.io/visterion/hivemem:9.49.0` for cut releases.
+**Docker images:** [`ghcr.io/visterion/hivemem:main`](https://github.com/visterion/HiveMem/pkgs/container/hivemem) for the rolling `main` branch, plus semver tags such as `ghcr.io/visterion/hivemem:9.50.0` for cut releases.
 
 ## Benchmark: LongMemEval
 
@@ -147,6 +147,7 @@ Published figures as read from the linked pages on 2026-11-15.
 - **[Consumption folder — auto document separation](documentation/consumption.md)** — Drop a stack of mixed scans into a network folder (SMB); HiveMem OCRs each page and uses a Vistierie LLM agent to split multi-page batches into individual documents **by content** — no separator or barcode sheets. The USP over Paperless-ngx; live in production.
 - **[Document-Type Extraction](documentation/extraction.md)** — invoices, contracts, and other typed documents are auto-classified during summarization; typed facts (vendor, amount, parties, dates) land in the knowledge graph. The summarizer also detects content language and **tax relevance** (auto-applying a `steuerrelevant`/`tax-relevant` tag) and parses each document's own date into the cell's `valid_from`, so timeline and sort-by-date views reflect the document date, not the ingest time.
 - **[Photos & EXIF gallery](documentation/architecture.md#image-exif--geolocation)** — image uploads get pixel size, capture date, camera, and GPS extracted at ingest; GPS coordinates are reverse-geocoded to a place name. A justified-grid **Photos** route groups shots by date with an EXIF lightbox and "show in graph".
+- **[3D hive graph](documentation/architecture.md)** — the **Graph** page shows every realm as a comb of glowing cells with links as threads of light; fly from cell to cell, search inside the hive, or switch to a calm flat view.
 - **Re-scan deduplication** — the same paper scanned twice (different bytes, same content) is caught after embedding via a two-stage pgvector-recall + character-4-gram Jaccard gate; the re-scan is soft-deleted, its orphaned binary removed, and a `duplicate_of` tunnel links it to the original. Byte-identical re-uploads are already deduped earlier by SHA-256.
 - **[Kroki + Vision](documentation/kroki-vision.md)** — Diagram thumbnails (Mermaid/PlantUML/Graphviz/D2) and image description via Claude Haiku — async, opt-in, budget-capped.
 - **[Inbox Archivist](documentation/archivist.md)** — a Vistierie agent auto-files cells out of the `inbox` staging realm into the right realm/signal/topic once enrichment settles (plus a daily safety-net cron), preferring existing taxonomy and skipping rather than guessing when unsure. Every move (or skip) is logged with a reason and fully reversible via history/time-machine.
