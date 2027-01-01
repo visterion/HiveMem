@@ -13,3 +13,5 @@ knowledge-ui/playwright-report/
 knowledge-ui/test-results/
 # Root-level screenshots (repo working notes, not build inputs).
 *.png
+**/.env.local
+**/.env.*.local

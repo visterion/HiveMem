@@ -1,6 +1,5 @@
 import { MockApiClient } from './mockClient'
 import { HttpApiClient } from './httpClient'
-import { readEnv } from './env'
 import { authMode } from './authMode'
 import type { ApiClient } from './types'
 
@@ -11,8 +10,8 @@ export function isMockApi(): boolean {
   // store specs never hit the network — a real HttpApiClient would fire a fetch to
   // /api/tools/call (resolved against happy-dom's localhost:3000) and surface as an unhandled
   // ECONNREFUSED rejection, failing `vitest run` despite green assertions.
-  return readEnv('VITE_USE_MOCK') === 'true'
-    || readEnv('MODE') === 'test'
+  return import.meta.env.VITE_USE_MOCK === 'true'
+    || import.meta.env.MODE === 'test'
     || localStorage.getItem('hivemem_mock') === 'true'
 }
 
@@ -34,12 +33,13 @@ export function useApi(): ApiClient {
     // VITE_HIVEMEM_TOKEN: dev-only escape hatch for console-less devices (phones), and only
     // in legacy mode — in Access mode /api takes no bearer, so a token in the heap is dead
     // weight and an XSS liability. import.meta.env.DEV is statically false in prod builds,
-    // so this whole branch is tree-shaken out of production.
+    // so this whole branch is tree-shaken out of production. Always name the single variable:
+    // import.meta.env as an object puts every VITE_ value, the token included, into the build.
     const devToken = (import.meta.env.DEV && authMode() === 'legacy')
-      ? readEnv('VITE_HIVEMEM_TOKEN') ?? ''
+      ? import.meta.env.VITE_HIVEMEM_TOKEN ?? ''
       : ''
     client = new HttpApiClient({
-      endpoint: (readEnv('VITE_HIVEMEM_URL') ?? '') + '/api/tools/call',
+      endpoint: (import.meta.env.VITE_HIVEMEM_URL ?? '') + '/api/tools/call',
       token: devToken,
     })
   }
