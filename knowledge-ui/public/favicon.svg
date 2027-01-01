@@ -2,7 +2,7 @@
   <!-- A lit comb on the night sky. The comb stays inside the middle 80 % (maskable safe zone);
        the corners are flat #070C29, which vite.config.ts repeats behind the PWA icons. -->
   <defs>
-    <radialGradient id="sky" cx=".5" cy=".3" r=".56">
+    <radialGradient id="sky" cx=".5" cy=".3" r=".41">
       <stop offset="0" stop-color="#1D2E8C"/>
       <stop offset="1" stop-color="#070C29"/>
     </radialGradient>

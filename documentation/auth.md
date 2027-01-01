@@ -19,7 +19,7 @@ Humans prove who they are one of two ways, depending on deployment mode:
 | **Access** (Cloudflare Access in front) | `true` | Cloudflare Access JWT (`Cf-Access-Jwt-Assertion` header) | disabled — `410 Gone`, except `GET /login` → `302 /` |
 | **Legacy** (self-hosted, default) | `false` | Session cookie via the `/login` form | active |
 
-The legacy sign-in page is one self-contained document (no external files or fonts). It is in German and switches to English when the browser language is not German; the rejected-token message needs JavaScript. The static pages `/error/4xx.html` and `/error/5xx.html` follow the same rules, so an edge proxy can serve them while the application is down.
+The legacy sign-in page is one self-contained document (no external files or fonts). It is in German and switches to English when the browser language is not German; the rejected-token message needs JavaScript. The application answers browser requests that end in a 4xx or 5xx error with the static pages `/error/4xx.html` and `/error/5xx.html`. They follow the same rules, so an edge proxy can optionally serve them while the application is down.
 
 Legacy is a fully supported production mode, not a dev fallback — it's what self-hosted
 deployments without Cloudflare use. See [Operations → Enabling Cloudflare Access](operations.md#enabling-cloudflare-access-human-auth-hardening)

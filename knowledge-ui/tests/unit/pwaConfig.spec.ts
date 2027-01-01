@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { defaultAssetName, toResolvedSize } from '@vite-pwa/assets-generator'
 import { describe, expect, it } from 'vitest'
-import configFactory, { workboxOptions } from '../../vite.config'
+import configFactory, { iconPreset, workboxOptions } from '../../vite.config'
 
 /**
  * The generated service worker is what actually regressed in production: a precached
@@ -74,6 +76,24 @@ describe('PWA workbox config', () => {
       await expect(fallbackPlugin!.handlerDidError()).resolves.toBe(shellResponse)
     } finally {
       ;(globalThis as any).caches = originalCaches
+    }
+  })
+})
+
+describe('app icons', () => {
+  it('generates the icon sizes unpadded, on the sky colour where they must be opaque', () => {
+    expect(iconPreset.transparent).toMatchObject({ sizes: [64, 192, 512], padding: 0 })
+    expect(iconPreset.maskable).toEqual({ sizes: [512], padding: 0, resizeOptions: { background: '#070C29' } })
+    expect(iconPreset.apple).toEqual({ sizes: [180], padding: 0, resizeOptions: { background: '#070C29' } })
+  })
+
+  it('serves every generated PNG without a session', () => {
+    const filter = readFileSync('../java-server/src/main/java/com/hivemem/web/HumanAuthFilter.java', 'utf8')
+    const allowlist = filter.split('PWA_PUBLIC_ASSETS = Set.of(')[1].split(');')[0]
+    for (const type of ['transparent', 'maskable', 'apple'] as const) {
+      for (const size of iconPreset[type].sizes) {
+        expect(allowlist).toContain(`"/${defaultAssetName(type, toResolvedSize(size))}"`)
+      }
     }
   })
 })

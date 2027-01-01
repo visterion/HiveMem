@@ -82,6 +82,7 @@ class LoginControllerTest {
                 .contains("<input type=\"password\" name=\"v\" id=\"i\" autocomplete=\"off\" autofocus")
                 .contains("role=\"alert\"")
                 .contains("navigator.language")
+                .contains("new URLSearchParams(location.search).has('error')")
                 .contains("prefers-reduced-motion")
                 .doesNotContain("http://", "https://", "src=", "<link", "@import");
     }

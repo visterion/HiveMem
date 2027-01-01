@@ -48,8 +48,8 @@ public class HumanAuthFilter extends OncePerRequestFilter {
      * sessionless request is 302'd to /login and the install/SW breaks. Exact match
      * only (getRequestURI() is unnormalized; never prefix-match a filename list).
      * These are non-sensitive static bytes (the app shell is public OSS anyway);
-     * user data stays behind /api and /mcp. Names mirror the @vite-pwa/assets-generator
-     * "minimal-2023" preset output — reconcile with the real dist/ output in Task 2.
+     * user data stays behind /api and /mcp. The PNG names are the output of {@code iconPreset}
+     * in knowledge-ui/vite.config.ts (checked by knowledge-ui/tests/unit/pwaConfig.spec.ts).
      */
     private static final Set<String> PWA_PUBLIC_ASSETS = Set.of(
             "/manifest.webmanifest",

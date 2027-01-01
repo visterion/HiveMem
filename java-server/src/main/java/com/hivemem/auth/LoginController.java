@@ -55,13 +55,14 @@ public class LoginController {
             input{padding:0 18px;border:1px solid #7883B8;background:#0B1238;color:#EFE7DA}
             input:focus{border-color:#FF9E0D;outline:2px solid #FF9E0D;outline-offset:1px}
             input[aria-invalid]{border-color:#FF9A9C}
-            button{border:0;cursor:pointer;font-weight:600;color:#1C0F00;background:linear-gradient(100deg,#FFBE4D,#FF8A00)}
+            button{border:1px solid transparent;cursor:pointer;font-weight:600;color:#1C0F00;background:linear-gradient(100deg,#FFBE4D,#FF8A00)}
             button:focus-visible{outline:2px solid #EFE7DA;outline-offset:2px}
             [role=alert]{font-size:14px;color:#FF9A9C;text-align:center}
             [role=alert]:empty{margin-top:-12px}
             @keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
             .err{animation:shake .4s ease}
             @media (prefers-reduced-motion:reduce){.err{animation:none}}
+            @media (max-height:480px){body{padding-top:8px;padding-bottom:8px}main,form{gap:6px}main{padding-top:12px;padding-bottom:12px}svg{width:44px;height:50px}[role=alert]:empty{margin-top:-6px}}
             </style>
             </head>
             <body>
@@ -92,7 +93,7 @@ public class LoginController {
               document.title = 'Sign in';
               document.querySelectorAll('[data-en]').forEach(function (el) { el.textContent = el.dataset.en });
             }
-            if (location.search.includes('error')) {
+            if (new URLSearchParams(location.search).has('error')) {
               var i = document.getElementById('i');
               i.setAttribute('aria-invalid', 'true');
               i.className = 'err';
